@@ -1178,7 +1178,7 @@ export interface paths {
         head?: never;
         /**
          * Update a Cube (rename, termination protection, idle auto-stop)
-         * @description Idempotent. The PATCHable fields are `name`, `terminationProtection` and `idleTimeoutMinutes`; send any of them. Sending a value the Cube already has returns the Cube unchanged and writes no audit row. Sending neither is a 400 rather than a no-op, so a typo in a field name cannot look like success. Renaming and changing the idle auto-stop timeout need the `cube.manage` permission, and changing termination protection needs `cube.termination_protection`; a request with several fields needs each permission. Every supplied field is validated before any is applied. Names are not unique within a space. Renaming is metadata only: the hostname inside a running Cube changes on its next cold restart. To change vCPU, RAM or disk use `POST .../resize`.
+         * @description Idempotent. The PATCHable fields are `name`, `terminationProtection` and `idleTimeoutMinutes`; send any combination. Sending a value a field already has returns the Cube unchanged and writes no audit row. Sending none of them is a 400 rather than a no-op, so a typo in a field name cannot look like success. Renaming and changing the idle auto-stop timeout need the `cube.manage` permission and changing termination protection needs `cube.termination_protection`; a request with several fields needs every matching permission. Every supplied field is validated before any is applied. Names are not unique within a space. Renaming is metadata only: the hostname inside a running Cube changes on its next cold restart. To change vCPU, RAM or disk use `POST .../resize`.
          */
         patch: {
             parameters: {
@@ -2472,6 +2472,7 @@ export interface components {
             };
             /** @description The hostname of the server currently hosting this Cube (e.g. `mango.krova.cloud`), shared by every Cube on that server. This is NOT the Cube's own SSH target — use `host` from GET .../ssh for that, which is the Cube's own stable hostname and survives migration to another server. Null when the Cube has no server assigned. Only present on the single-Cube GET; list and create responses omit it. */
             serverDomain?: string | null;
+            /** @description The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from a rootfs without one. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be. */
             sshUser: string;
             /** @enum {string} */
             state: "pending" | "booting" | "running" | "stopped" | "stopping" | "resizing" | "error" | "deleted";
