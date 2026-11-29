@@ -149,15 +149,10 @@ export type ResizeCubeResult =
 /**
  * A webhook endpoint subscribed to Space events.
  *
- * ⛔ Runtime discrepancy: the bundled OpenAPI spec does not declare
- * `description`, but `GET /spaces/{spaceId}/webhooks/{endpointId}` includes
- * it as `string | null`. The schema-derived type is extended here so callers
- * reading a single webhook see the field; it is optional so list responses
- * (which omit it) still typecheck.
+ * `description` is the optional label. `GET /spaces/{spaceId}/webhooks/{endpointId}`
+ * and the create response include it; the list response omits it.
  */
-export type Webhook = components["schemas"]["Webhook"] & {
-  description?: string | null;
-};
+export type Webhook = components["schemas"]["Webhook"];
 
 /** A recorded webhook delivery attempt (last 30 days of history). */
 export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
@@ -166,15 +161,11 @@ export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
  * Request body for creating a webhook endpoint.
  *
  * Derived from `paths["/spaces/{spaceId}/webhooks"]["post"]` exactly like
- * {@link CreateDomainInput}; `description` is intersected on because the
- * bundled spec omits it but the runtime accepts it.
+ * {@link CreateDomainInput}; `description` is the optional human-readable label.
  */
 export type CreateWebhookInput = NonNullable<
   paths["/spaces/{spaceId}/webhooks"]["post"]["requestBody"]
->["content"]["application/json"] & {
-  /** Optional human-readable label shown on the endpoint. */
-  description?: string;
-};
+>["content"]["application/json"];
 
 /** A webhook plus its signing secret. Returned ONLY by {@link KrovaClient.webhooks}.create. */
 export type WebhookWithSecret = Webhook & { secret: string };
