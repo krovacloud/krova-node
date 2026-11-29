@@ -741,9 +741,9 @@ export const TOOLS: ToolDef[] = [
         .describe("Optional human-readable label for the endpoint."),
     },
     handler: async (client, args, ctx) => {
-      // The OpenAPI request body does not declare `description`; Krova accepts
-      // and persists it server-side, so the MCP tool exposes it but only sends
-      // it when explicitly provided.
+      // `description` is only sent when explicitly provided. The cast is for
+      // `events`: the tool takes free-form strings and the server validates
+      // each name, while the spec types them as a closed enum.
       const body = {
         url: args.url,
         events: args.events,

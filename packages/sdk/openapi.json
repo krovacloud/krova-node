@@ -963,6 +963,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "description": {
+            "description": "Optional label for the endpoint. Returned by create and get-one; the list response omits it.",
+            "nullable": true,
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -4318,6 +4323,10 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "description": {
+                    "description": "Optional label. Trimmed; an empty or non-string value is stored as null.",
+                    "type": "string"
+                  },
                   "events": {
                     "items": {
                       "enum": [

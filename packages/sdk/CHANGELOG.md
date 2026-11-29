@@ -9,6 +9,10 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 The sections below are grouped by the release that first shipped each change, taken from the `@krovacloud/sdk@<version>` git tags. Versions up to 0.5.5 are published to npm.
 
+### Changed
+
+- `Webhook.description` and the `description` field of the `webhooks.create()` body now come from the generated OpenAPI types, because krova-cloud declares them in its spec. The `Webhook` and `CreateWebhookInput` types keep the same shape, with `description` optional.
+
 ### Documentation
 
 - README: Node.js 22 or later; `code` and `requestId` on `KrovaError` come from response headers the Krova API does not send today, so they are normally `undefined` (only `TerminationProtectedError` carries a code); `DnsRecord`, `DnsRecordStatus` and the webhook types are reached through `components["schemas"]`, not exported by name; the full `Cube` shape, `imports.cancel`, TCP mapping `label` and `udpEnabled`, the other custom-domain settings, the 600 requests per minute per key limit and the per-plan hourly cap on Cube creates (a `429` with `Retry-After`); `cubes.update` is the SSH port only and RAM is in whole GB. Comment-only changes in the source.
