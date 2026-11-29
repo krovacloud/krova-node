@@ -4,6 +4,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { after, before, describe, it } from "node:test";
 import type { AddressInfo } from "node:net";
 import { KrovaClient } from "@krovacloud/sdk";
+import { z } from "zod";
 import { runTool, TOOLS, type ToolContext, type ToolDef } from "../src/tools.js";
 
 /** A single captured request against the mock API server. */
@@ -203,6 +204,14 @@ describe("tool registry", () => {
     for (const field of ["name", "image", "region", "vcpu", "ramGb", "diskGb", "sshPublicKey"]) {
       assert.ok(field in createCube.inputSchema, `create_cube schema has ${field}`);
     }
+  });
+
+  it("accepts the 5 GiB disk minimum and refuses smaller or off-step disks", () => {
+    const diskGb = findTool("create_cube").inputSchema.diskGb!;
+    assert.ok(z.safeParse(diskGb, 5).success, "5 GiB is accepted");
+    assert.ok(z.safeParse(diskGb, 10).success, "10 GiB is accepted");
+    assert.ok(!z.safeParse(diskGb, 0).success, "0 GiB is refused");
+    assert.ok(!z.safeParse(diskGb, 7).success, "a size off the step of 5 is refused");
   });
 });
 
