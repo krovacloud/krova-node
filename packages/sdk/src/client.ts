@@ -127,7 +127,8 @@ export type SetTerminationProtectionInput = {
 
 /**
  * The dimensions to change in a Cube resize, in the units `POST /cubes` takes:
- * `vcpu` and `diskGb` are integers, `ramGb` may be fractional (`0.5`). Send only
+ * `vcpu`, `ramGb` and `diskGb` are whole numbers: the server accepts RAM in whole
+ * GB steps (1 GB) only, so a fraction such as `0.5` is refused. Send only
  * what changes; omitted dimensions keep their current value. Disk can only grow.
  */
 export type ResizeCubeInput = NonNullable<
@@ -456,10 +457,11 @@ export class KrovaClient {
      * changed by this call. Pointing this at a port nothing is listening on
      * inside the Cube will silently make SSH unreachable; the default is 22.
      *
-     * The Krova Cloud API exposes no general Cube-mutation endpoint; the only
-     * mutable Cube field over the API is this port, via
-     * `PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port`. This helper maps to that
-     * endpoint. (Rename and resize have their own helpers: `cubes.rename` and `cubes.resize`.)
+     * This helper maps to `PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port` and
+     * changes only that port. The other mutable Cube fields have their own
+     * helpers: `cubes.rename`, `cubes.setIdleTimeout` and
+     * `cubes.setTerminationProtection` (all `PATCH /spaces/{spaceId}/cubes/{cubeId}`),
+     * and `cubes.resize`.
      */
     update: async (
       spaceId: string,

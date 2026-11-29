@@ -31,6 +31,14 @@ test("cubes exposes rename and resize with their flags", () => {
   assert.deepEqual(resize.options.map((o) => o.long).sort(), ["--disk", "--ram", "--vcpu", "--yes"]);
 });
 
+test("`resize --ram` help says whole GB, not fractions", () => {
+  const resize = cubesCommand().commands.find((c) => c.name() === "resize");
+  const ram = resize?.options.find((o) => o.long === "--ram");
+  assert.ok(ram, "resize must have --ram");
+  assert.match(ram.description, /whole GB/);
+  assert.doesNotMatch(ram.description, /fraction/i);
+});
+
 test("parseSize accepts plain decimals only", () => {
   assert.equal(parseSize("--vcpu", "4", true), 4);
   assert.equal(parseSize("--ram", "0.5", false), 0.5);

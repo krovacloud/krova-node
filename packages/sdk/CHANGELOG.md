@@ -7,17 +7,51 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 ## Unreleased
 
+The sections below are grouped by the release that first shipped each change, taken from the `@krovacloud/sdk@<version>` git tags. Versions up to 0.5.5 are published to npm.
+
+### Documentation
+
+- README: Node.js 22 or later; `code` and `requestId` on `KrovaError` come from response headers the Krova API does not send today, so they are normally `undefined` (only `TerminationProtectedError` carries a code); `DnsRecord`, `DnsRecordStatus` and the webhook types are reached through `components["schemas"]`, not exported by name; the full `Cube` shape, `imports.cancel`, TCP mapping `label` and `udpEnabled`, the other custom-domain settings, the 600 requests per minute per key limit and the per-plan hourly cap on Cube creates (a `429` with `Retry-After`); `cubes.update` is the SSH port only and RAM is in whole GB. Comment-only changes in the source.
+
+## 0.5.4
+
 ### Added
 
 - `baseUrl` on `new KrovaClient()` is optional and now falls back to the `KROVA_BASE_URL` environment variable (where `process.env` exists; browsers and edge runtimes just use the default), then to `https://krova.cloud/api/v1`. An empty or whitespace value counts as unset, trailing slashes are removed, and a bare origin such as `https://krova.cloud` gets `/api/v1` appended; any other path is kept as given. `client.baseUrl` shows the resolved value.
 
-- `cubes.setIdleTimeout(spaceId, cubeId, minutes | null)`, `idleTimeoutMinutes?: number | null` on the `cubes.create()` body, and `idleTimeoutMinutes` and `lastActiveAt` on `Cube`: Krova powers a Cube off after that many minutes without activity (10 to 10080, or `null` for off). These need a server with the idle-timeout feature, which krova-cloud has not deployed yet: `setIdleTimeout` gets a `400` from an older server, `create` is silently ignored there, and both `Cube` fields are absent. The OpenAPI snapshot and generated types include them, and `packages/sdk/openapi-pending.json` lists them so the drift check stays green until the deploy.
+### Changed
 
-- `cubes.rename(spaceId, cubeId, name)` and `cubes.resize(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)`, with the exported types `ResizeCubeInput` and `ResizeCubeResult`. `resize` resolves to `{ success, state: "queued", jobId, isLive, requiresRestart, previous, requested }`; the Cube keeps its size until the worker applies the change. `getSpace()` now returns `apiKey: { name, expiresAt } | null` (`expiresAt` is `null` for a key that never expires; `apiKey` is `null` for an OAuth token and absent on an older server). The OpenAPI snapshot and generated types include these API changes, which krova-cloud has not deployed yet: until it does, `packages/sdk/openapi-pending.json` lists them so the drift check stays green.
+- `Cube.idleTimeoutMinutes` and `Cube.lastActiveAt` are now always present (`number | null` and `string | null`), because krova-cloud has deployed the idle-timeout feature. The OpenAPI snapshot and generated types match the live API again.
+
+## 0.5.2
+
+### Added
+
+- `cubes.setIdleTimeout(spaceId, cubeId, minutes | null)`, `idleTimeoutMinutes?: number | null` on the `cubes.create()` body, and `idleTimeoutMinutes` and `lastActiveAt` on `Cube`: Krova powers a Cube off after that many minutes without activity (10 to 10080, or `null` for off). The OpenAPI snapshot and generated types include them. krova-cloud has since deployed the feature, so the live API serves them.
+
+- `cubes.rename(spaceId, cubeId, name)` and `cubes.resize(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)`, with the exported types `ResizeCubeInput` and `ResizeCubeResult`. `resize` resolves to `{ success, state: "queued", jobId, isLive, requiresRestart, previous, requested }`; the Cube keeps its size until the worker applies the change. `getSpace()` now returns `apiKey: { name, expiresAt } | null` (`expiresAt` is `null` for a key that never expires; `apiKey` is `null` for an OAuth token and absent on an older server). The OpenAPI snapshot and generated types include these API changes, and the live API serves them.
+
+## 0.5.1
+
+### Added
 
 - `@krovacloud/sdk/ssh`, a Node-only entry for running commands and moving files on a Cube over its own SSH with a private key you supply: `connectCube(krova, spaceId, cubeId, { privateKey, passphrase?, readyTimeoutMs?, hostKeys? })` returns a shell with `run()`, `files.write/read/upload/download` and `close()`. The host key is checked against the keys from `cubes.ssh()` and a mismatch throws `HostKeyMismatchError`; there is no way to skip the check. Also exports `shellQuote`, `RunTimeoutError` and `SshError`. Adds the `ssh2` dependency; the main entry does not load it.
 
+## 0.4.14
+
+### Added
+
 - Backups and sharing them between spaces: `backups.list()`, `backups.get()` and `backups.share()` (with an optional `idempotencyKey`), and a new `backupShares` group with `list()`, `accept()`, `decline()` and `cancel()`. New exported types `Backup`, `BackupShare`, `BackupShareList` and `AcceptedBackupShare`. These endpoints read the Backups permissions (`backup.view`, `backup.manage`), not the Cube ones. The OpenAPI snapshot is refreshed from the live API and the types regenerated.
+
+## 0.4.13
+
+### Documentation
+
+- README documents `cubes.setTerminationProtection` (and `TerminationProtectedError`), `terminationProtection` on `cubes.create()` and on `Cube`, the `resizing` state, and `client.webhooks`. It no longer says webhooks need `client.raw`.
+
+## 0.4.12
+
+### Added
 
 - `proxyProtocol` (`"v1"`, `"v2"` or `null`) on `domains.create()` and
   `domains.update()`, and on every returned `Domain`, which now also carries
@@ -27,10 +61,12 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 ### Changed
 
-- `Cube.idleTimeoutMinutes` and `Cube.lastActiveAt` are now always present (`number | null` and `string | null`), because krova-cloud has deployed the idle-timeout feature. The OpenAPI snapshot and generated types match the live API again.
-
 - The README no longer says HTTPS to the Cube is verified before it applies: the
   API now applies it as saved.
+
+## 0.4.3
+
+### Changed
 
 - **BREAKING** — `KrovaErrorBody` no longer has an open `[key: string]: unknown`
   index signature; only `error?: string` is part of the public shape. The
@@ -39,10 +75,6 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
   field other than `body?.error`. Callers that were treating the body as an
   arbitrary record should narrow to `body?.error` (or cast the body to a
   concrete shape they actually expect).
-
-### Documentation
-
-- README documents `cubes.setTerminationProtection` (and `TerminationProtectedError`), `terminationProtection` on `cubes.create()` and on `Cube`, the `resizing` state, and `client.webhooks`. It no longer says webhooks need `client.raw`.
 
 ## 0.4.2
 

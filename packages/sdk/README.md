@@ -23,7 +23,7 @@ npm i @krovacloud/sdk
 # or: yarn add @krovacloud/sdk
 ```
 
-Requires **Node.js ≥ 18** (uses the global `fetch`).
+Requires **Node.js ≥ 22** (uses the global `fetch`).
 
 ## Quickstart
 
@@ -98,7 +98,7 @@ new KrovaClient({
 });
 ```
 
-Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.domains`, `client.snapshots`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
+Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.domains`, `client.snapshots`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.backupShares`, `client.webhooks`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
 
 ### `client.getSpace()`
 
@@ -122,10 +122,10 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `list` | `(spaceId: string)` | the Cube list body |
 | `create` | `(spaceId, body, opts?)` | the created `Cube` |
 | `get` | `(spaceId, cubeId)` | the Cube body |
-| `update` | `(spaceId, cubeId, body)` | changes the port sshd listens on inside the Cube |
+| `update` | `(spaceId, cubeId, body)` | the API's response body. Changes the port sshd listens on inside the Cube (`body` is `{ cubePort }`) |
 | `setTerminationProtection` | `(spaceId, cubeId, enabled)` | the updated `Cube`. While protection is on, `delete` throws `TerminationProtectedError` (a `KrovaError` for the API's `409`) |
 | `rename` | `(spaceId, cubeId, name)` | the updated `Cube`. The name is trimmed, 1 to 64 printable characters, and does not have to be unique |
-| `setIdleTimeout` | `(spaceId, cubeId, minutes \| null)` | the updated `Cube`. Krova powers the Cube off after that many minutes without activity: an integer from 10 to 10080, or `null` for off. Needs a server with the idle-timeout feature (an older one answers `400`) |
+| `setIdleTimeout` | `(spaceId, cubeId, minutes \| null)` | the updated `Cube`. Krova powers the Cube off after that many minutes without activity: an integer from 10 to 10080, or `null` for off. `Cube.lastActiveAt` shows the last activity Krova saw |
 | `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. `opts.idempotencyKey` makes retries safe |
 | `delete` | `(spaceId, cubeId)` | enqueues deletion |
 | `powerOff` | `(spaceId, cubeId)` | enqueues a power-off |
@@ -190,7 +190,13 @@ import type { Cube } from "@krovacloud/sdk";
 //   publicIpv4: string | null;
 //   resources: { vcpu: number; ramGb: number; diskGb: number };
 //   image: string; costPerHour: number;
+//   sshUser: string;                      // "ubuntu" | "debian" | "root" (see client.cubes.ssh)
 //   terminationProtection: boolean;
+//   terminationProtectionChangedAt: string | null;
+//   terminationProtectionChangedBy: string | null;
+//   idleTimeoutMinutes: number | null;    // null = idle power-off is off
+//   lastActiveAt: string | null;
+//   serverDomain?: string | null;         // the current physical host; changes when the Cube moves
 //   createdAt: string; updatedAt: string;
 // }
 ```
@@ -210,7 +216,7 @@ const pricing = await krova.catalog.pricing(); // per-resource hourly rates + vo
 Typed helpers for a Cube's attached resources — each unwraps the response and throws `KrovaError` on failure.
 
 ```ts
-// Custom domains — create() resolves to { domain, records } (BREAKING in 0.4.0).
+// Custom domains — create() resolves to { domain, records } (the 0.4.0 change: before 0.4.0 it resolved to the Domain alone).
 // The records are the DNS entries you must publish for the domain to work, so
 // you can create them in the same run: a wildcard needs three, an exact host one.
 const domains = await krova.domains.list("space_123", "cube_123");
@@ -231,7 +237,9 @@ await krova.snapshots.delete("space_123", "cube_123", snap.id);
 // TCP port mappings (expose a Cube port on the host)
 const mapping = await krova.tcpMappings.create("space_123", "cube_123", {
   cubePort: 5432,
-  whitelistedIps: ["203.0.113.4/32"],
+  whitelistedIps: ["203.0.113.4/32"], // omit it and the port is open to the whole internet
+  label: "postgres",                  // optional
+  udpEnabled: true,                   // optional; UDP is forwarded on the same host port by default
 });
 // `mapping.host` is where to connect — the Cube's OWN stable hostname, which
 // survives migration to another server. Use it rather than the Cube's
@@ -242,7 +250,9 @@ await krova.tcpMappings.list("space_123", "cube_123");
 await krova.tcpMappings.delete("space_123", "cube_123", mapping.id);
 ```
 
-`Domain`, `Snapshot`, and `TcpMapping` are exported for your own signatures.
+A TCP mapping forwards UDP as well as TCP on its host port unless you send `udpEnabled: false`. The allow-list, when you send one, applies to both protocols. Leave `whitelistedIps` out and the port is open to the internet.
+
+`Domain`, `Snapshot`, and `TcpMapping` are exported for your own signatures. The other response and request shapes are in the generated spec types: for example `components["schemas"]["Webhook"]` and `components["schemas"]["WebhookDelivery"]` (`WebhookWithSecret` and `CreateWebhookInput` are not exported by name).
 
 ### `domains.records` — the DNS records a domain needs
 
@@ -264,10 +274,17 @@ error — and `unknown` means the lookup itself could not complete, which says
 nothing about your DNS. Each record also carries `mustBeGrey` and `proxyOk`:
 the routing record may sit behind Cloudflare's proxy, the `_acme-challenge`
 record must not — automation needs both flags, one alone would let you
-orange-cloud the single record that has to stay grey.
+orange-cloud the single record that has to stay gray.
 
 `DnsRecord` (what `create` returns) and `DnsRecordStatus` (the checked variant,
-adding `state`, `detail`, `observed`) are exported for your own signatures.
+adding `state`, `detail`, `observed`) are not exported by name. Use the generated
+types when you need them in your own signatures:
+
+```ts
+import type { components } from "@krovacloud/sdk";
+type DnsRecord = components["schemas"]["DnsRecord"];
+type DnsRecordStatus = components["schemas"]["DnsRecordStatus"];
+```
 
 ### Imports & backups
 
@@ -278,6 +295,9 @@ const start = await krova.imports.create("space_123", { name: "restored", fileSi
 // ...upload the archive to start.parts (presigned URLs)...
 await krova.imports.complete("space_123", start.importId, { parts, config });
 const status = await krova.imports.get("space_123", start.importId);
+
+// Changed your mind before completing? Cancel the in-progress import.
+await krova.imports.cancel("space_123", start.importId);
 
 // Export: get a time-limited download URL for a backup archive
 const dl = await krova.backups.download("space_123", "backup_123");
@@ -361,8 +381,8 @@ Thrown by every helper on any non-2xx response. (`client.raw` never throws — i
 | --- | --- | --- |
 | `status` | `number` | HTTP status code |
 | `message` | `string` | the API's `error` string, else `statusText` |
-| `code` | `string \| undefined` | `X-Error-Code` response header |
-| `requestId` | `string \| undefined` | `X-Request-Id` response header |
+| `code` | `string \| undefined` | the `X-Error-Code` response header, when the server sends one. The Krova API does not send it today, so expect `undefined`. The one exception is `TerminationProtectedError`, whose `code` is `"termination_protected"`, read from the response body |
+| `requestId` | `string \| undefined` | the `X-Request-Id` response header, when the server sends one. The Krova API does not send it today, so expect `undefined` |
 | `body` | `object \| undefined` | the parsed JSON error body |
 | `response` | `Response \| undefined` | the raw `Response` |
 
@@ -374,15 +394,23 @@ try {
 } catch (err) {
   if (err instanceof KrovaError) {
     console.error(`[${err.status}] ${err.message}`);
+    // `code` and `requestId` are filled in only when the response carries the
+    // matching header. Krova does not send either today, so test before you use them.
     if (err.code) console.error("code:", err.code);
-    if (err.requestId) console.error("request id:", err.requestId); // quote this to support
+    if (err.requestId) console.error("request id:", err.requestId);
   } else {
     throw err;
   }
 }
 ```
 
-Mutating `POST` / `DELETE` endpoints are rate-limited (10 requests / 60s per client IP). The client automatically retries `429` and `503` up to `maxRetries` times, honoring the `Retry-After` header.
+### Rate limits
+
+- Mutating `POST` / `DELETE` endpoints: 10 requests per 60 seconds per client IP.
+- Every authenticated request, reads included: 600 requests per 60 seconds per API key.
+- Creating Cubes: each plan allows a number of new Cubes per rolling hour, and `cubes.create`, creating from a snapshot, redeploying and importing a `.cube` archive all count. Every Cube created in the last 60 minutes counts, including ones since deleted, so deleting a Cube does not free a slot. Past the allowance the API answers `429`. Its `Retry-After` header is the number of seconds until the oldest of those creates leaves the window, and is absent when the plan allows no new Cubes at all.
+
+The client automatically retries `429` and `503` up to `maxRetries` times, honoring `Retry-After`, but never waits more than 10 seconds between attempts. A `Retry-After` of minutes or an hour (the Cube-creates allowance) therefore ends in a thrown `KrovaError` with `status` 429, and the header is on `err.response?.headers.get("retry-after")`.
 
 ## Run commands and move files
 
@@ -442,7 +470,7 @@ The package ships its own type declarations — no `@types/*` install needed. `C
 
 ## Requirements
 
-- **Node.js ≥ 18** (global `fetch`).
+- **Node.js ≥ 22** (global `fetch`).
 - Works in any modern runtime with a WHATWG `fetch` (Deno, Bun, edge). Pass a custom `fetch` if the global isn't available.
 
 ## Contributing
@@ -495,6 +523,26 @@ mapped to the same Cube port needs the same setting: a create or update that
 would mix them is rejected with a `409` whose message names the other domains.
 Send `confirmMixedProxyProtocol: true` to save anyway, when the app handles both
 on that port.
+
+## Custom domains: other settings
+
+`domains.create()` and `domains.update()` also take these optional settings, all applied at the edge. The API reference (the bundled OpenAPI spec, typed as `UpdateDomainInput`) has the exact shape of each.
+
+- `responseCompression`: gzip and zstd on responses.
+- `securityHeadersMode`: `"enforced"` (the default; the edge sets HSTS, X-Frame-Options and similar) or `"app_managed"` (your app's own headers pass through).
+- `requestHeaderOverrides` and `responseHeaderOverrides`: `{ set?, remove? }` header rewrites; `null` clears them.
+- `corsConfig`: a per-domain CORS policy; the edge answers preflight itself. `null` turns CORS off.
+- `ipAllowList` and `ipDenyList`: visitor IPs or CIDRs; a visitor on the deny list gets a `403`.
+- `basicAuthUser` and `basicAuthPassword`: HTTP Basic Auth. The password is hashed on the server and never returned; the `Domain` shows only `basicAuthEnabled`.
+- `maxRequestBodyMb` and `responseHeaderTimeoutSecs`: request size and response-header limits.
+
+```ts
+await krova.domains.update(spaceId, cubeId, mappingId, {
+  ipAllowList: ["203.0.113.0/24"],
+  corsConfig: { allowedOrigins: ["https://app.example.com"] },
+  securityHeadersMode: "app_managed",
+});
+```
 
 ## License
 

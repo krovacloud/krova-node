@@ -509,7 +509,7 @@ function updateCmd(): Command {
     });
 }
 
-/** Parse a `--vcpu`/`--ram`/`--disk` value. `integer` rejects fractions (RAM may be fractional). */
+/** Parse a `--vcpu`/`--ram`/`--disk` value. `integer` rejects fractions. RAM is parsed as a number here but the server only accepts whole GB, so a fraction is refused by the API. */
 export function parseSize(flag: string, raw: string, integer: boolean): number {
   // Plain decimal digits only: Number() would also take 0x10, 1e1 and " 5 ".
   const n = Number(raw);
@@ -543,7 +543,7 @@ function resizeCmd(): Command {
   return new Command("resize")
     .argument("<cube>", "cube name or ID")
     .option("--vcpu <n>", "new vCPU count")
-    .option("--ram <gb>", "new RAM in GB (fractions allowed)")
+    .option("--ram <gb>", "new RAM in whole GB (1 GB steps)")
     .option("--disk <gb>", "new disk in GB (disk can only grow)")
     .option("-y, --yes", "skip the confirmation prompt")
     .description(

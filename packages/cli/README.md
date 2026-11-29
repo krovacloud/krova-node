@@ -11,7 +11,7 @@ npm i -g @krovacloud/cli
 krova --help
 ```
 
-Requires Node.js ≥ 20.
+Requires Node.js ≥ 22.
 
 ## Log in
 
@@ -41,6 +41,7 @@ On macOS the key is passed to `security` on its standard input, never as a comma
 ```sh
 krova context list
 krova context use <name>
+krova context current            # print the active context's name
 krova context rename <old> <new>
 krova context delete <name>
 krova auth logout [--context <name>]   # remove a saved context and its key from this machine
@@ -59,6 +60,9 @@ krova cubes create \
   --name web --image ubuntu-24.04 \
   --vcpu 1 --ram 1 --disk 10 \
   --ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
+# More create options: --region <slug> (see `krova regions`), --user-data <script>
+# (cloud-init), --idempotency-key <key> (retries are safe for 24 hours),
+# --termination-protection, --idle-timeout <minutes>, --wait
 krova cubes wait <cube>              # block until the Cube is running (--state, --timeout <seconds>)
 krova cubes power-off <cube>
 krova cubes wake <cube>
@@ -67,6 +71,8 @@ krova cubes ssh-port <cube> --port 2222   # in-Cube sshd port, NOT the host port
 krova cubes rename <cube> <new-name>      # 1-64 printable characters; names need not be unique
 krova cubes resize <cube> --vcpu 4 --ram 8 --disk 40   # any of the three; disk only grows
 krova cubes update <cube> --idle-timeout 60   # power off after 60 idle minutes (10 to 10080); "off" turns it off
+krova cubes protect <cube>           # turn on termination protection: delete is refused until it is off
+krova cubes unprotect <cube>         # turn it off again
 krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips the prompt
 ```
 
@@ -74,7 +80,11 @@ In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before 
 
 `krova cubes resize` sends only the sizes you give it. The API queues the change and says whether it is applied live or restarts the Cube; the Cube keeps its size until then, so check it with `krova cubes get <cube>`. In a terminal it first shows the current and new size and asks `[y/N]`, because a RAM decrease, or a vCPU change on a Cube that cannot hotplug, restarts the Cube. Scripts and pipes run without a prompt, and `-y, --yes` skips it. `krova whoami` shows when the API key expires (`never` for a key that does not).
 
-`--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube stops costing money. It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`. This needs a server with the idle-timeout feature: on an older server `krova cubes update` fails with the server's message, and `krova cubes create` warns on stderr that the flag was probably ignored. `krova cubes get` shows `-` for both fields there.
+`--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube stops costing money. It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`.
+
+`--termination-protection` on `krova cubes create` (or `krova cubes protect` later) makes the API refuse to delete the Cube, with a `409`, until `krova cubes unprotect` turns it off. `--ram` takes whole GB only.
+
+Each plan allows a number of new Cubes per rolling hour, counting every Cube created in the last 60 minutes, deleted ones included. `krova cubes create` (and any other way of creating a Cube) fails with a `429` once the space has used it up. The API's `Retry-After` header says how many seconds until a slot frees up.
 
 `<cube>` is a Cube **name or ID** — a unique name resolves automatically.
 
@@ -169,6 +179,8 @@ krova snapshots rm <cube> <snapshot-id>   # asks first in a terminal; -y/--yes s
 # TCP port mappings (expose a Cube port on the host)
 krova tcp list <cube>
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32
+# UDP is forwarded on the same host port by default. Add --no-udp for TCP only.
+krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32 --no-udp
 # With no --whitelist (or 0.0.0.0/0, ::/0) the port is open to the whole internet:
 # the CLI warns on stderr and, in a terminal, asks to confirm (-y/--yes skips it).
 krova tcp rm <cube> <mapping-id>
@@ -203,9 +215,24 @@ krova pricing           # per-resource hourly pricing
 
 ## Webhooks
 
+Manage a space's webhook endpoints, and check deliveries locally.
+
 ```sh
+krova webhooks list
+krova webhooks add --url https://example.com/hook --events cube.running,cube.stopped [--description "deploy notifier"]
+# the signing secret is printed once: save it now
+krova webhooks get <endpoint-id>
+krova webhooks rm <endpoint-id>              # also drops its delivery history; asks first, -y/--yes skips it
+krova webhooks deliveries <endpoint-id> [--limit 50]   # recent delivery attempts (1 to 100)
+
 krova webhooks listen --secret "$KROVA_WEBHOOK_SECRET"
 # verifies each delivery's HMAC signature and prints the event
+```
+
+## Version
+
+```sh
+krova version    # CLI version, Node.js version and platform (--json for a machine-readable form)
 ```
 
 ## Updating
