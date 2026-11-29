@@ -805,7 +805,17 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                429: components["responses"]["RateLimited"];
+                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                429: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -890,6 +900,15 @@ export interface paths {
                 /** @description Plan limit exceeded */
                 403: {
                     headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                429: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content?: never;
@@ -1063,6 +1082,15 @@ export interface paths {
                 /** @description Import not in 'uploading' state */
                 409: {
                     headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                429: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content?: never;
