@@ -10,7 +10,7 @@ metadata:
 
 # Krova Cubes as sandboxes
 
-A Cube is a full Linux machine with its own kernel, root access and an SSH endpoint. It bills while it exists, so treat every Cube as something you must close out. The MCP server gives you the tools. This skill tells you when to use them.
+A Cube is a full Linux machine with its own kernel, passwordless `sudo` for its login user and an SSH endpoint. It bills while it exists, so treat every Cube as something you must close out. The MCP server gives you the tools. This skill tells you when to use them.
 
 ## Connect
 

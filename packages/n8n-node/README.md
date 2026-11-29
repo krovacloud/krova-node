@@ -49,6 +49,7 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 | **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
 | **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
 | **Restart** | Space ID, Cube ID | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
+| **Set Termination Protection** | Space ID, Cube ID, Termination Protection | Turn a Cube's termination protection on or off. While it is on, the API refuses to delete the Cube (HTTP `409`) until it is turned off. Power-off, start, restart, snapshot and restore still work. Idempotent: setting the current value changes nothing | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 | **Start** | Space ID, Cube ID | Start a stopped Cube | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
 | **Delete** | Space ID, Cube ID | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
 
@@ -59,6 +60,8 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 - **vCPU / RAM (GB) / Disk (GB)** — sent as nested `resources.{vcpu,ramGb,diskGb}`. Every Space gets the same per-Cube ceiling (16 vCPU / 32 GB RAM / 100 GB disk) — **size is not tiered**. Ceilings depend on a per-Space override and on host capacity, not on which tier you are on.
 - **Region** (optional) — a region slug from **Catalog → Get Regions**. Leave empty to auto-select.
 - **User Data** (optional) — a cloud-init script run at first boot (max 16 KB).
+- **Plan allowance** — each plan allows a number of new Cubes per rolling hour, counting every Cube created in the last 60 minutes, deleted ones included. Past it the API answers `429` and the node fails; the response's `Retry-After` header says how many seconds until a slot frees up. The 600 requests per minute limit per API key also applies to every call the node makes.
+- **Termination protection** — the Create operation has no field for it. Create the Cube, then run **Set Termination Protection** on it.
 
 ### Catalog
 
@@ -140,8 +143,26 @@ Expose a Cube TCP port on the host.
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
 | **List** | Space ID, Cube ID | List a Cube's TCP port mappings | `GET /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
-| **Create** | Space ID, Cube ID, Cube Port | Expose a Cube TCP port on the host | `POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
+| **Create** | Space ID, Cube ID, Cube Port; Additional Fields: UDP Enabled | Expose a Cube TCP port on the host | `POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
 | **Delete** | Space ID, Cube ID, Mapping ID | Remove a TCP port mapping | `DELETE /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings/{mappingId}` |
+
+**Warning: open to the whole internet.** The node has no allow-list field, so a mapping created here accepts connections from any address, on TCP and (by default) UDP. If the port serves a database or anything else private, restrict it right away: create the mapping with the Krova dashboard, the API (`whitelistedIps` on `POST .../tcp-mappings`) or the CLI (`krova tcp add --whitelist <cidr>`) instead, or delete the node-created mapping and recreate it there.
+
+**UDP Enabled** (Additional Fields, Create) — UDP is forwarded on the same host port as TCP unless you turn this off. Leave the field out to keep UDP on; add it and set it to false for TCP only.
+
+### Webhook
+
+Webhook endpoints in a Space: Krova POSTs the events you subscribe to. Every operation takes a **Space ID**. To check a delivery's signature in your workflow, use [`@krovacloud/webhook`](https://www.npmjs.com/package/@krovacloud/webhook).
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **Create** | Space ID, URL, Events; optional Description | Create a webhook endpoint. **The signing secret is in this response only.** Save it before the workflow ends, because it cannot be read back | `POST /spaces/{spaceId}/webhooks` |
+| **Delete** | Space ID, Endpoint ID | Delete a webhook endpoint | `DELETE /spaces/{spaceId}/webhooks/{endpointId}` |
+| **Get** | Space ID, Endpoint ID | Retrieve one webhook endpoint (no secret) | `GET /spaces/{spaceId}/webhooks/{endpointId}` |
+| **List** | Space ID | List the webhook endpoints in a Space | `GET /spaces/{spaceId}/webhooks` |
+| **List Deliveries** | Space ID, Endpoint ID; Limit (default 50) | Recent delivery attempts for an endpoint | `GET /spaces/{spaceId}/webhooks/{endpointId}/deliveries` |
+
+**Events** is a comma-separated list of event names, for example `cube.running, cube.stopped`.
 
 Each operation returns the raw Krova Cloud API response, ready to reference downstream with n8n expressions.
 
@@ -158,7 +179,7 @@ Because a stopped Cube keeps its disk but stops compute billing, this pattern gi
 ## Compatibility
 
 - Requires an n8n instance with the community-nodes feature enabled.
-- Built and tested against `n8n-workflow` 2.x and Node.js **20.15+**.
+- Built and tested against `n8n-workflow` 2.x and Node.js **22 or later**.
 
 ## Related packages
 

@@ -92,7 +92,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
   signature-verification, hmac-sha256, replay-protection, constant-time,
   express, nextjs, fastify) for better npm discoverability.
 
-No functional or API changes — verification behaviour is identical to 0.1.0.
+No functional or API changes — verification behavior is identical to 0.1.0.
 
 
 ## 0.1.0 - 2026-07-01

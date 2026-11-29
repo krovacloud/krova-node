@@ -146,7 +146,7 @@ All 37 tools, their parameters, and what they do. Every tool's `spaceId` is opti
 | `list_cubes` | `spaceId?` | List all Cubes (Firecracker microVMs) in a Space. |
 | `get_cube` | `spaceId?`, `cubeId` | Get details for a single Cube by id. |
 | `get_cube_ssh` | `spaceId?`, `cubeId` | Host, port, **login user** and pinned host keys for SSH. `host` is the Cube's own stable SSH hostname — not the server's IP — and survives migration to another server; it falls back to the server's public IPv4 only when the Cube has no DNS record yet. Call this rather than guessing a username — it is `ubuntu`/`debian` on newer Cubes and `root` on older ones, and cannot be derived from the image id. |
-| `create_cube` | `spaceId?`, `name`, `image`, `vcpu`, `ramGb`, `diskGb`, `sshPublicKey`, `region?`, `userData?` | Provision a new Cube. Asynchronous — the returned Cube starts in a pending state. **Billable. Destructive.** |
+| `create_cube` | `spaceId?`, `name`, `image`, `vcpu`, `ramGb`, `diskGb`, `sshPublicKey`, `region?`, `userData?`, `terminationProtection?` | Provision a new Cube. Asynchronous — the returned Cube starts in a pending state. **Billable. Destructive.** The API answers `429` when the space has used its plan's allowance of new Cubes per rolling hour. |
 | `power_off_cube` | `spaceId?`, `cubeId` | Power off a running Cube (releases compute + host RAM, keeps disk). Asynchronous. |
 | `wake_cube` | `spaceId?`, `cubeId` | Start a stopped Cube. Asynchronous. |
 | `restart_cube` | `spaceId?`, `cubeId` | Restart a **running** Cube. This is a COLD restart — the Cube boots against the host's current kernel, so it is the only way to pick up a refreshed guest kernel (a `reboot` issued inside the Cube cannot, and reports no error). Disk state is preserved. Asynchronous; a concurrent restart is rejected, not queued. |
@@ -173,7 +173,7 @@ All 37 tools, their parameters, and what they do. Every tool's `spaceId` is opti
 | `decline_backup_share` | `spaceId?`, `shareId` | Decline a backup shared with the space. Nothing is copied. |
 | `cancel_backup_share` | `spaceId?`, `shareId` | Withdraw a pending share the space offered. |
 | `list_tcp_mappings` | `spaceId?`, `cubeId` | List a Cube's TCP port mappings. |
-| `create_tcp_mapping` | `spaceId?`, `cubeId`, `cubePort`, `whitelistedIps?` | Expose a Cube TCP port on the host. `whitelistIps` is still accepted as a deprecated alias. |
+| `create_tcp_mapping` | `spaceId?`, `cubeId`, `cubePort`, `whitelistedIps?`, `udpEnabled?` | Expose a Cube TCP port on the host. Leave out `whitelistedIps` and the port is open to the whole internet. UDP is forwarded on the same host port by default; pass `udpEnabled: false` for TCP only. `whitelistIps` is still accepted as a deprecated alias. |
 | `delete_tcp_mapping` | `spaceId?`, `cubeId`, `mappingId` | Remove a TCP port mapping. **Destructive.** |
 | `list_webhooks` | `spaceId?` | List the webhook endpoints in the space, with their events and whether each is enabled. |
 | `get_webhook` | `spaceId?`, `endpointId` | Get one webhook endpoint. The signing secret is never returned here. |
@@ -181,7 +181,7 @@ All 37 tools, their parameters, and what they do. Every tool's `spaceId` is opti
 | `delete_webhook` | `spaceId?`, `endpointId` | Delete a webhook endpoint and its delivery history. **Destructive.** |
 | `list_webhook_deliveries` | `spaceId?`, `endpointId`, `limit?` | The last 30 days of delivery attempts for an endpoint, newest first (max 100). |
 
-Every tool advertises MCP **annotations** so your client can treat them appropriately: the **sixteen** read tools (`list_cubes`, `get_cube`, `get_cube_ssh`, `list_regions`, `list_images`, `get_pricing`, `list_domains`, `get_domain_records`, `list_snapshots`, `list_backups`, `get_backup`, `list_backup_shares`, `list_tcp_mappings`, `list_webhooks`, `get_webhook`, `list_webhook_deliveries`) are marked read-only, while the **nine** destructive tools (`create_cube`, `delete_cube`, `delete_domain`, `delete_snapshot`, `restore_cube`, `share_backup`, `accept_backup_share`, `delete_tcp_mapping`, `delete_webhook`) are marked **destructive**. `update_domain` mutates but is idempotent and reversible, so it is not. Most MCP clients surface a confirmation prompt before running a destructive tool — keep that confirmation on, since an LLM driven by untrusted content could be induced to call one.
+Every tool advertises MCP **annotations** so your client can treat them appropriately: the **sixteen** read tools (`list_cubes`, `get_cube`, `get_cube_ssh`, `list_regions`, `list_images`, `get_pricing`, `list_domains`, `get_domain_records`, `list_snapshots`, `list_backups`, `get_backup`, `list_backup_shares`, `list_tcp_mappings`, `list_webhooks`, `get_webhook`, `list_webhook_deliveries`) are marked read-only, while the **ten** destructive tools (`create_cube`, `delete_cube`, `update_domain`, `delete_domain`, `delete_snapshot`, `restore_cube`, `share_backup`, `accept_backup_share`, `delete_tcp_mapping`, `delete_webhook`) are marked **destructive**. `update_domain` is marked destructive too, although it is idempotent: a wrong `proxyProtocol` makes every request to the domain fail. Most MCP clients surface a confirmation prompt before running a destructive tool — keep that confirmation on, since an LLM driven by untrusted content could be induced to call one.
 
 The backup tools need the **Backups** permissions on the API key's member: View Backups to read, Manage Backups to share and answer shares. There is deliberately no download tool: the download link fetches the whole disk with no further authentication, and a model's conversation is the wrong place for it. Use `krova backups download` from the CLI.
 
@@ -195,10 +195,22 @@ The backup tools need the **Backups** permissions on the API key's member: View 
 | `vcpu` | integer | Number of virtual CPUs. Default per-space cap 16 (can be raised for your space). |
 | `ramGb` | integer | RAM in whole GiB. Default per-space cap 32 GB (raisable for your space). |
 | `diskGb` | integer | Disk in GiB — minimum 5, in steps of 5. Default per-space cap 100 GB (raisable for your space). |
-| `sshPublicKey` | string | Written to `/root/.ssh/authorized_keys` at boot (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-*`, …). Required by the API. |
+| `sshPublicKey` | string | Written to the `authorized_keys` of the Cube's login user at boot: `ubuntu` or `debian`, depending on the image (`/root/.ssh/authorized_keys` only on Cubes created before the default-user change; `get_cube_ssh` says which). Accepts `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-*`, …. Required by the API. |
 | `userData` | string? | Optional cloud-init script (**max 16 KiB, enforced**). |
+| `terminationProtection` | boolean? | Opt the Cube out of deletion: `delete_cube` is refused with `409` until `unprotect_cube` turns it off. Defaults to off when omitted. |
 
-Successful calls return the API's JSON response as text; API errors surface as an MCP error result carrying the HTTP status, the API message, and a request id when available.
+Successful calls return the API's JSON response as text; API errors surface as an MCP error result carrying the HTTP status and the API message, plus a request id when the response carries an `X-Request-Id` header (the Krova API does not send one today).
+
+### Not available through MCP
+
+These exist in the Krova API and the SDK, but not as MCP tools. Use the SDK, the CLI or the dashboard:
+
+- Renaming a Cube, and resizing one (vCPU, RAM, disk).
+- The idle timeout (`idleTimeoutMinutes`) that powers a Cube off after a stretch without activity.
+- Changing the port sshd listens on inside a Cube (the ssh-port `PUT`).
+- Imports of `.cube` archives, and downloading backups.
+- A TCP mapping's `label`.
+- Custom-domain settings beyond the origin scheme and the PROXY protocol: header rewrites, CORS, visitor IP allow and deny lists, Basic Auth, request body size, response header timeout and the security headers mode.
 
 ## Authentication
 
@@ -208,7 +220,7 @@ Never commit your key or paste it into logs, issues, or chats. Rotate any key yo
 
 ## Requirements
 
-- **Node.js ≥ 18** (the underlying SDK uses the global `fetch`).
+- **Node.js ≥ 22** (the underlying SDK uses the global `fetch`).
 - An MCP-capable client (Claude Desktop, Claude Code, Cursor, or your own agent).
 
 ## Related packages
