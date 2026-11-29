@@ -30,7 +30,7 @@ A Cube is a full Linux machine with its own kernel, root access and an SSH endpo
 1. Confirm the user wants a billable Cube. `create_cube` starts billing, and each call makes a new Cube.
 2. Call `list_images` for a valid image slug. Call `list_regions` only if the user cares about location; omit `region` to let Krova pick one with capacity.
 3. Call `get_pricing` and give the user the rates for the size you plan to use. Never quote prices from memory.
-4. Pick the smallest size that fits the task. Cubes are CPU-only, so do not plan GPU work. Disk is at least 10 GB, in steps of 5.
+4. Pick the smallest size that fits the task. Cubes are CPU-only, so do not plan GPU work. Disk is at least 5 GB, in steps of 5.
 5. Call `create_cube` with `name`, `image`, `vcpu`, `ramGb`, `diskGb` and the user's `sshPublicKey` (a public key only; never ask for or paste a private key). Put first-boot setup in `userData` (cloud-init, 16 KiB max) when it saves round trips.
 6. Provisioning is asynchronous. Call `get_cube` until `state` is `running`. If it reaches `error`, report that and stop. Do not create a second Cube on your own.
 7. Call `get_cube_ssh`, then connect with the SSH client and do the work.

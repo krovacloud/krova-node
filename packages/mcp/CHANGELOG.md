@@ -18,6 +18,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `create_cube` accepts a disk of 5 GiB (minimum lowered from 10 GiB; steps of 5 are unchanged).
 - README: the tool table now lists every registered tool (37), including the termination protection and webhook tools it had been missing.
 - Docs: README covers the remote server at https://krova.cloud/mcp.
 - `update_domain` takes `originScheme` or `proxyProtocol` (at least one), so it

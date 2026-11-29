@@ -184,7 +184,7 @@ export const TOOLS: ToolDef[] = [
       // Upper bounds are generous client-side sanity ceilings (spaces can be
       // raised well past the defaults per space); the Krova Cloud API
       // remains authoritative on the real per-space limits. Disk has a hard
-      // minimum of 10 GiB in steps of 5 — a universal API rule, not a cap.
+      // minimum of 5 GiB in steps of 5 — a universal API rule, not a cap.
       vcpu: z
         .number()
         .int()
@@ -204,11 +204,11 @@ export const TOOLS: ToolDef[] = [
       diskGb: z
         .number()
         .int()
-        .min(10)
+        .min(5)
         .max(65536)
         .multipleOf(5)
         .describe(
-          "Disk in GiB — minimum 10, in steps of 5. Default per-space cap is 100 GB (can be raised for your space).",
+          "Disk in GiB — minimum 5, in steps of 5. Default per-space cap is 100 GB (can be raised for your space).",
         ),
       sshPublicKey: z
         .string()

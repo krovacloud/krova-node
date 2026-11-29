@@ -222,6 +222,14 @@ test('Cube Create maps name/image/region/vcpu/ramGb/diskGb to the request body',
 	assert.equal(region.routing.send.property, 'region');
 });
 
+test('Cube Create Disk (GB) allows the 5 GB minimum in steps of 5', () => {
+	const diskGb = desc.properties.find(
+		(p) => p.name === 'diskGb' && p.displayOptions?.show?.operation?.includes('create'),
+	);
+	assert.equal(diskGb.typeOptions.minValue, 5);
+	assert.equal(diskGb.typeOptions.numberStepSize, 5);
+});
+
 test('Cube operations route to the correct space-scoped endpoints', () => {
 	const opProp = desc.properties.find(
 		(p) => p.name === 'operation' && p.displayOptions?.show?.resource?.includes('cube'),

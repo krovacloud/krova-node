@@ -194,7 +194,7 @@ The backup tools need the **Backups** permissions on the API key's member: View 
 | `region` | string? | Optional region slug — see `list_regions`. Omit to let Krova Cloud auto-select a region with capacity. |
 | `vcpu` | integer | Number of virtual CPUs. Default per-space cap 16 (can be raised for your space). |
 | `ramGb` | integer | RAM in whole GiB. Default per-space cap 32 GB (raisable for your space). |
-| `diskGb` | integer | Disk in GiB — minimum 10, in steps of 5. Default per-space cap 100 GB (raisable for your space). |
+| `diskGb` | integer | Disk in GiB — minimum 5, in steps of 5. Default per-space cap 100 GB (raisable for your space). |
 | `sshPublicKey` | string | Written to `/root/.ssh/authorized_keys` at boot (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-*`, …). Required by the API. |
 | `userData` | string? | Optional cloud-init script (**max 16 KiB, enforced**). |
 

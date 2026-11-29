@@ -354,11 +354,11 @@ export class Krova implements INodeType {
 				required: true,
 				default: 10,
 				typeOptions: {
-					minValue: 10,
+					minValue: 5,
 					numberStepSize: 5,
 				},
 				description:
-					'Disk size in gibibytes (minimum 10, in steps of 5). Defaults to a per-space cap of 100 GB, which can be raised for your space.',
+					'Disk size in gibibytes (minimum 5, in steps of 5). Defaults to a per-space cap of 100 GB, which can be raised for your space.',
 				displayOptions: {
 					show: {
 						resource: ['cube'],
