@@ -69,7 +69,7 @@ test("cubes exposes update with --idle-timeout, and create takes --idle-timeout"
   const update = cubes.commands.find((c) => c.name() === "update");
   assert.ok(update, "cubes must expose `update`");
   assert.equal(update.registeredArguments.length, 1, "<cube>");
-  assert.deepEqual(update.options.map((o) => o.long), ["--idle-timeout"]);
+  assert.deepEqual(update.options.map((o) => o.long), ["--idle-timeout", "--delete-after"]);
   const create = cubes.commands.find((c) => c.name() === "create");
   assert.ok(create?.options.some((o) => o.long === "--idle-timeout"));
 });

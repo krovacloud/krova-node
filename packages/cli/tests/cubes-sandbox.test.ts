@@ -10,6 +10,7 @@ import {
   cubesCommand,
   describeDeleteAt,
   describeLabels,
+  parseDeleteAfterUpdate,
   parseDuration,
   parseLabels,
   rootListCommand,
@@ -378,4 +379,62 @@ test("`krova cubes get` shows the deadline and labels", async () => {
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stdout, /Deletes at\s+2026-12-01T12:00:00\.000Z/);
   assert.match(run.stdout, /Labels\s+env=ci, team=ml/);
+});
+
+// ── `krova cubes update --delete-after` (set or remove the deadline) ────────
+
+test("parseDeleteAfterUpdate takes a duration or off, and nothing else", () => {
+  assert.equal(parseDeleteAfterUpdate("90m"), 90);
+  assert.equal(parseDeleteAfterUpdate("7d"), 10080);
+  assert.equal(parseDeleteAfterUpdate("off"), null);
+  for (const bad of ["OFF", "none", "4m", "", "off "]) {
+    assert.throws(() => parseDeleteAfterUpdate(bad), /--delete-after must be a duration from 5m to 30d/, JSON.stringify(bad));
+  }
+});
+
+const withCube = (fields: Record<string, unknown>) => (req: IncomingMessage, res: ServerResponse) => {
+  if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
+  json(res, 200, { cube: cube("cube_1", "web", fields) });
+};
+
+test("`krova cubes update web --delete-after off` PATCHes { deleteAfter: null } and says the deadline is gone", async () => {
+  handler = withCube({ ...SANDBOX_FIELDS, sandbox: false, deleteAfter: null, deleteAt: null });
+  const run = await runCli(["cubes", "update", "web", "--delete-after", "off"]);
+  assert.equal(run.code, 0, run.stderr);
+  const patch = requests.find((r) => r.method === "PATCH");
+  assert.deepEqual(JSON.parse(patch?.body ?? ""), { deleteAfter: null });
+  assert.match(run.stdout, /Removed the delete deadline for cube cube_1/);
+});
+
+test("`krova cubes update --delete-after 90m` sets the deadline", async () => {
+  handler = withCube({ ...SANDBOX_FIELDS, deleteAfter: 90, deleteAt: "2026-12-01T01:30:00.000Z" });
+  const run = await runCli(["cubes", "update", "web", "--delete-after", "90m"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(JSON.parse(requests.find((r) => r.method === "PATCH")?.body ?? ""), { deleteAfter: 90 });
+  assert.match(run.stdout, /will be deleted at 2026-12-01T01:30:00\.000Z/);
+});
+
+test("`cubes update --delete-after off` fails when the server still reports a deadline, or knows no sandbox fields", async () => {
+  handler = withCube(SANDBOX_FIELDS);
+  const kept = await runCli(["cubes", "update", "web", "--delete-after", "off"]);
+  assert.notEqual(kept.code, 0);
+  assert.match(kept.stderr, /the server kept the delete deadline at 2026-12-01T12:00:00\.000Z/);
+  assert.doesNotMatch(kept.stdout, /Removed/);
+
+  handler = withCube({});
+  const old = await runCli(["cubes", "update", "web", "--delete-after", "off"]);
+  assert.notEqual(old.code, 0);
+  assert.match(old.stderr, /the server did not apply --delete-after/);
+});
+
+test("`cubes update` with both flags checks both before any request, and with neither says what to pass", async () => {
+  handler = withCube(SANDBOX_FIELDS);
+  const bad = await runCli(["cubes", "update", "web", "--idle-timeout", "30", "--delete-after", "4m"]);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.stderr, /--delete-after must be a duration/);
+  assert.equal(requests.length, 0, "no request, so no half-applied update");
+
+  const none = await runCli(["cubes", "update", "web"]);
+  assert.notEqual(none.code, 0);
+  assert.match(none.stderr, /nothing to update: pass --idle-timeout <minutes\|off> or --delete-after <duration\|off>/);
 });

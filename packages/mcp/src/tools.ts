@@ -342,11 +342,10 @@ export const TOOLS: ToolDef[] = [
     title: "Extend Cube Deadline",
     description:
       "Keep a Cube from being deleted by its deadline: set the deadline to the given number of whole minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it, and the response returns it as deleteAt. Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection, and a Cube that is already being deleted answers 409.",
-    // Moves a deadline and never deletes anything: not destructive. Sending the
-    // same value again sets the deadline from now once more (it lands a little
-    // later, it does not add up), so a retry is safe and ends in the same
-    // state: idempotent in the sense a client acts on.
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    // Moves a deadline and never deletes anything: not destructive. NOT
+    // idempotent: sending the same value again sets the deadline from now once
+    // more, so each call moves it (a repeat is how a Cube is kept alive).
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
       ...cubeIdField,

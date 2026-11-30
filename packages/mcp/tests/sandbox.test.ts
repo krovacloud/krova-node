@@ -207,11 +207,11 @@ describe("create_cube: sandbox options", () => {
 });
 
 describe("extend_cube", () => {
-  it("is a mutation that is not destructive and is idempotent", () => {
+  it("is a mutation that is not destructive and not idempotent (a repeat moves the deadline)", () => {
     const tool = findTool("extend_cube");
     assert.equal(tool.annotations.readOnlyHint, false);
     assert.equal(tool.annotations.destructiveHint, false);
-    assert.equal(tool.annotations.idempotentHint, true);
+    assert.equal(tool.annotations.idempotentHint, false);
   });
 
   it("describes the deadline as replacing the old one and mentions cube.expiring", () => {

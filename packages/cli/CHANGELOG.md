@@ -8,7 +8,7 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 - Sandbox options on `krova cubes create`: `--sandbox`, `--delete-after <duration>` (`5m` to `30d`, like `90m`, `24h` or `7d`; sent as whole minutes), `--delete-when-stopped`, `--idle-action <stop|delete>`, `--no-auto-snapshots`, `--no-backup-on-delete` and a repeatable `--label key=value`. A bad value fails before a request is sent. When a sandbox flag asked for an auto-delete and the server does not report the Cube as deleting itself, the CLI warns on stderr, because an older server ignores the fields and the Cube is permanent.
 
-- `krova cubes extend <cube> <duration>`: sets the Cube's delete deadline to that long from now (`5m` to `30d`). It replaces the old deadline, so it is also the keep-alive. It fails, and reports no extension, when the server returns no deadline.
+- `krova cubes extend <cube> <duration>`: sets the Cube's delete deadline to that long from now (`5m` to `30d`). It replaces the old deadline, so it is also the keep-alive. It fails, and reports no extension, when the server returns no deadline. `krova cubes update <cube> --delete-after <duration|off>` sets the deadline the same way, and `off` removes it.
 
 - `krova ls --label key=value` (and `krova cubes list --label`), repeatable: only Cubes that have every label, exactly. `krova cubes get` shows `Deletes at` and `Labels`.
 

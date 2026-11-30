@@ -640,35 +640,74 @@ function extendCmd(): Command {
     });
 }
 
+/**
+ * Parse `--delete-after` on `cubes update`: a duration like `90m`, `24h` or `7d`
+ * (5 minutes to 30 days), or `off` (sent as `null`) to remove the deadline.
+ */
+export function parseDeleteAfterUpdate(raw: string): number | null {
+  return raw === "off" ? null : parseDuration("--delete-after", raw);
+}
+
 function updateCmd(): Command {
   return new Command("update")
     .argument("<cube>", "cube name or ID")
     .option("--idle-timeout <minutes>", IDLE_TIMEOUT_HELP)
-    .description("change a Cube's settings (idle auto-stop; `rename`, `resize` and `protect` cover the rest)")
+    .option(
+      "--delete-after <duration>",
+      'delete the Cube this long from now (5m to 30d, like 90m, 24h or 7d; replaces the old deadline), or "off" to remove the deadline',
+    )
+    .description(
+      "change a Cube's settings (idle auto-stop and the delete deadline; `rename`, `resize`, `extend` and `protect` cover the rest)",
+    )
     .action(async (cubeRef: string, opts, cmd: Command) => {
-      if (opts.idleTimeout === undefined) {
-        throw new Error("nothing to update: pass --idle-timeout <minutes|off>");
+      if (opts.idleTimeout === undefined && opts.deleteAfter === undefined) {
+        throw new Error("nothing to update: pass --idle-timeout <minutes|off> or --delete-after <duration|off>");
       }
-      const minutes = parseIdleTimeout(opts.idleTimeout);
+      // Both values are checked before any request, so a bad one never leaves a half-applied update.
+      const minutes = opts.idleTimeout === undefined ? undefined : parseIdleTimeout(opts.idleTimeout);
+      const deleteAfter = opts.deleteAfter === undefined ? undefined : parseDeleteAfterUpdate(opts.deleteAfter);
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      const cube = await client.cubes.setIdleTimeout(space, id, minutes);
-      // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
-      if (!idleTimeoutApplied(cube.idleTimeoutMinutes, minutes)) {
-        throw new Error(
-          cube.idleTimeoutMinutes === undefined
-            ? "the server did not apply --idle-timeout (it needs a server with the idle-timeout feature)"
-            : `the server kept the idle timeout at ${describeIdleTimeout(cube.idleTimeoutMinutes)}`
+      const messages: string[] = [];
+      let cube: Awaited<ReturnType<typeof client.cubes.get>> | undefined;
+      if (minutes !== undefined) {
+        cube = await client.cubes.setIdleTimeout(space, id, minutes);
+        // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
+        if (!idleTimeoutApplied(cube.idleTimeoutMinutes, minutes)) {
+          throw new Error(
+            cube.idleTimeoutMinutes === undefined
+              ? "the server did not apply --idle-timeout (it needs a server with the idle-timeout feature)"
+              : `the server kept the idle timeout at ${describeIdleTimeout(cube.idleTimeoutMinutes)}`
+          );
+        }
+        messages.push(
+          minutes === null
+            ? `Turned off idle auto-stop for cube ${id}`
+            : `Set idle auto-stop for cube ${id} to ${minutes} min`,
+        );
+      }
+      if (deleteAfter !== undefined) {
+        cube = await client.cubes.setDeleteAfter(space, id, deleteAfter);
+        if (cube.deleteAt === undefined) {
+          throw new Error("the server did not apply --delete-after (it needs a server with the sandbox options)");
+        }
+        if ((deleteAfter === null) !== (cube.deleteAt === null)) {
+          throw new Error(
+            deleteAfter === null
+              ? `the server kept the delete deadline at ${cube.deleteAt}`
+              : "the server did not set a deadline",
+          );
+        }
+        messages.push(
+          deleteAfter === null
+            ? `Removed the delete deadline for cube ${id}`
+            : `Cube ${id} will be deleted at ${cube.deleteAt}`,
         );
       }
       if (rt.json) return printJSON(cube);
-      process.stdout.write(
-        minutes === null
-          ? `Turned off idle auto-stop for cube ${id}\n`
-          : `Set idle auto-stop for cube ${id} to ${minutes} min\n`
-      );
+      process.stdout.write(`${messages.join("\n")}\n`);
     });
 }
 
