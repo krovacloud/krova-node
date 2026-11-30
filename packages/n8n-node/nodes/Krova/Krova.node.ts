@@ -1,5 +1,7 @@
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
+import { extendPreSend } from './extend';
+
 /**
  * Krova Cloud node (declarative style).
  *
@@ -124,7 +126,7 @@ export class Krova implements INodeType {
 						value: 'extend',
 						action: 'Extend a cube deadline',
 						description:
-							'Keep a Cube from being deleted by its deadline: set the deadline to a number of minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it. Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection.',
+							'Move a Cube\'s delete deadline later: set it to a number of minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it. It reads the Cube first and stops, sending nothing, when the Cube has no deadline (extending would create one) or when the new deadline would be earlier than the current one (extending would shorten it). Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection.',
 						routing: {
 							request: {
 								method: 'PATCH',
@@ -132,6 +134,9 @@ export class Krova implements INodeType {
 								body: {
 									deleteAfter: '={{ $parameter["deleteAfterMinutes"] }}',
 								},
+							},
+							send: {
+								preSend: [extendPreSend],
 							},
 						},
 					},
@@ -164,7 +169,7 @@ export class Krova implements INodeType {
 						value: 'power-off',
 						action: 'Power off a cube',
 						description:
-							'Power off a running Cube (preserves data, stops compute billing, frees host RAM)',
+							'Power off a running Cube (preserves data, stops compute billing, frees host RAM). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk: Get the Cube first and check Delete When Stopped.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -577,7 +582,7 @@ export class Krova implements INodeType {
 					numberStepSize: 1,
 				},
 				description:
-					'The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline.',
+					'The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline and must be later than it.',
 				displayOptions: {
 					show: {
 						resource: ['cube'],

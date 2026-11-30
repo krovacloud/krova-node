@@ -37,6 +37,8 @@ export {
   type UpdateDomainInput,
 } from "./client.js";
 export {
+  ExtendRefusedError,
+  type ExtendRefusal,
   KrovaError,
   type KrovaErrorBody,
   krovaErrorFrom,

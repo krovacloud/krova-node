@@ -214,9 +214,12 @@ describe("extend_cube", () => {
     assert.equal(tool.annotations.idempotentHint, false);
   });
 
-  it("describes the deadline as replacing the old one and mentions cube.expiring", () => {
+  it("describes the deadline as replacing the old one, says it refuses, and mentions cube.expiring", () => {
     const { description } = findTool("extend_cube");
     assert.match(description, /replaces the old one, it is not added to it/);
+    assert.match(description, /reads the Cube first and refuses, sending nothing/);
+    assert.match(description, /no deadline \(extending would create one\)/);
+    assert.match(description, /earlier than the current one \(extending would shorten it\)/);
     assert.match(description, /cube\.expiring webhook when a deadline is less than 10 minutes away/);
   });
 
@@ -233,29 +236,55 @@ describe("extend_cube", () => {
     assert.ok(!z.safeParse(deleteAfter, null).success, "extend never removes the deadline");
   });
 
-  it("PATCHes { deleteAfter } to the Cube and returns the updated Cube", async () => {
-    reply(200, { cube: { id: "cube_1", deleteAfter: 90, deleteAt: "2026-12-01T01:30:00.000Z" } });
-    const result = await runTool(
-      findTool("extend_cube"),
-      client(),
-      { spaceId: "space_xyz", cubeId: "cube_1", deleteAfter: 90 },
-      ctx,
-    );
+  const ARGS = { spaceId: "space_xyz", cubeId: "cube_1" };
+  const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+
+  /** GET returns `current`; PATCH returns `patched`. */
+  function serve(current: Record<string, unknown>, patched: Record<string, unknown> = current) {
+    requests = [];
+    respond = (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ cube: req.method === "GET" ? current : patched }));
+    };
+  }
+  const methods = () => requests.map((r) => r.method);
+
+  it("reads the Cube, then PATCHes { deleteAfter } when the deadline moves later", async () => {
+    serve({ id: "cube_1", deleteAt: inMinutes(60) }, { id: "cube_1", deleteAfter: 120, deleteAt: inMinutes(120) });
+    const result = await runTool(findTool("extend_cube"), client(), { ...ARGS, deleteAfter: 120 }, ctx);
 
     assert.equal(result.isError, undefined);
-    assert.deepEqual(JSON.parse(result.content[0]!.text), {
-      id: "cube_1",
-      deleteAfter: 90,
-      deleteAt: "2026-12-01T01:30:00.000Z",
-    });
-    const req = requests[0]!;
-    assert.equal(req.method, "PATCH");
-    assert.equal(req.url, "/spaces/space_xyz/cubes/cube_1");
-    assert.deepEqual(req.body, { deleteAfter: 90 });
+    assert.deepEqual(methods(), ["GET", "PATCH"]);
+    assert.equal(requests[0]!.url, "/spaces/space_xyz/cubes/cube_1");
+    assert.equal(requests[1]!.url, "/spaces/space_xyz/cubes/cube_1");
+    assert.deepEqual(requests[1]!.body, { deleteAfter: 120 });
+    assert.equal(JSON.parse(result.content[0]!.text).deleteAfter, 120);
+  });
+
+  it("refuses a Cube with no deadline and sends no PATCH, so it cannot schedule a deletion", async () => {
+    for (const deleteAt of [null, undefined]) {
+      serve({ id: "cube_1", deleteAt });
+      const result = await runTool(findTool("extend_cube"), client(), { ...ARGS, deleteAfter: 5 }, ctx);
+
+      assert.equal(result.isError, true);
+      assert.match(result.content[0]!.text, /no delete deadline/);
+      assert.deepEqual(methods(), ["GET"], "only the read was sent");
+    }
+  });
+
+  it("refuses a deadline that would be earlier and sends no PATCH, so it cannot bring a deletion forward", async () => {
+    const deleteAt = inMinutes(7 * 1440);
+    serve({ id: "cube_1", deleteAt });
+    const result = await runTool(findTool("extend_cube"), client(), { ...ARGS, deleteAfter: 5 }, ctx);
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /move the deadline earlier/);
+    assert.ok(result.content[0]!.text.includes(deleteAt), "names the current deadline");
+    assert.deepEqual(methods(), ["GET"]);
   });
 
   it("falls back to the default space id", async () => {
-    reply(200, { cube: { id: "cube_1" } });
+    serve({ id: "cube_1", deleteAt: inMinutes(10) }, { id: "cube_1", deleteAt: inMinutes(60) });
     await runTool(
       findTool("extend_cube"),
       client(),
@@ -266,16 +295,61 @@ describe("extend_cube", () => {
   });
 
   it("surfaces a 409 for a Cube that is already being deleted", async () => {
-    reply(409, { error: "This Cube is already being deleted." });
-    const result = await runTool(
-      findTool("extend_cube"),
-      client(),
-      { spaceId: "space_xyz", cubeId: "cube_1", deleteAfter: 60 },
-      ctx,
-    );
+    requests = [];
+    respond = (req, res) => {
+      if (req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ cube: { id: "cube_1", deleteAt: inMinutes(10) } }));
+      }
+      res.writeHead(409, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "This Cube is already being deleted." }));
+    };
+    const result = await runTool(findTool("extend_cube"), client(), { ...ARGS, deleteAfter: 60 }, ctx);
 
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /\(409\).*already being deleted/);
+  });
+});
+
+describe("a Cube that deletes itself, and how the tools say so", () => {
+  it("power_off_cube, get_cube and list_cubes name deleteWhenStopped", () => {
+    assert.match(findTool("power_off_cube").description, /deleteWhenStopped true, powering it off deletes it and its disk/);
+    assert.match(findTool("power_off_cube").description, /call get_cube first/);
+    assert.match(findTool("get_cube").description, /deleteWhenStopped/);
+    assert.match(findTool("list_cubes").description, /deleteWhenStopped/);
+  });
+
+  it("the idle timeout and deadline text is the approved wording", () => {
+    const { inputSchema } = findTool("create_cube");
+    const desc = (field: string) => (inputSchema[field] as { description?: string }).description ?? "";
+    assert.match(desc("idleTimeoutMinutes"), /Null \(the default\) turns it off, which isn't allowed while idleAction is "delete"/);
+    assert.ok(z.safeParse(inputSchema.idleTimeoutMinutes!, null).success, "null is accepted, as the text says");
+    assert.equal(
+      desc("deleteAfter"),
+      "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The response returns the deadline as deleteAt.",
+    );
+  });
+});
+
+describe("labels: a __proto__ key is rejected, never silently dropped", () => {
+  const evil = JSON.parse('{"__proto__":"x"}');
+
+  it("fails the parse on list_cubes and create_cube", () => {
+    for (const tool of ["list_cubes", "create_cube"]) {
+      const labels = findTool(tool).inputSchema.labels!;
+      const result = z.safeParse(labels, evil);
+      assert.equal(result.success, false, `${tool} refuses it`);
+      assert.match(JSON.stringify(result.error?.issues), /__proto__/);
+      assert.ok(z.safeParse(labels, { team: "ml" }).success);
+      assert.ok(z.safeParse(labels, undefined).success, "omitting labels is fine");
+    }
+  });
+
+  it("still advertises labels as an object of strings in the tool's JSON schema", () => {
+    const schema = z.toJSONSchema(z.object({ labels: findTool("list_cubes").inputSchema.labels! }), { io: "input" });
+    const labels = (schema.properties as Record<string, { type?: string; additionalProperties?: { type?: string } }>).labels;
+    assert.equal(labels?.type, "object");
+    assert.equal(labels?.additionalProperties?.type, "string");
   });
 });
 

@@ -124,13 +124,13 @@ type CreateWebhookBody = NonNullable<
   paths["/spaces/{spaceId}/webhooks"]["post"]["requestBody"]
 >["content"]["application/json"];
 
-// The sandbox options. The wording is the API's own (krova-cloud
-// `SANDBOX_OPTION_DESCRIPTIONS` and the OpenAPI text for the list `label`
-// parameter), trimmed to what a create or a list can do: the PATCH-only
-// sentences are left out, because the only PATCH tool here is `extend_cube` and
-// it sets just the deadline. The numbers match the API:
-// a deadline is 5 to 43200 whole minutes (30 days), a Cube has at most 32
-// labels, and a list filter has at most 10 terms. The API stays authoritative.
+// The sandbox options. The field text is the approved wording of the API
+// (krova-cloud `SANDBOX_OPTION_DESCRIPTIONS` and the copy deck, sections 12, 15
+// and 16), with the PATCH-only sentences left out of a create. The two list
+// strings and the `extend_cube` and `power_off_cube` sentences are written for
+// this tool and have not had a copy pass. The numbers match the API: a deadline
+// is 5 to 43200 whole minutes (30 days), a Cube has at most 32 labels, and a
+// list filter has at most 10 terms. The API stays authoritative.
 const DELETE_AFTER_MIN_MINUTES = 5;
 const DELETE_AFTER_MAX_MINUTES = 43_200;
 
@@ -148,7 +148,7 @@ const deleteAfterField = z
   .max(DELETE_AFTER_MAX_MINUTES)
   .optional()
   .describe(
-    "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The response returns the deadline as deleteAt. Not allowed on a Cube with termination protection.",
+    "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The response returns the deadline as deleteAt.",
   );
 
 const deleteWhenStoppedField = z
@@ -163,9 +163,10 @@ const idleTimeoutMinutesField = z
   .int()
   .min(10)
   .max(10_080)
+  .nullable()
   .optional()
   .describe(
-    "Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is \"delete\". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. An integer from 10 to 10080 (7 days). Omit it to leave idle auto-stop off.",
+    "Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is \"delete\". Null (the default) turns it off, which isn't allowed while idleAction is \"delete\". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction \"delete\". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400.",
   );
 
 const idleActionField = z
@@ -175,15 +176,25 @@ const idleActionField = z
     "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it. \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.",
   );
 
-const labelsField = z
-  .record(z.string(), z.string())
+// zod's `record` drops an own "__proto__" key without an error, so a label
+// filter holding only that key would parse to {} and list every Cube, and a
+// create would lose the label instead of getting the API's 400. Fail the parse.
+const LABELS_SHAPE_ERROR =
+  'labels must be an object of string pairs, like {"team":"ml"}, and "__proto__" is not a valid key.';
+const rejectProtoKey = (value: unknown): unknown =>
+  typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__")
+    ? "__proto__"
+    : value;
+const labelMap = () =>
+  z.preprocess(rejectProtoKey, z.record(z.string(), z.string(), { error: LABELS_SHAPE_ERROR }));
+
+const labelsField = labelMap()
   .optional()
   .describe(
     "Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with \"krova.\". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty.",
   );
 
-const labelFilterField = z
-  .record(z.string(), z.string())
+const labelFilterField = labelMap()
   .optional()
   .describe(
     "Only return Cubes that have every one of these labels, matched exactly (at most 10 pairs), for example {\"team\":\"ml\"}. Omit it to list every Cube. A malformed filter is a 400, and a 503 means Krova is still applying an update that adds labels, so try again in a minute; the list is never returned unfiltered.",
@@ -198,7 +209,7 @@ export const TOOLS: ToolDef[] = [
     name: "list_cubes",
     title: "List Cubes",
     description:
-      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels.",
+      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels. Each Cube shows deleteAt, deleteWhenStopped, idleAction and sandbox: a Cube set to delete itself is deleted, with its disk.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, labels: labelFilterField },
     handler: (client, args, ctx) =>
@@ -210,7 +221,8 @@ export const TOOLS: ToolDef[] = [
   defineTool({
     name: "get_cube",
     title: "Get Cube",
-    description: "Get details for a single Cube by id.",
+    description:
+      "Get details for a single Cube by id. Read deleteAt, deleteWhenStopped, idleAction and sandbox first when you plan to power it off or change it: a Cube set to delete itself is deleted, with its disk.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField },
     handler: (client, args, ctx) =>
@@ -341,10 +353,14 @@ export const TOOLS: ToolDef[] = [
     name: "extend_cube",
     title: "Extend Cube Deadline",
     description:
-      "Keep a Cube from being deleted by its deadline: set the deadline to the given number of whole minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it, and the response returns it as deleteAt. Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection, and a Cube that is already being deleted answers 409.",
-    // Moves a deadline and never deletes anything: not destructive. NOT
-    // idempotent: sending the same value again sets the deadline from now once
-    // more, so each call moves it (a repeat is how a Cube is kept alive).
+      "Move a Cube's delete deadline later: set it to the given number of whole minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it, and the response returns it as deleteAt. It reads the Cube first and refuses, sending nothing, when the Cube has no deadline (extending would create one) or when the new deadline would be earlier than the current one (extending would shorten it). Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection, and a Cube that is already being deleted answers 409.",
+    // Not destructive: the handler only ever moves a deadline LATER. It reads
+    // the Cube first and refuses a Cube with no deadline and an earlier one, so
+    // it cannot schedule or bring forward a deletion. That is the point of the
+    // read: the API's PATCH sets "now plus n" and would do both. Not idempotent:
+    // sending the same value again sets the deadline from now once more, so each
+    // call moves it (a repeat is how a Cube is kept alive). The read and the
+    // PATCH are two requests, so a deadline changed in between is not seen.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -355,19 +371,23 @@ export const TOOLS: ToolDef[] = [
         .min(DELETE_AFTER_MIN_MINUTES)
         .max(DELETE_AFTER_MAX_MINUTES)
         .describe(
-          "The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline.",
+          "The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline and must be later than it.",
         ),
     },
     handler: (client, args, ctx) =>
-      client.cubes.setDeleteAfter(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.deleteAfter),
+      client.cubes.extendDeleteAfter(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.deleteAfter),
   }),
   defineTool({
     name: "power_off_cube",
     title: "Power Off Cube",
     description:
-      "Power off a running Cube (asynchronous). Compute + host RAM are released while disk is preserved; the Cube becomes stopped.",
-    // Mutates state but preserves data — not destructive; idempotent (a power-off
-    // on an already-stopped Cube is a no-op on the API side).
+      "Power off a running Cube (asynchronous). Compute + host RAM are released while disk is preserved; the Cube becomes stopped. If the Cube has deleteWhenStopped true, powering it off deletes it and its disk: call get_cube first and check deleteWhenStopped.",
+    // Preserves data on an ordinary Cube, but NOT on one created with
+    // deleteWhenStopped: a stop the customer chose deletes that Cube and its
+    // disk (owner answer Q4). So the description says to check first. The hint
+    // stays false because the hint is per tool, not per Cube, and power-off is
+    // the routine way to save money; the description is where the risk is named.
+    // Idempotent (a power-off on an already-stopped Cube is a no-op on the API side).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField },
     handler: (client, args, ctx) =>

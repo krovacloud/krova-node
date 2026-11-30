@@ -47,12 +47,12 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 | **List** | Space ID | List all Cubes in a Space | `GET /spaces/{spaceId}/cubes` |
 | **Get** | Space ID, Cube ID | Retrieve a single Cube by ID | `GET /spaces/{spaceId}/cubes/{cubeId}` |
 | **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
-| **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
+| **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM. If the Cube has `deleteWhenStopped` on, powering it off deletes it and its disk: Get the Cube first and check it | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
 | **Restart** | Space ID, Cube ID | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
 | **Set Termination Protection** | Space ID, Cube ID, Termination Protection | Turn a Cube's termination protection on or off. While it is on, the API refuses to delete the Cube (HTTP `409`) until it is turned off. Power-off, start, restart, snapshot and restore still work. Idempotent: setting the current value changes nothing | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 | **Start** | Space ID, Cube ID | Start a stopped Cube | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
 | **Delete** | Space ID, Cube ID | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
-| **Extend** | Space ID, Cube ID, Delete After (Minutes) | Set a Cube's delete deadline to a number of minutes from now, 5 to 43200 (30 days). It replaces the old deadline, it is not added to it. | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
+| **Extend** | Space ID, Cube ID, Delete After (Minutes) | Move a Cube's delete deadline later, to a number of minutes from now, 5 to 43200 (30 days). It replaces the old deadline, it is not added to it. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier | `GET`, then `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 
 #### Create field notes
 

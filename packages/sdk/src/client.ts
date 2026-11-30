@@ -1,5 +1,10 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
-import { krovaErrorFrom, terminationProtectedFrom } from "./error.js";
+import {
+  ExtendRefusedError,
+  type ExtendRefusal,
+  krovaErrorFrom,
+  terminationProtectedFrom,
+} from "./error.js";
 import type { components, paths } from "./generated/types.js";
 
 /** The Cube resource, as defined in the Krova Cloud OpenAPI spec. */
@@ -262,6 +267,49 @@ const BASE_BACKOFF_MS = 500;
 /** Cap on any single backoff wait (ms), to keep retries "small but real". */
 const MAX_BACKOFF_MS = 10_000;
 
+// JSON.stringify turns NaN and Infinity into `null`, and `null` removes a Cube's
+// delete deadline (or its idle timeout), so a computed value that went wrong
+// would silently make a Cube permanent. Refuse it before any request is built.
+function assertNotNonFinite(field: string, value: unknown): void {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new TypeError(`${field} must be a finite number, got ${String(value)}.`);
+  }
+}
+
+function assertWholeMinutesOrNull(field: string, value: unknown): void {
+  if (value !== null && !(typeof value === "number" && Number.isSafeInteger(value))) {
+    throw new TypeError(
+      `${field} must be a whole number of minutes, or null; got ${String(value)}.`,
+    );
+  }
+}
+
+/**
+ * Why a deadline may not be extended to `minutes` from `now`, or `null` when it
+ * may. Only a later deadline passes; no deadline, or an earlier one, is refused.
+ */
+function checkExtend(
+  deleteAt: string | null | undefined,
+  minutes: number,
+  now: number,
+): { reason: ExtendRefusal; message: string } | null {
+  const current = typeof deleteAt === "string" ? Date.parse(deleteAt) : Number.NaN;
+  if (!Number.isFinite(current)) {
+    return {
+      reason: "no-deadline",
+      message:
+        "This Cube has no delete deadline, so there is nothing to extend, and extending would create one. To set a deadline, create the Cube with deleteAfter or set deleteAfter with cubes.setDeleteAfter, `krova cubes update --delete-after`, or a PATCH.",
+    };
+  }
+  if (now + minutes * 60_000 < current) {
+    return {
+      reason: "earlier",
+      message: `That would move the deadline earlier: the Cube is deleted at ${deleteAt}. Extend only makes a deadline later. To shorten it on purpose, set deleteAfter with cubes.setDeleteAfter, \`krova cubes update --delete-after\`, or a PATCH.`,
+    };
+  }
+  return null;
+}
+
 // One `label=key=value` term per pair, the shape the list endpoint's `label`
 // query parameter takes. openapi-fetch repeats the parameter for an array.
 function labelTerms(labels: Record<string, string> | undefined): string[] {
@@ -458,6 +506,8 @@ export class KrovaClient {
       body: CreateCubeInput,
       opts?: { idempotencyKey?: string },
     ): Promise<Cube> => {
+      assertNotNonFinite("deleteAfter", body.deleteAfter);
+      assertNotNonFinite("idleTimeoutMinutes", body.idleTimeoutMinutes);
       const { data, error, response } = await this.raw.POST("/spaces/{spaceId}/cubes", {
         params: {
           path: { spaceId },
@@ -558,6 +608,7 @@ export class KrovaClient {
       cubeId: string,
       minutes: number | null,
     ): Promise<Cube> => {
+      assertNotNonFinite("idleTimeoutMinutes", minutes);
       const { data, error, response } = await this.raw.PATCH("/spaces/{spaceId}/cubes/{cubeId}", {
         params: { path: { spaceId, cubeId } },
         body: { idleTimeoutMinutes: minutes },
@@ -576,17 +627,59 @@ export class KrovaClient {
      *
      * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ deleteAfter }`: a whole
      * number of minutes from 5 to 43200 (30 days). The new deadline is `minutes`
-     * from the moment of the request, not added to the old one, so calling this
-     * again is how you keep a Cube alive. Needs the `cube.manage` permission. A
-     * Cube with termination protection can't have a deadline (`400`), and one
-     * that is already being deleted answers `409`.
+     * from the moment of the request, not added to the old one. This is the
+     * SETTER: it adds a deadline to a permanent Cube and can shorten one, which
+     * can delete the Cube sooner. To only ever move a deadline later, use
+     * {@link KrovaClient.cubes.extendDeleteAfter}. Throws a `TypeError`, before
+     * any request, unless `minutes` is `null` or a whole number (NaN and
+     * Infinity would otherwise be sent as `null` and remove the deadline). Needs
+     * the `cube.manage` permission. A Cube with termination protection can't have
+     * a deadline (`400`), and one that is already being deleted answers `409`.
      */
     setDeleteAfter: async (
       spaceId: string,
       cubeId: string,
       minutes: number | null,
-    ): Promise<Cube> =>
-      this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Set delete-after"),
+    ): Promise<Cube> => {
+      assertWholeMinutesOrNull("deleteAfter", minutes);
+      return this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Set delete-after");
+    },
+
+    /**
+     * Move a Cube's delete deadline LATER, to `minutes` from now. Returns the
+     * updated {@link Cube}.
+     *
+     * It reads the Cube first and throws {@link ExtendRefusedError}, with no
+     * `PATCH` sent, when the Cube has no deadline (this would create one) or when
+     * `minutes` from now is earlier than the current deadline (this would shorten
+     * it). Use `setDeleteAfter` for those. The read and the `PATCH` are two
+     * requests, so a deadline moved by someone else in between is not seen. Needs
+     * the `cube.manage` permission and `cube.view`.
+     */
+    extendDeleteAfter: async (spaceId: string, cubeId: string, minutes: number): Promise<Cube> => {
+      if (!Number.isSafeInteger(minutes)) {
+        throw new TypeError(
+          `deleteAfter must be a whole number of minutes; got ${String(minutes)}.`,
+        );
+      }
+      const current = await this.cubes.get(spaceId, cubeId);
+      const refusal = checkExtend(current.deleteAt, minutes, Date.now());
+      if (refusal) throw new ExtendRefusedError(refusal.reason, refusal.message, current.deleteAt);
+      return this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Extend");
+    },
+
+    /**
+     * Change several fields of a Cube in ONE `PATCH` (`name`,
+     * `terminationProtection`, `idleTimeoutMinutes` and the sandbox options).
+     * The API validates every field before it applies any, so either all of them
+     * are applied or none. Send at least one field. Returns the updated
+     * {@link Cube}.
+     */
+    patch: async (spaceId: string, cubeId: string, body: UpdateCubeInput): Promise<Cube> => {
+      assertNotNonFinite("deleteAfter", body.deleteAfter);
+      assertNotNonFinite("idleTimeoutMinutes", body.idleTimeoutMinutes);
+      return this.patchCube(spaceId, cubeId, body, "Update Cube");
+    },
 
     /**
      * Turn the sandbox shortcut on or off. Returns the updated {@link Cube}.

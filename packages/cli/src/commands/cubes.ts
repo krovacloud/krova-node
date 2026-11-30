@@ -134,6 +134,7 @@ function getCmd(): Command {
         ["Idle timeout", describeIdleTimeout(cube.idleTimeoutMinutes)],
         ["Last active", cube.lastActiveAt ?? "-"],
         ["Deletes at", describeDeleteAt(cube.deleteAt)],
+        ["Deletes when stopped", describeDeleteWhenStopped(cube.deleteWhenStopped)],
         ["Labels", describeLabels(cube.labels)],
       ]);
     });
@@ -388,11 +389,12 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
 function actionCmd(
   name: string,
   past: string,
-  fn: (c: ReturnType<typeof makeClient>["cubes"], space: string, id: string) => Promise<unknown>
+  fn: (c: ReturnType<typeof makeClient>["cubes"], space: string, id: string) => Promise<unknown>,
+  description = `${name} a Cube`,
 ): Command {
   return new Command(name)
     .argument("<cube>", "cube name or ID")
-    .description(`${name} a Cube`)
+    .description(description)
     .action(async (cubeRef: string, _opts, cmd: Command) => {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
@@ -611,6 +613,11 @@ export function describeDeleteAt(deleteAt: string | null | undefined): string {
   return deleteAt ?? "-";
 }
 
+/** `yes` when a stop deletes the Cube, `no` when it does not, `-` when the server does not say. */
+export function describeDeleteWhenStopped(value: boolean | undefined): string {
+  return value === undefined ? "-" : value ? "yes" : "no";
+}
+
 /** `key=value` pairs in key order, `-` when there are none or the server does not say. */
 export function describeLabels(labels: Record<string, string> | undefined): string {
   const pairs = Object.entries(labels ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -622,7 +629,7 @@ function extendCmd(): Command {
     .argument("<cube>", "cube name or ID")
     .argument("<duration>", "5m to 30d, like 90m, 24h or 7d")
     .description(
-      "keep a Cube longer: set its delete deadline to this long from now (it replaces the old deadline, it does not add to it)",
+      "move a Cube's delete deadline later, to this long from now (it replaces the old deadline, it does not add to it). Refuses a Cube with no deadline and a deadline that would be earlier; `krova cubes update --delete-after` sets or shortens one",
     )
     .action(async (cubeRef: string, rawDuration: string, _opts, cmd: Command) => {
       const minutes = parseDuration("<duration>", rawDuration);
@@ -630,7 +637,8 @@ function extendCmd(): Command {
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      const cube = await client.cubes.setDeleteAfter(space, id, minutes);
+      // Reads the Cube first and sends nothing when it has no deadline or the new one is earlier (ExtendRefusedError).
+      const cube = await client.cubes.extendDeleteAfter(space, id, minutes);
       // A 200 with no deadline means the server ignored the field; never report an extension that did not happen.
       if (cube.deleteAt === undefined || cube.deleteAt === null) {
         throw new Error("the server did not set a deadline (it needs a server with the sandbox options)");
@@ -654,7 +662,7 @@ function updateCmd(): Command {
     .option("--idle-timeout <minutes>", IDLE_TIMEOUT_HELP)
     .option(
       "--delete-after <duration>",
-      'delete the Cube this long from now (5m to 30d, like 90m, 24h or 7d; replaces the old deadline), or "off" to remove the deadline',
+      'set the delete deadline to this long from now (5m to 30d, like 90m, 24h or 7d; adds one to a Cube with none and can shorten one), or "off" to remove it',
     )
     .description(
       "change a Cube's settings (idle auto-stop and the delete deadline; `rename`, `resize`, `extend` and `protect` cover the rest)",
@@ -663,18 +671,21 @@ function updateCmd(): Command {
       if (opts.idleTimeout === undefined && opts.deleteAfter === undefined) {
         throw new Error("nothing to update: pass --idle-timeout <minutes|off> or --delete-after <duration|off>");
       }
-      // Both values are checked before any request, so a bad one never leaves a half-applied update.
+      // Both values are checked before any request.
       const minutes = opts.idleTimeout === undefined ? undefined : parseIdleTimeout(opts.idleTimeout);
       const deleteAfter = opts.deleteAfter === undefined ? undefined : parseDeleteAfterUpdate(opts.deleteAfter);
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
+      // One PATCH for both fields: the API validates every field before it applies any, so a refusal leaves the Cube as it was.
+      const cube = await client.cubes.patch(space, id, {
+        ...(minutes !== undefined ? { idleTimeoutMinutes: minutes } : {}),
+        ...(deleteAfter !== undefined ? { deleteAfter } : {}),
+      });
       const messages: string[] = [];
-      let cube: Awaited<ReturnType<typeof client.cubes.get>> | undefined;
+      // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
       if (minutes !== undefined) {
-        cube = await client.cubes.setIdleTimeout(space, id, minutes);
-        // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
         if (!idleTimeoutApplied(cube.idleTimeoutMinutes, minutes)) {
           throw new Error(
             cube.idleTimeoutMinutes === undefined
@@ -689,7 +700,6 @@ function updateCmd(): Command {
         );
       }
       if (deleteAfter !== undefined) {
-        cube = await client.cubes.setDeleteAfter(space, id, deleteAfter);
         if (cube.deleteAt === undefined) {
           throw new Error("the server did not apply --delete-after (it needs a server with the sandbox options)");
         }
@@ -848,7 +858,12 @@ export function cubesCommand(): Command {
   cubes.addCommand(waitCmd());
   cubes.addCommand(createCmd());
   cubes.addCommand(
-    actionCmd("power-off", "Powering off", (c, s, id) => c.powerOff(s, id)),
+    actionCmd(
+      "power-off",
+      "Powering off",
+      (c, s, id) => c.powerOff(s, id),
+      "power off a Cube (keeps the disk). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk: check `krova cubes get` first",
+    ),
   );
   cubes.addCommand(actionCmd("wake", "Starting", (c, s, id) => c.wake(s, id)));
   cubes.addCommand(deleteCmd());

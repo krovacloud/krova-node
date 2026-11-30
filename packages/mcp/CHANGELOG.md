@@ -10,7 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Sandbox options on `create_cube`: `sandbox`, `deleteAfter` (whole minutes, 5 to 43200, rejected by the schema outside that range), `deleteWhenStopped`, `idleTimeoutMinutes`, `idleAction` and `labels`. The description says a sandbox deletes itself, and the tool keeps `destructiveHint: true`. `idleTimeoutMinutes` is new here, because `idleAction: "delete"` needs it.
 
-- `extend_cube` (`cubeId`, `deleteAfter`): sets a Cube's delete deadline to that many minutes from now. Not destructive, and not idempotent: sending the same value again sets the deadline from now once more, so each call moves it.
+- `extend_cube` (`cubeId`, `deleteAfter`): moves a Cube's delete deadline later, to that many minutes from now. It reads the Cube first and refuses, sending nothing, a Cube with no deadline and a deadline that would be earlier, so it cannot schedule or bring forward a deletion. Not destructive, and not idempotent: each call sets the deadline from now.
+
+- `power_off_cube`, `get_cube` and `list_cubes` say that a Cube with `deleteWhenStopped` true is deleted, with its disk, when it is powered off. A `labels` object with a `__proto__` key is rejected instead of being dropped. `idleTimeoutMinutes` accepts `null`.
 
 - `labels` on `list_cubes`: only Cubes that have every label, exactly (up to 10 pairs).
 

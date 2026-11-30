@@ -294,53 +294,92 @@ test("create warns when the server did not report the Cube as deleting itself", 
   assert.equal(plain.stderr, "");
 });
 
-test("`krova cubes extend web 90m` PATCHes { deleteAfter: 90 } and prints the deadline", async () => {
+/** A server with one Cube, `current` being what GET returns and `patched` what PATCH returns. */
+function extendServer(current: Record<string, unknown>, patched?: Record<string, unknown>, patchStatus = 200) {
   handler = (req, res) => {
-    if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
-    json(res, 200, { cube: cube("cube_1", "web", { ...SANDBOX_FIELDS, deleteAfter: 90, deleteAt: "2026-12-01T01:30:00.000Z" }) });
+    if (req.method === "GET" && req.url?.endsWith("/cubes")) {
+      return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
+    }
+    if (req.method === "GET") return json(res, 200, { cube: cube("cube_1", "web", current) });
+    if (patchStatus !== 200) return json(res, patchStatus, { error: "This Cube is already being deleted." });
+    json(res, 200, { cube: cube("cube_1", "web", patched ?? current) });
   };
-  const run = await runCli(["cubes", "extend", "web", "90m"]);
+}
+
+const IN_A_DAY = () => new Date(Date.now() + 1440 * 60_000).toISOString();
+const IN_A_WEEK = () => new Date(Date.now() + 7 * 1440 * 60_000).toISOString();
+const methods = () => requests.map((r) => r.method);
+
+test("`krova cubes extend web 7d` reads the Cube, then PATCHes { deleteAfter } when the deadline moves later", async () => {
+  extendServer(
+    { ...SANDBOX_FIELDS, deleteAt: IN_A_DAY() },
+    { ...SANDBOX_FIELDS, deleteAfter: 10080, deleteAt: "2026-12-07T12:00:00.000Z" },
+  );
+  const run = await runCli(["cubes", "extend", "web", "7d"]);
   assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(methods(), ["GET", "GET", "PATCH"], "list to resolve the name, read, then PATCH");
   const patch = requests.find((r) => r.method === "PATCH");
   assert.equal(patch?.url, "/api/v1/spaces/space_1/cubes/cube_1");
-  assert.deepEqual(JSON.parse(patch?.body ?? ""), { deleteAfter: 90 });
-  assert.match(run.stdout, /Cube cube_1 will be deleted at 2026-12-01T01:30:00\.000Z/);
+  assert.deepEqual(JSON.parse(patch?.body ?? ""), { deleteAfter: 10080 });
+  assert.match(run.stdout, /Cube cube_1 will be deleted at 2026-12-07T12:00:00\.000Z/);
 });
 
-test("`krova cubes extend` takes 7d as 10080 and rejects a bad duration before any request", async () => {
-  handler = (req, res) => {
-    if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
-    json(res, 200, { cube: cube("cube_1", "web", SANDBOX_FIELDS) });
-  };
-  const ok = await runCli(["cubes", "extend", "web", "7d"]);
-  assert.equal(ok.code, 0, ok.stderr);
-  assert.deepEqual(JSON.parse(requests.find((r) => r.method === "PATCH")?.body ?? ""), { deleteAfter: 10080 });
+test("`krova cubes extend` refuses a Cube with no deadline, sends no PATCH, and points at `cubes update`", async () => {
+  extendServer({ ...SANDBOX_FIELDS, sandbox: false, deleteAfter: null, deleteAt: null });
+  const run = await runCli(["cubes", "extend", "web", "1h"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /no delete deadline/);
+  assert.match(run.stderr, /krova cubes update --delete-after/);
+  assert.ok(!methods().includes("PATCH"), "no PATCH was sent");
+  assert.doesNotMatch(run.stdout, /will be deleted/);
+});
 
+test("`krova cubes extend` refuses an earlier deadline, sends no PATCH, and names the current one", async () => {
+  const deleteAt = IN_A_WEEK();
+  extendServer({ ...SANDBOX_FIELDS, deleteAt });
+  const run = await runCli(["cubes", "extend", "web", "5m"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /move the deadline earlier/);
+  assert.ok(run.stderr.includes(deleteAt), "names the current deadline");
+  assert.ok(!methods().includes("PATCH"), "no PATCH was sent");
+});
+
+test("`krova cubes extend` rejects a bad duration before any request", async () => {
+  extendServer({ ...SANDBOX_FIELDS, deleteAt: IN_A_DAY() });
   const bad = await runCli(["cubes", "extend", "web", "4m"]);
   assert.notEqual(bad.code, 0);
   assert.match(bad.stderr, /<duration> must be a duration from 5m to 30d/);
   assert.equal(requests.length, 0);
 });
 
-test("`krova cubes extend` fails, and reports no extension, when the server returns no deadline", async () => {
-  handler = (req, res) => {
-    if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
-    json(res, 200, { cube: cube("cube_1", "web") });
-  };
-  const run = await runCli(["cubes", "extend", "web", "1h"]);
+test("`krova cubes extend` fails, and reports no extension, when the server returns no deadline after the PATCH", async () => {
+  extendServer({ ...SANDBOX_FIELDS, deleteAt: IN_A_DAY() }, cube("cube_1", "web"));
+  const run = await runCli(["cubes", "extend", "web", "7d"]);
   assert.notEqual(run.code, 0);
   assert.match(run.stderr, /the server did not set a deadline/);
   assert.doesNotMatch(run.stdout, /will be deleted/);
 });
 
 test("`krova cubes extend` shows the server's 409 for a Cube that is already being deleted", async () => {
-  handler = (req, res) => {
-    if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
-    json(res, 409, { error: "This Cube is already being deleted." });
-  };
-  const run = await runCli(["cubes", "extend", "web", "1h"]);
+  extendServer({ ...SANDBOX_FIELDS, deleteAt: IN_A_DAY() }, undefined, 409);
+  const run = await runCli(["cubes", "extend", "web", "7d"]);
   assert.notEqual(run.code, 0);
   assert.match(run.stderr, /already being deleted/);
+});
+
+test("power-off says that deleteWhenStopped deletes the Cube, and `cubes get` shows the flag", async () => {
+  const powerOff = cubesCommand().commands.find((c) => c.name() === "power-off");
+  assert.match(powerOff?.description() ?? "", /deleteWhenStopped on, powering it off deletes it and its disk/);
+  assert.match(powerOff?.description() ?? "", /krova cubes get/);
+
+  handler = (req, res) => {
+    const c = cube("cube_1", "web", { ...SANDBOX_FIELDS, deleteWhenStopped: true });
+    if (req.url?.endsWith("/cubes")) return json(res, 200, { cubes: [c], pagination: {} });
+    json(res, 200, { cube: c });
+  };
+  const run = await runCli(["cubes", "get", "web"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /Deletes when stopped\s+yes/);
 });
 
 test("`krova ls --label` repeats the label query parameter, and `cubes list` takes it too", async () => {
@@ -437,4 +476,27 @@ test("`cubes update` with both flags checks both before any request, and with ne
   const none = await runCli(["cubes", "update", "web"]);
   assert.notEqual(none.code, 0);
   assert.match(none.stderr, /nothing to update: pass --idle-timeout <minutes\|off> or --delete-after <duration\|off>/);
+});
+
+test("`cubes update` with both flags sends ONE PATCH with both fields", async () => {
+  handler = withCube({ ...SANDBOX_FIELDS, idleTimeoutMinutes: 30, deleteAfter: 90, deleteAt: "2026-12-01T01:30:00.000Z" });
+  const run = await runCli(["cubes", "update", "web", "--idle-timeout", "30", "--delete-after", "90m"]);
+  assert.equal(run.code, 0, run.stderr);
+  const patches = requests.filter((r) => r.method === "PATCH");
+  assert.equal(patches.length, 1, "one PATCH, so the update is all or nothing");
+  assert.deepEqual(JSON.parse(patches[0]?.body ?? ""), { idleTimeoutMinutes: 30, deleteAfter: 90 });
+  assert.match(run.stdout, /Set idle auto-stop for cube cube_1 to 30 min/);
+  assert.match(run.stdout, /will be deleted at 2026-12-01T01:30:00\.000Z/);
+});
+
+test("`cubes update` with both flags and a refusal from the server reports nothing as done", async () => {
+  handler = (req, res) => {
+    if (req.method === "GET") return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
+    json(res, 400, { error: "idleAction \"delete\" needs an idle timeout." });
+  };
+  const run = await runCli(["cubes", "update", "web", "--idle-timeout", "30", "--delete-after", "90m"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /needs an idle timeout/);
+  assert.equal(requests.filter((r) => r.method === "PATCH").length, 1, "never a second PATCH");
+  assert.doesNotMatch(run.stdout, /Set idle auto-stop|will be deleted/);
 });

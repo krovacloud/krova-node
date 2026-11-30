@@ -10,7 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Cube **Create** takes the sandbox options as Additional Fields, each sent only when added: **Sandbox**, **Delete After (Minutes)**, **Delete When Stopped**, **Idle Action**, **Idle Timeout (Minutes)** and **Labels**. A Create saved before they existed sends exactly what it sent then.
 
-- Cube **Extend**: sets a Cube's delete deadline to a number of minutes from now (5 to 43200). It replaces the old deadline, so it is also the keep-alive.
+- Cube **Extend**: moves a Cube's delete deadline later, to a number of minutes from now (5 to 43200). It replaces the old deadline, so it is also the keep-alive. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier. **Power Off** now says a Cube with `deleteWhenStopped` on is deleted, disk included.
 
 - **Backup** resource: Get, Get Download Link, List and Share (with an optional Idempotency Key). **Backup Share** resource: Accept, Cancel, Decline and List. Get Download Link returns a presigned URL that works for anyone holding it for 15 minutes, so treat its output as a secret.
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { KrovaClient, KrovaError } from "../src/index.js";
+import { ExtendRefusedError, KrovaClient, KrovaError } from "../src/index.js";
 
 type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void;
 
@@ -205,4 +205,159 @@ test("cubes.list throws on a 400 for a bad filter and on a 503 during the deploy
     () => noRetry.cubes.list("space_1", { labels: { a: "b" } }),
     (err: unknown) => err instanceof KrovaError && err.status === 503,
   );
+});
+
+// ── Review fixes: extend only extends, non-finite numbers, one-PATCH update, encoding ──
+
+/** Every request the mock sees, in order. */
+function recordAll(
+  respondTo: (method: string | undefined, url: string | undefined) => [number, unknown],
+) {
+  const seen: { method?: string; url?: string; body?: string }[] = [];
+  handler = (req, res, body) => {
+    seen.push({ method: req.method, url: req.url, body });
+    const [status, payload] = respondTo(req.method, req.url);
+    json(res, status, payload);
+  };
+  return seen;
+}
+
+const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+
+test("cubes.extendDeleteAfter reads the Cube, then PATCHes only when the new deadline is later", async () => {
+  const seen = recordAll((method) =>
+    method === "GET"
+      ? [200, { cube: { id: "cube_1", deleteAt: inMinutes(60) } }]
+      : [200, { cube: { id: "cube_1", deleteAt: inMinutes(120) } }],
+  );
+
+  const cube = await client().cubes.extendDeleteAfter("space_1", "cube_1", 120);
+
+  assert.deepEqual(
+    seen.map((r) => r.method),
+    ["GET", "PATCH"],
+  );
+  assert.equal(seen[0]?.url, "/api/v1/spaces/space_1/cubes/cube_1");
+  assert.deepEqual(JSON.parse(seen[1]?.body ?? ""), { deleteAfter: 120 });
+  assert.ok(cube.deleteAt);
+});
+
+test("cubes.extendDeleteAfter refuses a Cube with no deadline, and sends no PATCH", async () => {
+  for (const deleteAt of [null, undefined]) {
+    const seen = recordAll(() => [200, { cube: { id: "cube_1", deleteAt } }]);
+    await assert.rejects(
+      () => client().cubes.extendDeleteAfter("space_1", "cube_1", 60),
+      (err: unknown) => {
+        assert.ok(err instanceof ExtendRefusedError);
+        assert.equal(err.reason, "no-deadline");
+        assert.match(err.message, /no delete deadline/);
+        assert.match(err.message, /setDeleteAfter/);
+        return true;
+      },
+    );
+    assert.deepEqual(
+      seen.map((r) => r.method),
+      ["GET"],
+      "only the read was sent",
+    );
+  }
+});
+
+test("cubes.extendDeleteAfter refuses an earlier deadline, and sends no PATCH", async () => {
+  const deleteAt = inMinutes(7 * 1440);
+  const seen = recordAll(() => [200, { cube: { id: "cube_1", deleteAt } }]);
+
+  await assert.rejects(
+    () => client().cubes.extendDeleteAfter("space_1", "cube_1", 5),
+    (err: unknown) => {
+      assert.ok(err instanceof ExtendRefusedError);
+      assert.equal(err.reason, "earlier");
+      assert.equal(err.deleteAt, deleteAt);
+      assert.ok(err.message.includes(deleteAt), "names the current deadline");
+      return true;
+    },
+  );
+  assert.deepEqual(
+    seen.map((r) => r.method),
+    ["GET"],
+  );
+});
+
+test("cubes.extendDeleteAfter refuses a deadline it cannot read", async () => {
+  const seen = recordAll(() => [200, { cube: { id: "cube_1", deleteAt: "not a date" } }]);
+  await assert.rejects(
+    () => client().cubes.extendDeleteAfter("space_1", "cube_1", 60),
+    (err: unknown) => err instanceof ExtendRefusedError && err.reason === "no-deadline",
+  );
+  assert.deepEqual(
+    seen.map((r) => r.method),
+    ["GET"],
+  );
+});
+
+test("cubes.extendDeleteAfter rejects a bad number before any request", async () => {
+  const seen = recordAll(() => [200, { cube: { id: "cube_1" } }]);
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+    await assert.rejects(
+      () => client().cubes.extendDeleteAfter("space_1", "cube_1", bad),
+      TypeError,
+    );
+  }
+  assert.equal(seen.length, 0);
+});
+
+test("NaN and Infinity are rejected instead of being sent as null, which would remove the deadline", async () => {
+  const seen = recordAll(() => [200, { cube: { id: "cube_1" } }]);
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    await assert.rejects(() => client().cubes.setDeleteAfter("space_1", "cube_1", bad), TypeError);
+    await assert.rejects(() => client().cubes.setIdleTimeout("space_1", "cube_1", bad), TypeError);
+    await assert.rejects(
+      () => client().cubes.patch("space_1", "cube_1", { deleteAfter: bad }),
+      TypeError,
+    );
+    await assert.rejects(
+      () =>
+        client().cubes.create("space_1", {
+          name: "x",
+          image: "ubuntu-24.04",
+          resources: { vcpu: 1, ramGb: 1, diskGb: 10 },
+          sshPublicKey: "ssh-ed25519 AAAA",
+          deleteAfter: bad,
+        }),
+      TypeError,
+    );
+  }
+  // A fraction is no whole number of minutes either; null is still allowed.
+  await assert.rejects(() => client().cubes.setDeleteAfter("space_1", "cube_1", 1.5), TypeError);
+  assert.equal(seen.length, 0, "no request was sent");
+  await client().cubes.setDeleteAfter("space_1", "cube_1", null);
+  assert.deepEqual(JSON.parse(seen[0]?.body ?? ""), { deleteAfter: null });
+});
+
+test("cubes.patch sends every field in ONE PATCH", async () => {
+  const seen = recordAll(() => [200, { cube: { id: "cube_1" } }]);
+
+  await client().cubes.patch("space_1", "cube_1", { idleTimeoutMinutes: 30, deleteAfter: 90 });
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.method, "PATCH");
+  assert.deepEqual(JSON.parse(seen[0]?.body ?? ""), { idleTimeoutMinutes: 30, deleteAfter: 90 });
+});
+
+test("cubes.list encodes label values with &, #, = and spaces as one term each", async () => {
+  const seen = record(200, { cubes: [], pagination: {} });
+
+  await client().cubes.list("space_1", {
+    labels: { a: "x&label=evil=1", b: "c#d", c: "e=f", d: "g h" },
+  });
+
+  const url = new URL(seen.url ?? "", "http://x");
+  assert.deepEqual(url.searchParams.getAll("label"), [
+    "a=x&label=evil=1",
+    "b=c#d",
+    "c=e=f",
+    "d=g h",
+  ]);
+  assert.deepEqual([...url.searchParams.keys()], ["label", "label", "label", "label"]);
+  assert.ok(!(seen.url ?? "").includes("evil=1&"), "a value cannot add a parameter");
 });
