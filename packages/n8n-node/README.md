@@ -46,12 +46,13 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 | --- | --- | --- | --- |
 | **List** | Space ID | List all Cubes in a Space | `GET /spaces/{spaceId}/cubes` |
 | **Get** | Space ID, Cube ID | Retrieve a single Cube by ID | `GET /spaces/{spaceId}/cubes/{cubeId}` |
-| **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
+| **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
 | **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
 | **Restart** | Space ID, Cube ID | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
 | **Set Termination Protection** | Space ID, Cube ID, Termination Protection | Turn a Cube's termination protection on or off. While it is on, the API refuses to delete the Cube (HTTP `409`) until it is turned off. Power-off, start, restart, snapshot and restore still work. Idempotent: setting the current value changes nothing | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 | **Start** | Space ID, Cube ID | Start a stopped Cube | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
 | **Delete** | Space ID, Cube ID | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
+| **Extend** | Space ID, Cube ID, Delete After (Minutes) | Set a Cube's delete deadline to a number of minutes from now, 5 to 43200 (30 days). It replaces the old deadline, it is not added to it. | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 
 #### Create field notes
 
@@ -61,7 +62,7 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 - **Region** (optional) — a region slug from **Catalog → Get Regions**. Leave empty to auto-select.
 - **User Data** (optional) — a cloud-init script run at first boot (max 16 KB).
 - **Plan create limit** — each plan sets a create limit, per minute and per month, and deleted Cubes count toward it. Over a limit the API answers `429` and the node fails; the response's `Retry-After` header says how long to wait before trying again. The 600 requests per minute limit per API key also applies to every call the node makes.
-- **Termination protection** — the Create operation has no field for it. Create the Cube, then run **Set Termination Protection** on it.
+- **Sandbox options** (optional, each sent only when added) — they make a Cube that deletes itself, so use them only for a Cube you can lose. **Sandbox** is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. **Delete After (Minutes)** sets the deadline (5 to 43200), **Delete When Stopped** deletes the Cube when it stops, and **Idle Action** set to Delete, with an **Idle Timeout (Minutes)** (10 to 10080), deletes it after an idle stretch instead of powering it off. **Labels** are key/value pairs, up to 32 per Cube. A Cube with termination protection can't have an auto-delete. Krova sends a `cube.expiring` webhook when a deadline is less than 10 minutes away; **Extend** moves the deadline, and sends it again for the new one.- **Termination protection** — the Create operation has no field for it. Create the Cube, then run **Set Termination Protection** on it.
 
 ### Catalog
 

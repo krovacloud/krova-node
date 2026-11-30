@@ -70,7 +70,7 @@ test('exposes all resources', () => {
 
 test('Cube resource has the expected operations', () => {
 	const ops = operationsForResource('cube').sort();
-	assert.deepEqual(ops, ['create', 'delete', 'get', 'list', 'power-off', 'restart', 'setTerminationProtection', 'wake']);
+	assert.deepEqual(ops, ['create', 'delete', 'extend', 'get', 'list', 'power-off', 'restart', 'setTerminationProtection', 'wake']);
 });
 
 test('Catalog resource has the expected operations', () => {

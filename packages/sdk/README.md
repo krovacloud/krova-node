@@ -119,13 +119,16 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 
 | Method | Signature | Returns |
 | --- | --- | --- |
-| `list` | `(spaceId: string)` | the Cube list body |
+| `list` | `(spaceId, opts?: { labels? })` | the Cube list body. `labels` keeps only Cubes that have every pair exactly (at most 10 pairs; sent as repeated `label=key=value`). A bad filter throws `400`, and a `503` means Krova is still applying an update that adds labels; the list is never returned unfiltered |
 | `create` | `(spaceId, body, opts?)` | the created `Cube` |
 | `get` | `(spaceId, cubeId)` | the Cube body |
 | `update` | `(spaceId, cubeId, body)` | the API's response body. Changes the port sshd listens on inside the Cube (`body` is `{ cubePort }`) |
 | `setTerminationProtection` | `(spaceId, cubeId, enabled)` | the updated `Cube`. While protection is on, `delete` throws `TerminationProtectedError` (a `KrovaError` for the API's `409`) |
 | `rename` | `(spaceId, cubeId, name)` | the updated `Cube`. The name is trimmed, 1 to 64 printable characters, and does not have to be unique |
 | `setIdleTimeout` | `(spaceId, cubeId, minutes \| null)` | the updated `Cube`. Krova powers the Cube off after that many minutes without activity: an integer from 10 to 10080, or `null` for off. `Cube.lastActiveAt` shows the last activity Krova saw |
+| `setDeleteAfter` | `(spaceId, cubeId, minutes \| null)` | the updated `Cube`. Krova deletes the Cube that many whole minutes from now, from 5 to 43200 (30 days); `null` removes the deadline. The new deadline replaces the old one, so calling it again keeps a Cube alive; read `Cube.deleteAt`. A protected Cube throws `400`, and one already being deleted throws `409` |
+| `setSandbox` | `(spaceId, cubeId, on: boolean)` | the updated `Cube`. `true` sets a 24-hour deadline from now and turns automatic snapshots and the backup kept on delete off, so sending it again moves the deadline. `false` makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on |
+| `setLabels` | `(spaceId, cubeId, labels: Record<string, string>)` | the updated `Cube`. Replaces all labels (up to 32); `{}` clears them |
 | `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. `opts.idempotencyKey` makes retries safe |
 | `delete` | `(spaceId, cubeId)` | enqueues deletion |
 | `powerOff` | `(spaceId, cubeId)` | enqueues a power-off |
@@ -155,6 +158,8 @@ const cube = await krova.cubes.create(
     userData: "#cloud-config\n",  // optional — cloud-init (max 16 KB)
     terminationProtection: true, // optional — refuse deletes until turned off
     idleTimeoutMinutes: 60,      // optional — power off after 60 idle minutes (10-10080; null = off)
+    deleteAfter: 1440,           // optional — delete the Cube 24 hours from now (5-43200 minutes)
+    labels: { team: "ml" },      // optional — up to 32 key/value labels
   },
   { idempotencyKey: "deploy-2026-07-01" },
 );
@@ -162,9 +167,16 @@ const cube = await krova.cubes.create(
 // get / list
 const one = await krova.cubes.get("space_123", cube.id);
 const all = await krova.cubes.list("space_123");
+const ml = await krova.cubes.list("space_123", { labels: { team: "ml" } }); // only Cubes with every label
 
 // update — the port sshd listens on inside the Cube
 await krova.cubes.update("space_123", cube.id, { cubePort: 2222 });
+
+// sandbox options — a Cube that deletes itself. A deadline is minutes from now (5-43200),
+// and setting it again moves it, so this is also the keep-alive.
+await krova.cubes.setDeleteAfter("space_123", cube.id, 90);
+await krova.cubes.setSandbox("space_123", cube.id, false); // make the Cube permanent again
+await krova.cubes.setLabels("space_123", cube.id, { team: "ml", run: "42" });
 
 // termination protection — delete is refused until it is turned off
 await krova.cubes.setTerminationProtection("space_123", cube.id, false);
@@ -196,6 +208,14 @@ import type { Cube } from "@krovacloud/sdk";
 //   terminationProtectionChangedBy: string | null;
 //   idleTimeoutMinutes: number | null;    // null = idle power-off is off
 //   lastActiveAt: string | null;
+//   deleteAfter: number | null;           // minutes the deadline was set to; read deleteAt for the deadline
+//   deleteAt: string | null;              // when Krova deletes the Cube; null = no deadline
+//   deleteWhenStopped: boolean;
+//   idleAction: "stop" | "delete";
+//   autoSnapshots: boolean;
+//   backupOnDelete: boolean;
+//   labels: Record<string, string>;
+//   sandbox: boolean;                     // true when the Cube will delete itself in any of those ways
 //   serverDomain?: string | null;         // the current physical host; changes when the Cube moves
 //   createdAt: string; updatedAt: string;
 // }

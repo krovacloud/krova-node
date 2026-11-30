@@ -6,6 +6,12 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ### Added
 
+- Sandbox options on `krova cubes create`: `--sandbox`, `--delete-after <duration>` (`5m` to `30d`, like `90m`, `24h` or `7d`; sent as whole minutes), `--delete-when-stopped`, `--idle-action <stop|delete>`, `--no-auto-snapshots`, `--no-backup-on-delete` and a repeatable `--label key=value`. A bad value fails before a request is sent. When a sandbox flag asked for an auto-delete and the server does not report the Cube as deleting itself, the CLI warns on stderr, because an older server ignores the fields and the Cube is permanent.
+
+- `krova cubes extend <cube> <duration>`: sets the Cube's delete deadline to that long from now (`5m` to `30d`). It replaces the old deadline, so it is also the keep-alive. It fails, and reports no extension, when the server returns no deadline.
+
+- `krova ls --label key=value` (and `krova cubes list --label`), repeatable: only Cubes that have every label, exactly. `krova cubes get` shows `Deletes at` and `Labels`.
+
 - `--idle-timeout <minutes>` on `krova cubes create`, and a new `krova cubes update <cube> --idle-timeout <minutes|off>`: Krova powers the Cube off after that many minutes without activity. The value is a whole number from 10 to 10080, or `off` (sends `null`); anything else fails before a request. `krova cubes update` with no flag is an error. `krova cubes get` shows `Idle timeout` (`off` or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`; both show `-` on a server that does not send them. This needs a server with the idle-timeout feature. On a server without it, `cubes update` fails with the server's message (or says the server did not apply the flag), and `cubes create` warns on stderr that the flag was probably ignored.
 
 - `krova cubes rename <cube> <new-name>`: renames a Cube (1 to 64 printable characters; names do not have to be unique). `--json` prints the updated Cube. A running Cube's hostname changes on its next cold restart.

@@ -94,6 +94,7 @@ describe("tool registry", () => {
       "get_cube",
       "get_cube_ssh",
       "create_cube",
+      "extend_cube",
       "power_off_cube",
       "wake_cube",
       "restart_cube",
@@ -188,6 +189,8 @@ describe("tool registry", () => {
       "create_tcp_mapping",
       "protect_cube",
       "unprotect_cube",
+      // Moves a deadline; never deletes anything.
+      "extend_cube",
     ]) {
       const tool = findTool(name);
       assert.equal(tool.annotations.readOnlyHint, false, `${name} is not read-only`);

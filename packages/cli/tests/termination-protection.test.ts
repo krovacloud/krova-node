@@ -74,7 +74,7 @@ test("cubes list plans to render a PROTECTED column", () => {
   const list = cubes.commands.find((c) => c.name() === "list");
   assert.ok(list, "cubes must expose `list`");
 
-  // The list command has no flags today; keep that contract — adding flags
-  // here would also need to be considered in the action body.
-  assert.deepEqual(list.options.map((o) => o.long), []);
+  // The list command's only flag is the label filter (cubes-sandbox.test.ts
+  // covers it); a new flag here would also need to be considered in the action body.
+  assert.deepEqual(list.options.map((o) => o.long), ["--label"]);
 });

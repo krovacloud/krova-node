@@ -9,7 +9,13 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 The sections below are grouped by the release that first shipped each change, taken from the `@krovacloud/sdk@<version>` git tags. Versions up to 0.5.5 are published to npm.
 
+### Added
+
+- Sandbox options. `cubes.setDeleteAfter(spaceId, cubeId, minutes | null)` sets a Cube's delete deadline to that many minutes from now (5 to 43200), or removes it with `null`, and is also the keep-alive: it replaces the old deadline, so calling it again moves it. `cubes.setSandbox(spaceId, cubeId, on)` turns the sandbox shortcut on or off. `cubes.setLabels(spaceId, cubeId, labels)` replaces all labels. `cubes.list(spaceId, { labels })` keeps only Cubes that have every label exactly. `CreateCubeInput` takes `sandbox`, `deleteAfter`, `deleteWhenStopped`, `idleAction`, `autoSnapshots`, `backupOnDelete` and `labels`, and the new `UpdateCubeInput` type is the `PATCH` body from the spec. These need a krova-cloud that has the sandbox options deployed; until then the `OpenAPI` snapshot is ahead of the live API (see `openapi-pending.json`).
+
 ### Changed
+
+- `Cube` has eight new always-present fields: `deleteAfter`, `deleteAt`, `deleteWhenStopped`, `idleAction`, `autoSnapshots`, `backupOnDelete`, `labels` and `sandbox`. Code that builds a `Cube` by hand (a test fixture, say) now has to include them to typecheck.
 
 - `Webhook.description` and the `description` field of the `webhooks.create()` body now come from the generated OpenAPI types, because krova-cloud declares them in its spec. The `Webhook` and `CreateWebhookInput` types keep the same shape, with `description` optional.
 

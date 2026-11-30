@@ -126,6 +126,16 @@ export type SetTerminationProtectionInput = {
 };
 
 /**
+ * Request body for `PATCH /spaces/{spaceId}/cubes/{cubeId}` as the OpenAPI spec
+ * defines it: `name`, `terminationProtection`, `idleTimeoutMinutes` and the
+ * sandbox options. Send at least one field. `cubes.setDeleteAfter`,
+ * `cubes.setSandbox` and `cubes.setLabels` each send one of them.
+ */
+export type UpdateCubeInput = NonNullable<
+  paths["/spaces/{spaceId}/cubes/{cubeId}"]["patch"]["requestBody"]
+>["content"]["application/json"];
+
+/**
  * The dimensions to change in a Cube resize, in the units `POST /cubes` takes:
  * `vcpu`, `ramGb` and `diskGb` are whole numbers: the server accepts RAM in whole
  * GB steps (1 GB) only, so a fraction such as `0.5` is refused. Send only
@@ -251,6 +261,12 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const BASE_BACKOFF_MS = 500;
 /** Cap on any single backoff wait (ms), to keep retries "small but real". */
 const MAX_BACKOFF_MS = 10_000;
+
+// One `label=key=value` term per pair, the shape the list endpoint's `label`
+// query parameter takes. openapi-fetch repeats the parameter for an array.
+function labelTerms(labels: Record<string, string> | undefined): string[] {
+  return Object.entries(labels ?? {}).map(([key, value]) => `${key}=${value}`);
+}
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -380,15 +396,45 @@ export class KrovaClient {
     }
   }
 
+  /**
+   * `PATCH /spaces/{spaceId}/cubes/{cubeId}` and unwrap the `cube`. `what`
+   * names the operation in the error when a 200 comes back without one.
+   */
+  private async patchCube(
+    spaceId: string,
+    cubeId: string,
+    body: UpdateCubeInput,
+    what: string,
+  ): Promise<Cube> {
+    const { data, error, response } = await this.raw.PATCH("/spaces/{spaceId}/cubes/{cubeId}", {
+      params: { path: { spaceId, cubeId } },
+      body,
+    });
+    if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+    const cube = (data as { cube?: Cube } | undefined)?.cube;
+    if (!cube) throw krovaErrorFrom(response, { error: `${what} response had no \`cube\`.` });
+    return cube;
+  }
+
   // ---------------------------------------------------------------------------
   // Cubes
   // ---------------------------------------------------------------------------
 
   readonly cubes = {
-    /** List Cubes in a Space, with pagination metadata. */
-    list: async (spaceId: string) => {
+    /**
+     * List Cubes in a Space, with pagination metadata.
+     *
+     * Pass `labels` to filter: a Cube is returned only if it has every pair,
+     * exactly (AND, at most 10 pairs). Each pair is sent as its own
+     * `label=key=value` query parameter. An empty `labels` object sends no
+     * filter. The server answers `400` for a malformed or over-long filter and
+     * `503` while it is still applying the update that adds labels; it never
+     * returns an unfiltered list in either case.
+     */
+    list: async (spaceId: string, opts?: { labels?: Record<string, string> }) => {
+      const label = labelTerms(opts?.labels);
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/cubes", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(label.length > 0 ? { query: { label } } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (data === undefined)
@@ -523,6 +569,50 @@ export class KrovaClient {
       }
       return cube;
     },
+
+    /**
+     * Set a Cube's delete deadline to `minutes` from now, or remove it with
+     * `null`. Returns the updated {@link Cube}; read `deleteAt` for the deadline.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ deleteAfter }`: a whole
+     * number of minutes from 5 to 43200 (30 days). The new deadline is `minutes`
+     * from the moment of the request, not added to the old one, so calling this
+     * again is how you keep a Cube alive. Needs the `cube.manage` permission. A
+     * Cube with termination protection can't have a deadline (`400`), and one
+     * that is already being deleted answers `409`.
+     */
+    setDeleteAfter: async (
+      spaceId: string,
+      cubeId: string,
+      minutes: number | null,
+    ): Promise<Cube> =>
+      this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Set delete-after"),
+
+    /**
+     * Turn the sandbox shortcut on or off. Returns the updated {@link Cube}.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ sandbox }`. `true` sets a
+     * 24-hour deadline from now and turns automatic snapshots and the backup
+     * kept on delete off, so sending it again also moves the deadline. `false`
+     * makes the Cube permanent: the auto-delete is removed and snapshots and the
+     * delete backup are turned back on. Needs the `cube.manage` permission.
+     */
+    setSandbox: async (spaceId: string, cubeId: string, on: boolean): Promise<Cube> =>
+      this.patchCube(spaceId, cubeId, { sandbox: on }, "Set sandbox"),
+
+    /**
+     * Replace all of a Cube's labels. Returns the updated {@link Cube}.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ labels }`. The map you
+     * send replaces the existing labels, and `{}` clears them. At most 32 labels;
+     * the server validates keys and values and answers `400` with the rule that
+     * failed. Needs the `cube.manage` permission.
+     */
+    setLabels: async (
+      spaceId: string,
+      cubeId: string,
+      labels: Record<string, string>,
+    ): Promise<Cube> => this.patchCube(spaceId, cubeId, { labels }, "Set labels"),
 
     /**
      * Rename a Cube. Returns the updated {@link Cube}.

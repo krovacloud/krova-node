@@ -124,6 +124,71 @@ type CreateWebhookBody = NonNullable<
   paths["/spaces/{spaceId}/webhooks"]["post"]["requestBody"]
 >["content"]["application/json"];
 
+// The sandbox options. The wording is the API's own (krova-cloud
+// `SANDBOX_OPTION_DESCRIPTIONS` and the OpenAPI text for the list `label`
+// parameter), trimmed to what a create or a list can do: the PATCH-only
+// sentences are left out, because the only PATCH tool here is `extend_cube` and
+// it sets just the deadline. The numbers match the API:
+// a deadline is 5 to 43200 whole minutes (30 days), a Cube has at most 32
+// labels, and a list filter has at most 10 terms. The API stays authoritative.
+const DELETE_AFTER_MIN_MINUTES = 5;
+const DELETE_AFTER_MAX_MINUTES = 43_200;
+
+const sandboxField = z
+  .boolean()
+  .optional()
+  .describe(
+    "Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction \"delete\" in place of it. A response shows true when the Cube will delete itself in any of those ways.",
+  );
+
+const deleteAfterField = z
+  .number()
+  .int()
+  .min(DELETE_AFTER_MIN_MINUTES)
+  .max(DELETE_AFTER_MAX_MINUTES)
+  .optional()
+  .describe(
+    "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The response returns the deadline as deleteAt. Not allowed on a Cube with termination protection.",
+  );
+
+const deleteWhenStoppedField = z
+  .boolean()
+  .optional()
+  .describe(
+    "Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection.",
+  );
+
+const idleTimeoutMinutesField = z
+  .number()
+  .int()
+  .min(10)
+  .max(10_080)
+  .optional()
+  .describe(
+    "Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is \"delete\". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. An integer from 10 to 10080 (7 days). Omit it to leave idle auto-stop off.",
+  );
+
+const idleActionField = z
+  .enum(["stop", "delete"])
+  .optional()
+  .describe(
+    "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it. \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.",
+  );
+
+const labelsField = z
+  .record(z.string(), z.string())
+  .optional()
+  .describe(
+    "Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with \"krova.\". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty.",
+  );
+
+const labelFilterField = z
+  .record(z.string(), z.string())
+  .optional()
+  .describe(
+    "Only return Cubes that have every one of these labels, matched exactly (at most 10 pairs), for example {\"team\":\"ml\"}. Omit it to list every Cube. A malformed filter is a 400, and a 503 means Krova is still applying an update that adds labels, so try again in a minute; the list is never returned unfiltered.",
+  );
+
 /**
  * The full set of Krova Cloud MCP tools. Each maps a validated input to a
  * `@krovacloud/sdk` `KrovaClient` call and returns the raw API response body.
@@ -132,10 +197,15 @@ export const TOOLS: ToolDef[] = [
   defineTool({
     name: "list_cubes",
     title: "List Cubes",
-    description: "List all Cubes (Firecracker microVMs) in a Krova Cloud Space.",
+    description:
+      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: { ...spaceIdField },
-    handler: (client, args, ctx) => client.cubes.list(resolveSpaceId(args.spaceId, ctx)),
+    inputSchema: { ...spaceIdField, labels: labelFilterField },
+    handler: (client, args, ctx) =>
+      client.cubes.list(
+        resolveSpaceId(args.spaceId, ctx),
+        args.labels ? { labels: args.labels } : undefined,
+      ),
   }),
   defineTool({
     name: "get_cube",
@@ -160,7 +230,7 @@ export const TOOLS: ToolDef[] = [
     name: "create_cube",
     title: "Create Cube",
     description:
-      "Create (provision) a new Cube in a Space. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing.",
+      "Create (provision) a new Cube in a Space. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline.",
     // Not read-only (mutates + starts billing). `destructiveHint` tells the
     // client to gate this behind human confirmation. Not idempotent: each call
     // provisions a distinct Cube.
@@ -230,6 +300,12 @@ export const TOOLS: ToolDef[] = [
         .describe(
           "Opt this Cube out of customer-initiated deletion. When true, `delete_cube` is rejected with 409 until you call `unprotect_cube`. Power-off, wake, restart, snapshot, and restore remain allowed regardless. Default false when omitted — agents must opt in deliberately.",
         ),
+      sandbox: sandboxField,
+      deleteAfter: deleteAfterField,
+      deleteWhenStopped: deleteWhenStoppedField,
+      idleTimeoutMinutes: idleTimeoutMinutesField,
+      idleAction: idleActionField,
+      labels: labelsField,
     },
     handler: (client, args, ctx) =>
       client.cubes.create(resolveSpaceId(args.spaceId, ctx), {
@@ -247,7 +323,44 @@ export const TOOLS: ToolDef[] = [
         ...(args.terminationProtection !== undefined
           ? { terminationProtection: args.terminationProtection }
           : {}),
+        // Sandbox options: forward only what the agent set, so a plain create
+        // is the same request as before and the server's defaults apply.
+        ...(args.sandbox !== undefined ? { sandbox: args.sandbox } : {}),
+        ...(args.deleteAfter !== undefined ? { deleteAfter: args.deleteAfter } : {}),
+        ...(args.deleteWhenStopped !== undefined
+          ? { deleteWhenStopped: args.deleteWhenStopped }
+          : {}),
+        ...(args.idleTimeoutMinutes !== undefined
+          ? { idleTimeoutMinutes: args.idleTimeoutMinutes }
+          : {}),
+        ...(args.idleAction !== undefined ? { idleAction: args.idleAction } : {}),
+        ...(args.labels !== undefined ? { labels: args.labels } : {}),
       }),
+  }),
+  defineTool({
+    name: "extend_cube",
+    title: "Extend Cube Deadline",
+    description:
+      "Keep a Cube from being deleted by its deadline: set the deadline to the given number of whole minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it, and the response returns it as deleteAt. Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection, and a Cube that is already being deleted answers 409.",
+    // Moves a deadline and never deletes anything: not destructive. Sending the
+    // same value again sets the deadline from now once more (it lands a little
+    // later, it does not add up), so a retry is safe and ends in the same
+    // state: idempotent in the sense a client acts on.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      deleteAfter: z
+        .number()
+        .int()
+        .min(DELETE_AFTER_MIN_MINUTES)
+        .max(DELETE_AFTER_MAX_MINUTES)
+        .describe(
+          "The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline.",
+        ),
+    },
+    handler: (client, args, ctx) =>
+      client.cubes.setDeleteAfter(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.deleteAfter),
   }),
   defineTool({
     name: "power_off_cube",

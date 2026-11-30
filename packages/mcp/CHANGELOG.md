@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Sandbox options on `create_cube`: `sandbox`, `deleteAfter` (whole minutes, 5 to 43200, rejected by the schema outside that range), `deleteWhenStopped`, `idleTimeoutMinutes`, `idleAction` and `labels`. The description says a sandbox deletes itself, and the tool keeps `destructiveHint: true`. `idleTimeoutMinutes` is new here, because `idleAction: "delete"` needs it.
+
+- `extend_cube` (`cubeId`, `deleteAfter`): sets a Cube's delete deadline to that many minutes from now. Not destructive; marked idempotent because sending the same value again sets the deadline from now once more and ends in the same state.
+
+- `labels` on `list_cubes`: only Cubes that have every label, exactly (up to 10 pairs).
+
 - Backup tools: `list_backups`, `get_backup`, `share_backup`, `list_backup_shares`, `accept_backup_share`, `decline_backup_share` and `cancel_backup_share`. `share_backup` and `accept_backup_share` are marked destructive, so a client asks before handing a copy of a disk to another space or adding a storage bill. There is deliberately no download tool: the presigned link fetches the whole disk with no further authentication and must not land in a model transcript. Use the CLI or SDK for downloads.
 
 - `proxyProtocol` (`v1`, `v2` or `off`) and `confirmMixedProxyProtocol` on

@@ -62,7 +62,8 @@ krova cubes create \
   --ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 # More create options: --region <slug> (see `krova regions`), --user-data <script>
 # (cloud-init), --idempotency-key <key> (retries are safe for 24 hours),
-# --termination-protection, --idle-timeout <minutes>, --wait
+# --termination-protection, --idle-timeout <minutes>, --wait, and the sandbox
+# options below (--sandbox, --delete-after, --delete-when-stopped, ...)
 krova cubes wait <cube>              # block until the Cube is running (--state, --timeout <seconds>)
 krova cubes power-off <cube>
 krova cubes wake <cube>
@@ -71,6 +72,8 @@ krova cubes ssh-port <cube> --port 2222   # in-Cube sshd port, NOT the host port
 krova cubes rename <cube> <new-name>      # 1-64 printable characters; names need not be unique
 krova cubes resize <cube> --vcpu 4 --ram 8 --disk 40   # any of the three; disk only grows
 krova cubes update <cube> --idle-timeout 60   # power off after 60 idle minutes (10 to 10080); "off" turns it off
+krova cubes extend <cube> 24h        # delete the Cube 24 hours from now instead (5m to 30d)
+krova ls --label team=ml             # only Cubes with this label (repeat --label to add terms)
 krova cubes protect <cube>           # turn on termination protection: delete is refused until it is off
 krova cubes unprotect <cube>         # turn it off again
 krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips the prompt
@@ -81,6 +84,10 @@ In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before 
 `krova cubes resize` sends only the sizes you give it. The API queues the change and says whether it is applied live or restarts the Cube; the Cube keeps its size until then, so check it with `krova cubes get <cube>`. In a terminal it first shows the current and new size and asks `[y/N]`, because a RAM decrease, or a vCPU change on a Cube that cannot hotplug, restarts the Cube. Scripts and pipes run without a prompt, and `-y, --yes` skips it. `krova whoami` shows when the API key expires (`never` for a key that does not).
 
 `--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube stops costing money. It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`.
+
+Sandbox options on `krova cubes create` make a Cube that deletes itself, so use them only for a Cube you can lose. `--sandbox` is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. `--delete-after <duration>` sets the deadline (`5m` to `30d`, written like `90m`, `24h` or `7d`; anything else fails before a request is sent), `--delete-when-stopped` deletes the Cube when it stops, and `--idle-action <stop|delete>` with `--idle-timeout` deletes it, rather than powering it off, after an idle stretch. `--no-auto-snapshots` and `--no-backup-on-delete` turn those two off, and `--label key=value` (repeat it, up to 32) attaches labels. A flag you give wins over `--sandbox`, but a sandbox must still delete itself. A Cube with termination protection can't have an auto-delete. If the server does not report the new Cube as deleting itself (an older server), the CLI warns on stderr, because the Cube is then permanent.
+
+`krova cubes extend <cube> <duration>` sets the deadline to that long from now, `5m` to `30d`. It replaces the old deadline, it does not add to it, so running it again keeps the Cube alive; it prints the new deadline, and fails if the server did not set one. Krova sends a `cube.expiring` webhook when a deadline is less than 10 minutes away, and again if you move it. `krova cubes get` shows `Deletes at` and `Labels`, and `--json` includes `deleteAt`, `sandbox` and `labels`. `krova ls --label key=value` (also `krova cubes list`) keeps only Cubes that have every label you give, exactly; up to 10 terms. A bad `--label` fails before a request is sent, so a typo never lists every Cube.
 
 `--termination-protection` on `krova cubes create` (or `krova cubes protect` later) makes the API refuse to delete the Cube, with a `409`, until `krova cubes unprotect` turns it off. `--ram` takes whole GB only.
 
