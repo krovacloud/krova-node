@@ -64,7 +64,7 @@ A sandbox Cube deletes itself, with its disk. Use one only when the user wants a
 - `create_cube` with `sandbox: true` makes a Cube that deletes itself 24 hours from now, with automatic snapshots and the backup kept on delete off. Send `deleteAfter` (whole minutes, 5 to 43200) for a different deadline. `deleteWhenStopped: true` or `idleAction: "delete"` (with `idleTimeoutMinutes`) delete it on a stop or after an idle stretch instead.
 - Tell the user the deadline. The returned Cube shows it as `deleteAt`.
 - `extend_cube` with `deleteAfter` moves the deadline later, to that many minutes from now. It replaces the old deadline, so calling it again keeps the Cube alive. Use it when the work runs longer than planned. It reads the Cube first and refuses a Cube with no deadline and a deadline that would be earlier, so it can never schedule a deletion or bring one forward. Setting or shortening a deadline is not a tool: do it only when the user asks, through the CLI (`krova cubes update --delete-after`) or the API.
-- A Cube with `deleteWhenStopped` true is deleted, with its disk, the moment it is stopped. `power_off_cube` stops it. Say so before you create one.
+- A Cube with `deleteWhenStopped` true is deleted, with its disk, when it stops. `power_off_cube` stops it. Say so before you create one.
 - Never make a Cube a sandbox when it holds work the user cannot recreate. A Cube with termination protection cannot have an auto-delete.
 - `labels` (up to 32 key/value pairs) on `create_cube`, and `labels` on `list_cubes`, help you find the Cubes of one run.
 

@@ -128,7 +128,7 @@ type CreateWebhookBody = NonNullable<
 // (krova-cloud `SANDBOX_OPTION_DESCRIPTIONS` and the copy deck, sections 12, 15
 // and 16), with the PATCH-only sentences left out of a create. The two list
 // strings and the `extend_cube` and `power_off_cube` sentences are written for
-// this tool and have not had a copy pass. The numbers match the API: a deadline
+// this tool, and the copy pass checked them against those sections. The numbers match the API: a deadline
 // is 5 to 43200 whole minutes (30 days), a Cube has at most 32 labels, and a
 // list filter has at most 10 terms. The API stays authoritative.
 const DELETE_AFTER_MIN_MINUTES = 5;
@@ -197,7 +197,7 @@ const labelsField = labelMap()
 const labelFilterField = labelMap()
   .optional()
   .describe(
-    "Only return Cubes that have every one of these labels, matched exactly (at most 10 pairs), for example {\"team\":\"ml\"}. Omit it to list every Cube. A malformed filter is a 400, and a 503 means Krova is still applying an update that adds labels, so try again in a minute; the list is never returned unfiltered.",
+    "Only return Cubes that have every one of these labels, matched exactly (at most 10 pairs), for example {\"team\":\"ml\"}. Omit it to list every Cube. A malformed filter is a 400, and a 503 means Krova is still applying an update that adds labels, so try again shortly; the list is never returned unfiltered.",
   );
 
 /**
@@ -209,7 +209,7 @@ export const TOOLS: ToolDef[] = [
     name: "list_cubes",
     title: "List Cubes",
     description:
-      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels. Each Cube shows deleteAt, deleteWhenStopped, idleAction and sandbox: a Cube set to delete itself is deleted, with its disk.",
+      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels. Each Cube shows deleteAt, deleteWhenStopped, idleAction and sandbox, which say whether and when Krova deletes it, with its disk.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, labels: labelFilterField },
     handler: (client, args, ctx) =>
@@ -222,7 +222,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_cube",
     title: "Get Cube",
     description:
-      "Get details for a single Cube by id. Read deleteAt, deleteWhenStopped, idleAction and sandbox first when you plan to power it off or change it: a Cube set to delete itself is deleted, with its disk.",
+      "Get details for a single Cube by id. Read deleteAt, deleteWhenStopped, idleAction and sandbox before you power it off or change it: they say whether and when Krova deletes it, with its disk.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField },
     handler: (client, args, ctx) =>
@@ -242,7 +242,7 @@ export const TOOLS: ToolDef[] = [
     name: "create_cube",
     title: "Create Cube",
     description:
-      "Create (provision) a new Cube in a Space. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline.",
+      "Create (provision) a new Cube in a Space. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline later.",
     // Not read-only (mutates + starts billing). `destructiveHint` tells the
     // client to gate this behind human confirmation. Not idempotent: each call
     // provisions a distinct Cube.

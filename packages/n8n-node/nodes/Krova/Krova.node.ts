@@ -169,7 +169,7 @@ export class Krova implements INodeType {
 						value: 'power-off',
 						action: 'Power off a cube',
 						description:
-							'Power off a running Cube (preserves data, stops compute billing, frees host RAM). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk: Get the Cube first and check Delete When Stopped.',
+							'Power off a running Cube (preserves data, stops compute billing, frees host RAM). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
 						routing: {
 							request: {
 								method: 'POST',
