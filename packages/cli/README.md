@@ -84,7 +84,7 @@ In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before 
 
 `--termination-protection` on `krova cubes create` (or `krova cubes protect` later) makes the API refuse to delete the Cube, with a `409`, until `krova cubes unprotect` turns it off. `--ram` takes whole GB only.
 
-Each plan allows a number of new Cubes per rolling hour, counting every Cube created in the last 60 minutes, deleted ones included. `krova cubes create` (and any other way of creating a Cube) fails with a `429` once the space has used it up. The API's `Retry-After` header says how many seconds until a slot frees up.
+Each plan sets a create limit, per minute and per month, and deleted Cubes count toward it. `krova cubes create` (and any other way of creating a Cube) fails with a `429` once the space is over the limit. The API's `Retry-After` header says how long to wait before trying again.
 
 `<cube>` is a Cube **name or ID** — a unique name resolves automatically.
 

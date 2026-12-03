@@ -406,11 +406,13 @@ try {
 
 ### Rate limits
 
-- Mutating `POST` / `DELETE` endpoints: 10 requests per 60 seconds per client IP.
-- Every authenticated request, reads included: 600 requests per 60 seconds per API key.
-- Creating Cubes: each plan allows a number of new Cubes per rolling hour, and every way of creating a Cube counts. `cubes.create`, `imports.create` and `imports.complete` are the SDK calls that answer `429` once it is used up; cloning a snapshot and redeploying a backup in the dashboard count too. Every Cube created in the last 60 minutes counts, including ones since deleted, so deleting a Cube does not free a slot. Past the allowance the API answers `429`. Its `Retry-After` header is the number of seconds until the oldest of those creates leaves the window, and is absent when the plan allows no new Cubes at all.
+- Every authenticated request, reads included: 600 requests per minute per API key.
+- Start and stop: per space, per minute, 10 on Free and Lite, 30 on Hobby, 150 on Scale and 500 on Fleet (higher if your Running Cubes limit is raised for you).
+- Other changes, such as snapshots, resizing, domains, backups and webhooks, have their own count at the same per-space figure as start and stop.
+- Creating a Cube (`cubes.create` and `imports.create`) follows the plan's create limits, per minute and per month. Deleted Cubes count toward them, so deleting a Cube does not free a slot.
+- Over a limit the API answers `429` with a `Retry-After` header.
 
-The client automatically retries `429` and `503` up to `maxRetries` times, honoring `Retry-After`, but never waits more than 10 seconds between attempts. A `Retry-After` of minutes or an hour (the Cube-creates allowance) therefore ends in a thrown `KrovaError` with `status` 429, and the header is on `err.response?.headers.get("retry-after")`.
+The client automatically retries `429` and `503` up to `maxRetries` times, honoring `Retry-After`, but never waits more than 10 seconds between attempts. A `Retry-After` longer than that, such as one from a create limit that is still in force, therefore ends in a thrown `KrovaError` with `status` 429, and the header is on `err.response?.headers.get("retry-after")`.
 
 ## Run commands and move files
 
