@@ -60,7 +60,7 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 - **vCPU / RAM (GB) / Disk (GB)** — sent as nested `resources.{vcpu,ramGb,diskGb}`. Every Space gets the same per-Cube ceiling (16 vCPU / 32 GB RAM / 100 GB disk) — **size is not tiered**. Ceilings depend on a per-Space override and on host capacity, not on which tier you are on.
 - **Region** (optional) — a region slug from **Catalog → Get Regions**. Leave empty to auto-select.
 - **User Data** (optional) — a cloud-init script run at first boot (max 16 KB).
-- **Plan allowance** — each plan allows a number of new Cubes per rolling hour, counting every Cube created in the last 60 minutes, deleted ones included. Past it the API answers `429` and the node fails; the response's `Retry-After` header says how many seconds until a slot frees up. The 600 requests per minute limit per API key also applies to every call the node makes.
+- **Plan create limit** — each plan sets a create limit, per minute and per month, and deleted Cubes count toward it. Over a limit the API answers `429` and the node fails; the response's `Retry-After` header says how long to wait before trying again. The 600 requests per minute limit per API key also applies to every call the node makes.
 - **Termination protection** — the Create operation has no field for it. Create the Cube, then run **Set Termination Protection** on it.
 
 ### Catalog
