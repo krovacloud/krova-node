@@ -208,6 +208,8 @@ export interface paths {
                         "application/json": {
                             currency: string;
                             note: string;
+                            /** @description The Cube plans. A plan sets limits and a usage credit, and doesn't include any servers. Free has no plan fee and a one-time $5 welcome credit. Lite, Hobby, Scale and Fleet add a usage credit each month. Maximum disk is 100 GB per Cube on every plan; ask support to raise it for a space. The Free plan has no snapshots and doesn't keep backups of deleted Cubes. Cubes are billed by the second, with a 60-second minimum each time a Cube starts. Empty until the plans are available. The `tiers` above are unchanged. */
+                            plans: components["schemas"]["PricingPlan"][];
                             rates: {
                                 diskGbPerHour: number;
                                 ramGbPerHour: number;
@@ -274,7 +276,7 @@ export interface paths {
         };
         /**
          * Resolve the space this API key is scoped to
-         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request.
+         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug; `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left.
          */
         get: {
             parameters: {
@@ -359,7 +361,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a backup share offered to this space
-         * @description Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, no credit, or no backup allowance left on its plan).
+         * @description Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice or no credit).
          */
         post: {
             parameters: {
@@ -725,7 +727,10 @@ export interface paths {
         /** List Cubes in a Space */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A Cube is returned only if it matches every term exactly. */
+                    label?: string[];
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -746,8 +751,20 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                /** @description A label filter was sent while Krova is still applying an update that adds labels. Try again in a minute; the list is never returned unfiltered. */
+                503: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         put?: never;
@@ -767,9 +784,33 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description Minutes without activity after which Krova powers the Cube off. Null (the default) turns this off. A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop this power-off. Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
+                        /**
+                         * @description Take automatic snapshots of the Cube on your plan's schedule. Defaults to true.
+                         * @default true
+                         */
+                        autoSnapshots?: boolean;
+                        /**
+                         * @description Keep a backup of the Cube when Krova deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Defaults to true. Backups are billed by stored size.
+                         * @default true
+                         */
+                        backupOnDelete?: boolean;
+                        /** @description Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). On a PATCH, the new deadline is that many minutes from the moment of the request; it is not added to the old one. null removes the deadline. The response returns the deadline as deleteAt. */
+                        deleteAfter?: number | null;
+                        /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
+                        deleteWhenStopped?: boolean;
+                        /**
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it. "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.
+                         * @default stop
+                         * @enum {string}
+                         */
+                        idleAction?: "stop" | "delete";
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         image: string;
+                        /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
+                        labels?: {
+                            [key: string]: string;
+                        };
                         name: string;
                         /** @description Region slug from /v1/regions (optional). */
                         region?: string;
@@ -778,6 +819,8 @@ export interface paths {
                             ramGb: number;
                             vcpu: number;
                         };
+                        /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
+                        sandbox?: boolean;
                         /** @description SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com. */
                         sshPublicKey: string;
                         /**
@@ -805,7 +848,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -904,7 +947,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -1086,7 +1129,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Too many requests, or the space has used its plan's allowance of new Cubes per hour. The allowance counts every Cube created in the last 60 minutes, including ones since deleted, so deleting a Cube does not free a slot. `Retry-After` is the number of seconds until the oldest of those creates leaves the 60-minute window; it is absent when the plan allows no new Cubes at all. */
+                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -1205,8 +1248,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update a Cube (rename, termination protection, idle auto-stop)
-         * @description Idempotent. The PATCHable fields are `name`, `terminationProtection` and `idleTimeoutMinutes`; send any combination. Sending a value a field already has returns the Cube unchanged and writes no audit row. Sending none of them is a 400 rather than a no-op, so a typo in a field name cannot look like success. Renaming and changing the idle auto-stop timeout need the `cube.manage` permission and changing termination protection needs `cube.termination_protection`; a request with several fields needs every matching permission. Every supplied field is validated before any is applied. Names are not unique within a space. Renaming is metadata only: the hostname inside a running Cube changes on its next cold restart. To change vCPU, RAM or disk use `POST .../resize`.
+         * Update a Cube (rename, termination protection, idle auto-stop, sandbox options)
+         * @description Sending a value a field already has returns the Cube unchanged and writes no audit row, with two exceptions that move the deadline every time they are sent: `deleteAfter` sets it to that many minutes from now, and `sandbox: true` sets it to 24 hours from now unless you send `deleteAfter` with it. `sandbox: true` also turns automatic snapshots and the backup kept on delete off again unless you send them too, so repeating either option keeps a Cube alive. The PATCHable fields are `name`, `terminationProtection`, `idleTimeoutMinutes` and the sandbox options `sandbox`, `deleteAfter`, `deleteWhenStopped`, `idleAction`, `autoSnapshots`, `backupOnDelete` and `labels`; send any combination. Sending none of them is a 400 rather than a no-op, so a typo in a field name cannot look like success. Renaming, changing the idle auto-stop timeout and changing any sandbox option need the `cube.manage` permission, and changing termination protection needs `cube.termination_protection`; a request with several fields needs every matching permission. A Cube with termination protection can't have an auto-delete: turning protection on while the Cube has a deadline, `deleteWhenStopped` true or `idleAction` "delete" is a 400, and so is setting any of those on a protected Cube. The check is made on the Cube as it would be after your request, so change protection and the auto-delete settings in the same request. A Cube that is already being deleted answers 409 to a sandbox option. Every supplied field is validated before any is applied. Names are not unique within a space. Renaming is metadata only: the hostname inside a running Cube changes on its next cold restart. To change vCPU, RAM or disk use `POST .../resize`.
          */
         patch: {
             parameters: {
@@ -1221,10 +1264,29 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description Minutes without activity after which Krova powers the Cube off. Null (the default) turns this off. A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop this power-off. Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
+                        /** @description Take automatic snapshots of the Cube on your plan's schedule. Defaults to true. */
+                        autoSnapshots?: boolean;
+                        /** @description Keep a backup of the Cube when Krova deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Defaults to true. Backups are billed by stored size. */
+                        backupOnDelete?: boolean;
+                        /** @description Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). On a PATCH, the new deadline is that many minutes from the moment of the request; it is not added to the old one. null removes the deadline. The response returns the deadline as deleteAt. */
+                        deleteAfter?: number | null;
+                        /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
+                        deleteWhenStopped?: boolean;
+                        /**
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it. "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.
+                         * @enum {string}
+                         */
+                        idleAction?: "stop" | "delete";
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
+                        /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
+                        labels?: {
+                            [key: string]: string;
+                        };
                         /** @description New display name. 1–64 printable characters after trimming, the same rule as Cube creation. */
                         name?: string;
+                        /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
+                        sandbox?: boolean;
                         /** @description Turn protection on or off. Turning it on stamps `terminationProtectionChangedAt` and `terminationProtectionChangedBy`; turning it off clears both. */
                         terminationProtection?: boolean;
                     };
@@ -1244,6 +1306,15 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                /** @description A sandbox option was sent for a Cube that is already being deleted. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2302,7 +2373,7 @@ export interface paths {
                     "application/json": {
                         /** @description Optional label. Trimmed; an empty or non-string value is stored as null. */
                         description?: string;
-                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.error" | "cube.deleted" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed")[];
+                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed")[];
                         /** Format: uri */
                         url: string;
                     };
@@ -2481,13 +2552,35 @@ export interface components {
             status: "pending" | "accepted" | "declined" | "canceled" | "expired";
         };
         Cube: {
+            /** @description True when Krova takes automatic snapshots of the Cube on your plan's schedule. */
+            autoSnapshots: boolean;
+            /** @description True when Krova keeps a backup of the Cube when it deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Backups are billed by stored size. */
+            backupOnDelete: boolean;
             costPerHour: number;
             /** Format: date-time */
             createdAt: string;
+            /** @description The number of minutes the deadline was set to, counted from the moment it was set (1440 when sandbox: true set it). It doesn't count down: read deleteAt for the deadline. Null when the Cube has no deadline. */
+            deleteAfter: number | null;
+            /**
+             * Format: date-time
+             * @description ISO8601 timestamp (UTC) of when Krova deletes the Cube. Null when the Cube has no deadline. A Cube that is resizing, moving or taking a snapshot at that moment is deleted once it finishes. A PATCH that sets a new deadline moves it.
+             */
+            deleteAt: string | null;
+            /** @description True when Krova deletes the Cube when it stops, instead of keeping it stopped. */
+            deleteWhenStopped: boolean;
             id: string;
-            /** @description Minutes without activity after which Krova powers the Cube off. Null (the default) turns this off. A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop this power-off. */
+            /**
+             * @description What Krova does when the Cube has been idle for idleTimeoutMinutes: "stop" powers it off and "delete" deletes it.
+             * @enum {string}
+             */
+            idleAction: "stop" | "delete";
+            /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". */
             idleTimeoutMinutes: number | null;
             image: string;
+            /** @description The Cube's labels as key/value pairs. An empty object when it has none. */
+            labels: {
+                [key: string]: string;
+            };
             /**
              * Format: date-time
              * @description ISO8601 timestamp of the last time Krova saw the Cube active (a web terminal or SSH session open, or CPU at or above 5% busy, or a 5-minute load average at or above 0.1). Null until the idle check has recorded one.
@@ -2500,6 +2593,8 @@ export interface components {
                 ramGb: number;
                 vcpu: number;
             };
+            /** @description True when the Cube will delete itself: it has a deadline (deleteAt), deleteWhenStopped is true, or idleAction is "delete". It is worked out from those fields, so it always matches them. It doesn't say whether automatic snapshots or the delete backup are on: read autoSnapshots and backupOnDelete. To change it, send sandbox or those fields on a create or PATCH. */
+            sandbox: boolean;
             /** @description The hostname of the server currently hosting this Cube (e.g. `mango.krova.cloud`), shared by every Cube on that server. This is NOT the Cube's own SSH target — use `host` from GET .../ssh for that, which is the Cube's own stable hostname and survives migration to another server. Null when the Cube has no server assigned. Only present on the single-Cube GET; list and create responses omit it. */
             serverDomain?: string | null;
             /** @description The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from a rootfs without one. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be. */
@@ -2615,6 +2710,23 @@ export interface components {
             total: number;
             totalPages: number;
         };
+        PricingPlan: {
+            /** @description The monthly usage credit in USD. 0 on Free, which has a one-time welcome credit instead. It does not roll over. */
+            includedUsageUsdPerMonth: number;
+            /** @description What the plan allows a space. `maxVcpus`, `maxRamMb` and `maxDiskGb` are the max size per Cube. A null limit has no cap. */
+            limits: {
+                autoSnapshotCadenceHours: number | null;
+                maxConcurrentCubes: number | null;
+                /** @description Maximum disk per Cube, in GB. 100 on every plan. Support can raise it for a space. */
+                maxDiskGb: number;
+                maxManualSnapshotsPerCube: number | null;
+                maxRamMb: number;
+                maxVcpus: number;
+            };
+            name: string;
+            priceUsdPerMonth: number;
+            slug: string;
+        };
         PricingTier: {
             label: string;
             maxVcpus: number | null;
@@ -2650,6 +2762,20 @@ export interface components {
             createdAt: string;
             id: string;
             name: string;
+            /** @description The space's Cube plan, or null when it is not on one. `tier` is unchanged and still the plan slug. */
+            plan?: {
+                /**
+                 * Format: date-time
+                 * @description When the paid period ends. Null on Free, which has none.
+                 */
+                currentPeriodEnd: string | null;
+                /** @description USD of included usage left to use now. Usage draws on it before the balance. Null unless the caller is an owner or holds billing.view, the same as the balance. */
+                includedUsageRemainingUsd: number | null;
+                /** @description USD of Cube usage the plan includes each month. It resets each month and does not roll over. */
+                includedUsageUsd: number;
+                /** @description The plan's slug. */
+                slug: string;
+            } | null;
             tier: string;
         };
         TcpMapping: {
@@ -2727,7 +2853,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Rate limit exceeded (10 mutations / 60s) */
+        /** @description Rate limit exceeded for the Space (its Running Cubes limit of mutations a minute, never fewer than 10; start and stop are counted apart from the other mutations). `Retry-After` gives the seconds to wait. */
         RateLimited: {
             headers: {
                 [name: string]: unknown;

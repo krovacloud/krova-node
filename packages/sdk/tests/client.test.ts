@@ -324,6 +324,15 @@ test("list/get/catalog responses are typed (not unknown)", async () => {
     // Both are always sent since the idle-timeout feature shipped; null until set.
     idleTimeoutMinutes: null,
     lastActiveAt: null,
+    // The deadline, idle action, backup and label fields are required in the spec too.
+    deleteAfter: null,
+    deleteAt: null,
+    deleteWhenStopped: false,
+    idleAction: "stop",
+    autoSnapshots: false,
+    backupOnDelete: false,
+    labels: {},
+    sandbox: false,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   } satisfies Cube;
