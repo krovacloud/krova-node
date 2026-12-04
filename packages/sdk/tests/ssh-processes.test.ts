@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
@@ -35,6 +35,11 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     await server.close();
   });
 
+  // A process that must be caught mid-run waits for a file the test creates, so the
+  // result does not depend on how fast the machine is.
+  const gate = (name: string) => join(server.home, name);
+  const waitFor = (file: string) => `while [ ! -e '${file}' ]; do sleep 0.05; done`;
+
   test("start returns an id made of [a-z0-9-] and the pid, and writes the files the Python SDK reads too", async () => {
     const { id, pid } = await shell.processes.start("echo hello; echo oops >&2", {
       name: "greeter",
@@ -51,7 +56,10 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     // The start time is the pid file's modification time; there is no file of its own for it.
     assert.equal(existsSync(join(dir, "started")), false);
     const [info] = (await shell.processes.list()).filter((p) => p.id === id);
-    assert.equal(Date.parse(info?.startedAt ?? ""), Math.floor(statSync(join(dir, "pid")).mtimeMs / 1000) * 1000);
+    assert.equal(
+      Date.parse(info?.startedAt ?? ""),
+      Math.floor(statSync(join(dir, "pid")).mtimeMs / 1000) * 1000,
+    );
   });
 
   test("the process directory and its parent are private (mode 0700)", async () => {
@@ -62,12 +70,14 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
   });
 
   test("a process survives the SSH connection and a new connection can read it", async () => {
+    const flag = gate("survive-gate");
     const first = await server.connect();
-    const { id } = await first.processes.start("sleep 1; echo survived");
+    const { id } = await first.processes.start(`${waitFor(flag)}; echo survived`);
     await first.close();
     const second = await server.connect();
     const [info] = (await second.processes.list()).filter((p) => p.id === id);
     assert.equal(info?.running, true);
+    writeFileSync(flag, "");
     const done = await second.processes.wait(id, { timeoutMs: 10_000 });
     assert.equal(done.running, false);
     assert.equal(done.exitCode, 0);
@@ -136,10 +146,17 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
   });
 
   test("logs holds back half of a multi-byte character and returns it with the next read", async () => {
-    const { id } = await shell.processes.start("printf 'a\\303'; sleep 0.5; printf '\\251b'");
-    await sleep(250);
-    const first = await shell.processes.logs(id);
+    const flag = gate("utf8-gate");
+    const { id } = await shell.processes.start(
+      `printf 'a\\303'; ${waitFor(flag)}; printf '\\251b'`,
+    );
+    let first = await shell.processes.logs(id);
+    for (let i = 0; i < 100 && first.offset === 0; i++) {
+      await sleep(50);
+      first = await shell.processes.logs(id);
+    }
     assert.deepEqual(first, { text: "a", offset: 1 });
+    writeFileSync(flag, "");
     await shell.processes.wait(id, { timeoutMs: 10_000 });
     const second = await shell.processes.logs(id, { offset: first.offset });
     assert.deepEqual(second, { text: "éb", offset: 4 });
@@ -154,19 +171,25 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     assert.deepEqual(b, { text: "456789", offset: 10 });
   });
 
-  test("logs with follow streams until the process exits", async () => {
+  test("logs with follow yields output while the process runs, and ends after it exits", {
+    timeout: 30_000,
+  }, async () => {
+    // The process cannot print its second line until the test has seen the first one,
+    // so this passes only if follow yields while the process is still running.
+    const flag = gate("follow-gate");
     const { id } = await shell.processes.start(
-      "for i in 1 2 3; do echo line$i; sleep 0.3; done; printf end",
+      `echo line1; ${waitFor(flag)}; echo line2; printf end`,
     );
     const chunks: string[] = [];
     let last = 0;
     for await (const chunk of shell.processes.logs(id, { follow: true })) {
       chunks.push(chunk.text);
       last = chunk.offset;
+      if (chunk.text.includes("line1")) writeFileSync(flag, "");
     }
-    assert.equal(chunks.join(""), "line1\nline2\nline3\nend");
-    assert.ok(chunks.length >= 2, "output arrives in more than one piece");
-    assert.equal(last, 21);
+    assert.equal(chunks[0], "line1\n");
+    assert.equal(chunks.join(""), "line1\nline2\nend");
+    assert.equal(last, 15);
     // Once the generator ends the process has exited.
     assert.equal((await shell.processes.wait(id)).running, false);
   });

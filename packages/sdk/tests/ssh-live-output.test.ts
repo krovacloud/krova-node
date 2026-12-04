@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type CubeShell, SshError } from "../src/ssh.js";
 import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
@@ -24,23 +26,25 @@ const readAll = async (stream: NodeJS.ReadableStream): Promise<string> => {
   return Buffer.concat(chunks).toString("utf8");
 };
 
-test("run: onStdout gets each chunk while the command is still running", async () => {
-  let finished = false;
-  let sawFirstBeforeFinish = false;
+// The command waits for a file that the test creates only after it has seen the first
+// output, so the test passes only if output reaches the callback while the command runs.
+// It does not depend on timing: output delivered only at the end would hang until the
+// test's own timeout.
+const gate = (name: string) => join(server.home, name);
+const waitFor = (file: string) => `while [ ! -e '${file}' ]; do sleep 0.05; done`;
+
+test("run: onStdout gets each chunk while the command is still running", {
+  timeout: 20_000,
+}, async () => {
+  const flag = gate("run-gate");
   const seen: string[] = [];
-  const result = await shell
-    .run("echo one; sleep 0.4; echo two", {
-      onStdout: (chunk) => {
-        seen.push(chunk);
-        if (chunk.includes("one")) sawFirstBeforeFinish = !finished;
-      },
-    })
-    .finally(() => {
-      finished = true;
-    });
-  assert.equal(sawFirstBeforeFinish, true);
-  assert.equal(seen.join(""), "one\ntwo\n");
-  assert.ok(seen.length >= 2, "the two lines arrive as separate chunks");
+  const result = await shell.run(`echo one; ${waitFor(flag)}; echo two`, {
+    onStdout: (chunk) => {
+      seen.push(chunk);
+      if (chunk.includes("one")) writeFileSync(flag, "");
+    },
+  });
+  assert.deepEqual(seen, ["one\n", "two\n"]);
   assert.equal(result.stdout, "one\ntwo\n");
   assert.equal(result.exitCode, 0);
 });
@@ -59,6 +63,8 @@ test("run: onStderr gets stderr and onStdout does not", async () => {
   assert.equal(result.exitCode, 2);
 });
 
+// The two bytes of the character are written 0.3 seconds apart, so they normally arrive as
+// two chunks; if a loaded machine delivers them together the output is still checked whole.
 test("run: a multi-byte character split across chunks arrives whole", async () => {
   const out: string[] = [];
   const result = await shell.run("printf '\\303'; sleep 0.3; printf '\\251'", {
@@ -108,22 +114,19 @@ test("spawn: write and closeStdin feed the command's stdin", async () => {
   assert.deepEqual(await proc.wait(), { exitCode: 0 });
 });
 
-test("spawn: output arrives before the command ends", async () => {
-  const proc = await shell.spawn("echo first; sleep 0.5; echo second");
-  let finished = false;
-  const done = proc.wait().finally(() => {
-    finished = true;
-  });
+test("spawn: output arrives before the command ends", { timeout: 20_000 }, async () => {
+  const flag = gate("spawn-gate");
+  const proc = await shell.spawn(`echo first; ${waitFor(flag)}; echo second`);
   const chunks: string[] = [];
-  let firstWhileRunning = false;
+  const ended = new Promise<void>((resolve) => proc.stdout.once("end", () => resolve()));
   proc.stdout.on("data", (c: Buffer) => {
     chunks.push(c.toString("utf8"));
-    if (chunks.length === 1) firstWhileRunning = !finished;
+    if (chunks.length === 1) writeFileSync(flag, "");
   });
-  await done;
-  await new Promise((r) => setImmediate(r));
-  assert.equal(firstWhileRunning, true);
-  assert.equal(chunks.join(""), "first\nsecond\n");
+  proc.stderr.resume();
+  const [, done] = await Promise.all([ended, proc.wait()]);
+  assert.deepEqual(chunks, ["first\n", "second\n"]);
+  assert.deepEqual(done, { exitCode: 0 });
 });
 
 test("spawn: an argv array is quoted, and cwd and env apply", async () => {

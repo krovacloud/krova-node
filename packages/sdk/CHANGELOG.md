@@ -5,6 +5,26 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.7.0 (unreleased)
+
+### Added
+
+- Live output over SSH (`@krovacloud/sdk/ssh`). `shell.run` takes `onStdout` and `onStderr`, which get each chunk as a UTF-8 string while the command runs (a character cut by a chunk boundary is held back until it is whole); the buffered result is returned as before. If a callback throws, the channel is closed and `run` rejects with that error. `shell.spawn(command, { cwd?, env? })` returns `{ stdout, stderr, write, closeStdin, kill, wait }`: `stdout` and `stderr` are Node `Readable` streams of bytes, `kill(signal = "TERM")` sends an SSH signal request (only the names in the SSH protocol, and not after `closeStdin()`, which the SSH library cannot signal after), and `wait()` resolves with `{ exitCode, signal? }`.
+
+- Background processes. `shell.processes` runs a command under `setsid nohup` so it survives the connection, and keeps `out`, `err`, `pid`, `exit` and `name` files in `~/.krova/proc/<id>/` on the Cube (mode 0700; the start time is the `pid` file's modification time, the layout the Python SDK uses too). `start(command, { name?, cwd?, env? })` returns `{ id, pid }`, `list()`, `get(id)`, `logs(id, { stream?, offset?, limitBytes?, follow? })` reads from a byte offset so a client that dropped resumes where it stopped (with `follow: true` it is an async iterable that ends after the process exits), `wait(id, { timeoutMs? })`, `kill(id, signal = "TERM")` signals the whole process group, and `remove(id)` refuses while the process runs. Every id is checked against `[a-z0-9][a-z0-9-]{0,62}` and every argument is quoted with `shellQuote`. New errors: `ProcessNotFoundError`, `ProcessRunningError` and `WaitTimeoutError`; `assertProcessId` is exported.
+
+- Create from a snapshot and templates. `cubes.create` takes `snapshotId` in place of `image`: the new Cube takes the snapshot's image, and sending both is a `400`. `snapshots.setTemplate(spaceId, cubeId, snapshotId, isTemplate)` marks a snapshot as a template or clears the mark, `templates.list(spaceId)` lists the Space's templates, and `templates.delete(spaceId, snapshotId)` deletes one. `Snapshot` has two new optional fields, `isTemplate` and `sourceCubeId` (`null` when the source Cube no longer exists).
+
+### Changed
+
+- `image` is no longer required in `CreateCubeInput`, because `snapshotId` can stand in for it. The API still refuses a create with neither.
+
+- Not live yet: the `openapi.json` snapshot is ahead of the live API for create from a snapshot and templates, and the new spec locations are listed in `openapi-pending.json` until the krova-cloud deploy. The calls were written against the agreed request and response shapes and have not run against the live API: they need the krova-cloud change to be deployed.
+
+### Documentation
+
+- `RunResult.signal` and `SpawnResult.signal` are documented as the name ssh2 reports, such as `SIGTERM` (the comment said `TERM`).
+
 ## 0.6.1 (2026-12-04)
 
 ### Documentation

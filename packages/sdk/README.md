@@ -262,6 +262,17 @@ const snaps = await krova.snapshots.list("space_123", "cube_123");
 await krova.cubes.restore("space_123", "cube_123", snap.id); // replace the disk from a snapshot
 await krova.snapshots.delete("space_123", "cube_123", snap.id);
 
+// Templates: a snapshot you create Cubes from
+await krova.snapshots.setTemplate("space_123", "cube_123", snap.id, true); // false clears it
+const templates = await krova.templates.list("space_123");
+const fromTemplate = await krova.cubes.create("space_123", {
+  name: "worker-2",
+  snapshotId: snap.id, // instead of `image`: the Cube takes the snapshot's image
+  resources: { vcpu: 1, ramGb: 1, diskGb: 10 }, // diskGb at least what the snapshot needs
+  sshPublicKey: "ssh-ed25519 AAAA...",
+});
+await krova.templates.delete("space_123", snap.id);
+
 // TCP port mappings (expose a Cube port on the host)
 const mapping = await krova.tcpMappings.create("space_123", "cube_123", {
   cubePort: 5432,
@@ -466,11 +477,72 @@ try {
 }
 ```
 
-- `run(command, { cwd?, env?, timeoutMs?, stdin? })` returns `{ stdout, stderr, exitCode, signal? }`. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`.
+- `run(command, { cwd?, env?, timeoutMs?, stdin?, onStdout?, onStderr? })` returns `{ stdout, stderr, exitCode, signal? }`. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`. `signal` is the name ssh2 reports, such as `SIGTERM`.
 - The connection is verified against the Cube's host keys from `krova.cubes.ssh()`. A key that does not match, or a Cube with no keys captured yet, throws `HostKeyMismatchError`. If you keep your own pinned keys, pass them as `hostKeys`. There is no option to skip the check.
 - Your key is used for the connection and never logged or stored by the SDK. An encrypted key takes `passphrase`.
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
 - File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files.
+
+### Live output
+
+`run` still returns everything once the command ends. Pass `onStdout` and `onStderr` to see each piece as it arrives; the returned result is the same as without them.
+
+```ts
+const { exitCode } = await shell.run("npm test", {
+  cwd: "/srv/app",
+  onStdout: (chunk) => process.stdout.write(chunk),
+  onStderr: (chunk) => process.stderr.write(chunk),
+});
+```
+
+A chunk is a string, decoded as UTF-8, and a character that a chunk boundary cuts in two is held back until it is whole. If a callback throws, the channel is closed and `run` rejects with that error.
+
+`spawn` starts a command and returns its streams while it runs:
+
+```ts
+const proc = await shell.spawn(["python3", "-u", "-"], { cwd: "/srv" });
+proc.stdout.on("data", (b) => process.stdout.write(b));
+proc.stderr.resume(); // read both streams, or a command that writes a lot stalls
+await proc.write("print('hi')\n");
+proc.closeStdin();
+const { exitCode, signal } = await proc.wait();
+```
+
+- `stdout` and `stderr` are Node `Readable` streams of bytes. `write(data)` and `closeStdin()` feed stdin. `wait()` resolves with `{ exitCode, signal? }` when the command has exited.
+- `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. The SSH library cannot signal after stdin is closed, so `kill` throws after `closeStdin()`.
+- A spawned command lives as long as the connection. For work that must outlive it, use `shell.processes`.
+
+### Background processes
+
+`shell.processes` runs commands that keep running after the connection closes, and lets a client that dropped read the output again from where it stopped. Each process runs under `setsid nohup` and keeps `out`, `err`, `pid`, `exit` and `name` files in `~/.krova/proc/<id>/` on the Cube (the directory is mode 0700; the start time is the `pid` file's modification time). The Python SDK uses the same layout, so either one can read what the other started.
+
+```ts
+const { id } = await shell.processes.start("make -j4 all", { name: "build", cwd: "/srv/app" });
+await shell.close(); // the build keeps running
+
+// later, from a new connection
+const shell2 = await connectCube(krova, spaceId, cubeId, { privateKey });
+let offset = 0;
+for await (const chunk of shell2.processes.logs(id, { follow: true, offset })) {
+  process.stdout.write(chunk.text);
+  offset = chunk.offset; // keep it to resume if this connection drops too
+}
+const { exitCode } = await shell2.processes.wait(id);
+```
+
+| Method | Returns |
+| --- | --- |
+| `start(command, { name?, cwd?, env? })` | `{ id, pid }`. `id` is made by the SDK (`p` and 12 hex digits). A string command is run by `sh -c`; `cwd` and `env` are quoted as for `run` |
+| `list()` | every process on the Cube, oldest first: `{ id, name, pid, running, exitCode, startedAt }` |
+| `get(id)` | one process, as in `list` |
+| `logs(id, { stream?, offset?, limitBytes?, follow? })` | without `follow`, `{ text, offset }` for what is there now (`stream` is `"out"`, the default, or `"err"`). With `follow: true`, an async iterable of `{ text, offset }` that ends once the process has exited and its output is read. `offset` is a byte offset, and the one in each chunk is where to resume |
+| `wait(id, { timeoutMs? })` | the final process info once it has ended. Rejects with `WaitTimeoutError` after `timeoutMs`; the process keeps running |
+| `kill(id, signal = "TERM")` | `true` when a signal was sent to the process's whole group, `false` when it had already ended. Takes a name such as `TERM`, `KILL` or `HUP` |
+| `remove(id)` | deletes a finished process's directory and logs. Throws `ProcessRunningError` while it runs |
+
+- `exitCode` above 128 is a signal, as in a shell: `143` is `TERM`. It is `null` while the process runs, and also after `KILL` or a Cube restart, which leave no time to write one.
+- Every id is checked against `[a-z0-9][a-z0-9-]{0,62}` before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`.
+- The Cube needs `setsid` (util-linux and busybox have it) and a POSIX `sh`. A Cube restart ends its processes; their files stay until you `remove` them.
 
 ## Configuration
 
