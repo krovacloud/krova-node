@@ -751,7 +751,13 @@ function parseExitHook(hook: ProcessExitHook): { url: string; secret: string | u
   } catch {
     return bad("url is not a valid URL.");
   }
-  if (parsed.username !== "" || parsed.password !== "") bad("url must not contain credentials.");
+  // Any @ in the authority is refused: credentials (user:pass@, a bare user@, an empty one) would show in
+  // `ps` through curl, and example.com@evil.example reads as one host and goes to another. The raw text
+  // is checked, since the parser drops an empty `@`. The authority ends at the first / ? # or \.
+  const authority = url.slice(url.indexOf("//") + 2).split(/[/?#\\]/, 1)[0] ?? "";
+  if (authority.includes("@") || parsed.username !== "" || parsed.password !== "") {
+    bad("url must not contain credentials or an @ before the host.");
+  }
   const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
     bad("url must be https:// (http:// is accepted only for localhost and 127.0.0.1).");
@@ -1041,9 +1047,15 @@ procdir "$1"
 [ -d "$d" ] || exit ${EXIT_NOT_FOUND}
 pid=$(cat "$d/pid" 2>/dev/null)
 if [ -f "$d/exit" ]; then
-  # The wrapper stays alive while it delivers the exit webhook, and its files must stay until it is done.
-  if [ -f "$d/hook.log" ]; then
-    case "$pid" in ''|*[!0-9]*) ;; *) alive "$pid" "$1" && exit ${EXIT_RUNNING};; esac
+  # The webhook may still be on its way, and its files must stay until it is done: the process has
+  # exited, a hook was set, hook.log has neither a 2xx attempt nor gave_up, and exit is under 120 s old
+  # (so a sender that died cannot block remove forever). The same rule as the Python SDK.
+  if [ -f "$d/hook.log" ] \\
+    && ! grep -Eq '^attempt=.* status=2[0-9][0-9]( |$)' "$d/hook.log" \\
+    && ! grep -q '^gave_up' "$d/hook.log"; then
+    em=$(stat -c %Y "$d/exit" 2>/dev/null)
+    now=$(date +%s 2>/dev/null)
+    case "$em$now" in ''|*[!0-9]*) ;; *) [ $((now - em)) -lt 120 ] && exit ${EXIT_RUNNING};; esac
   fi
 else
   case "$pid" in
@@ -1146,8 +1158,8 @@ export interface StartProcessOptions {
 /** Where, and how signed, to send the `process.exited` webhook. */
 export interface ProcessExitHook {
   /**
-   * `https://` only; `http://` is accepted for `localhost` and `127.0.0.1` (for tests). No
-   * credentials in the URL. Never follows a redirect: a 3xx counts as a failed attempt.
+   * `https://` only; `http://` is accepted for `localhost` and `127.0.0.1` (for tests). No `@` before
+   * the host (so no `user:pass@`, `user@` or `example.com@evil.example`). Never follows a redirect: a 3xx counts as a failed attempt.
    */
   url: string;
   /**
@@ -1578,7 +1590,11 @@ export class CubeProcesses {
     return raw.stdout.toString("utf8").trim() === "sent";
   }
 
-  /** Delete a finished process's directory and logs. Refuses a running one with {@link ProcessRunningError}. */
+  /**
+   * Delete a finished process's directory and logs. Refuses a running one with {@link ProcessRunningError},
+   * and one whose exit webhook may still be on its way: `hook.log` has neither a 2xx attempt nor
+   * `gave_up` and `exit` is under 120 seconds old.
+   */
   async remove(id: string): Promise<void> {
     assertProcessId(id);
     await this.#script(REMOVE, [id], id);

@@ -550,7 +550,7 @@ const { exitCode } = await shell2.processes.wait(id);
 
 #### Exit webhook
 
-`start(command, { onExit: { url, secret? } })` makes the process tell you when it ends. After the wrapper on the Cube has written `exit`, it sends one HTTPS `POST` of this JSON to `url` (`http://` is accepted only for `localhost` and `127.0.0.1`; no credentials in the URL; a redirect is never followed):
+`start(command, { onExit: { url, secret? } })` makes the process tell you when it ends. After the wrapper on the Cube has written `exit`, it sends one HTTPS `POST` of this JSON to `url` (`http://` is accepted only for `localhost` and `127.0.0.1`; no `@` in the part before the host, so no `user:pass@`, `user@` or `example.com@evil.example`; a redirect is never followed):
 
 ```json
 { "type": "process.exited", "processId": "p1a2b3c4d5e6f", "name": "build", "exitCode": 143, "signal": "TERM",
@@ -562,7 +562,7 @@ The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited
 - `name` is `null` when the process has none. `signal` is set only when the process was ended by `processes.kill` with a signal that is certain to end it (`TERM`, `KILL`, `ABRT`, `ALRM`, `FPE`, `ILL`, `PIPE`, `SEGV`, `USR1`, `USR2`), else `null`; a program that itself exits with 143 is `exitCode: 143, signal: null`. `startedAt` and `exitedAt` are to the second. A `KILL` (or any lethal signal other than `TERM`) ends the wrapper too, so `kill` writes the exit code (128 plus the signal number, `137` for `KILL`) and starts the delivery itself.
 - Delivery uses `curl`, else `wget`, else `python3`, on the Cube (it logs `tool=none` and gives up if there is none). It tries up to 3 times, 1 s and then 5 s apart, with a 10 s timeout each, never following a redirect, and then gives up. Each attempt is a line in `~/.krova/proc/<id>/hook.log`: `attempt=1 tool=curl status=500 at=1796400000` (`status=-` when nothing answered, `at` in epoch seconds), then `gave_up at=<epoch>` after the last failed one. `get` and `list` show it as `hook: { delivered, status, attempts }` (`delivered` when the last attempt got a 2xx), only for a process started with `onExit`.
 - On the Cube, `hook.url` holds the URL and `hook` the secret (both 0600, in the 0700 process directory; `hook` stays after delivery). The URL and the secret travel on the SSH channel's standard input, never on a command line, so `ps` never shows them. The secret is 1 to 4096 bytes of text. The signature is computed on the Cube in plain `sh` from `sha256sum` and `od`, with no key on any command line. The delivery script is the same text the Python SDK uses, and a process started by either SDK reads the same in the other.
-- `remove` refuses (`ProcessRunningError`) while the webhook is still being delivered.
+- `remove` refuses (`ProcessRunningError`) while the webhook may still be on its way: the process has exited, a hook was set, `hook.log` has neither a 2xx attempt nor `gave_up`, and `exit` is under 120 seconds old, so a sender that died cannot block `remove` for good.
 
 #### Wait until a port is up
 

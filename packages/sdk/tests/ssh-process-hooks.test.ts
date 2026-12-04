@@ -390,6 +390,42 @@ describe("process exit webhook", { skip: hasSetsid ? false : "needs setsid (Linu
     assert.equal(existsSync(procDir(server, id)), false);
   });
 
+  test("remove refuses only while a delivery can still be under way: no 2xx, no gave_up, exit under 120 s old", async () => {
+    // A process that exited with a hook but whose sender never ran (or died): nothing in hook.log.
+    const { id } = await shell.processes.start("true");
+    await shell.processes.wait(id, { timeoutMs: 10_000 });
+    const dir = procDir(server, id);
+    const log = join(dir, "hook.log");
+    const ago = (seconds: number) => {
+      const at = Date.now() / 1000 - seconds;
+      utimesSync(join(dir, "exit"), at, at);
+    };
+    const refused = () => assert.rejects(shell.processes.remove(id), ProcessRunningError);
+
+    writeFileSync(log, "");
+    ago(5);
+    await refused();
+    // One failed attempt and the retry still to come: still delivering.
+    writeFileSync(log, "attempt=1 tool=curl status=500 at=1796400001\n");
+    await refused();
+    // A dead sender cannot block remove forever: past 120 s it is allowed.
+    ago(121);
+    // And the log of a finished delivery frees it at once, whatever the age.
+    for (const done of [
+      "attempt=1 tool=curl status=204 at=1796400001\n",
+      "attempt=1 tool=curl status=500 at=1796400001\ngave_up at=1796400002\n",
+    ]) {
+      const again = await shell.processes.start("true");
+      await shell.processes.wait(again.id, { timeoutMs: 10_000 });
+      const againDir = procDir(server, again.id);
+      writeFileSync(join(againDir, "hook.log"), done);
+      await shell.processes.remove(again.id);
+      assert.equal(existsSync(againDir), false, done);
+    }
+    await shell.processes.remove(id);
+    assert.equal(existsSync(dir), false);
+  });
+
   test("get and list show hook state only for a process that has a hook", async () => {
     const rx = await fresh();
     const plain = await shell.processes.start("true");
@@ -455,6 +491,12 @@ describe("process exit webhook", { skip: hasSetsid ? false : "needs setsid (Linu
       "ftp://example.com/hook",
       "file:///etc/passwd",
       "https://user:pass@example.com/hook",
+      // Any @ in the authority, as krova-python refuses: a bare user, an empty one, and the
+      // look-alike that sends the request to the host after the @.
+      "https://user@example.com/hook",
+      "https://@example.com/hook",
+      "https://example.com@evil.example/hook",
+      "http://user@localhost:1/hook",
       "https://example.com/hook\nX: y",
       "https://example.com/ho ok",
       "not a url",
