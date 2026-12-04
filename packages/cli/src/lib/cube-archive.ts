@@ -169,14 +169,17 @@ export function assertHardwareImportable(
   }
 }
 
-/** Throw when `imageId` is not one the platform offers (`ids` is the catalog's image ids). */
-export function assertImageOffered(imageId: string, ids: readonly string[], fromFlag: boolean): void {
-  if (ids.includes(imageId)) return;
-  throw new Error(
-    fromFlag
-      ? `--image ${printable(imageId)} is not available; see \`krova images\` for the ones that are`
-      : `the archive's image ${printable(imageId)} is not available on Krova; pass --image <slug> to import it as another image (see \`krova images\`)`,
-  );
+/**
+ * A warning when `imageId` is not in the image list (`ids`), or undefined when it is. It is only a warning:
+ * `GET /images` lists the built images, `complete` accepts any image the platform knows, and an import brings
+ * its own root filesystem, so the list cannot say the import will be refused.
+ */
+export function imageNotListedWarning(imageId: string, ids: readonly string[], fromFlag: boolean): string | undefined {
+  if (ids.includes(imageId)) return undefined;
+  const what = fromFlag ? `--image ${printable(imageId)}` : `image ${printable(imageId)}`;
+  return `warning: ${what} is not in the image list (\`krova images\`); continuing, the API checks it when the import is completed${
+    fromFlag ? "" : ", and --image <slug> picks another one"
+  }`;
 }
 
 // ── Upload ──────────────────────────────────────────────────────────────────
@@ -202,6 +205,8 @@ export interface UploadOptions {
   onProgress?: (bytesSent: number, totalBytes: number) => void;
   /** How long one attempt at one part may take before it is abandoned and retried. */
   partTimeoutMs?: number;
+  /** Aborting stops the upload: parts in flight are cut off, no new part starts, and `uploadParts` throws. */
+  signal?: AbortSignal;
   /** Injectable for tests. */
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -248,7 +253,8 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
     for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
       try {
         // Every attempt has its own deadline, so a connection that stops answering fails and is retried instead of hanging the upload.
-        const resp = await doFetch(part.url, { method: "PUT", body, redirect: "manual", signal: AbortSignal.timeout(partTimeoutMs) });
+        const attemptSignal = o.signal ? AbortSignal.any([AbortSignal.timeout(partTimeoutMs), o.signal]) : AbortSignal.timeout(partTimeoutMs);
+        const resp = await doFetch(part.url, { method: "PUT", body, redirect: "manual", signal: attemptSignal });
         if (resp.ok) {
           const etag = resp.headers.get("etag");
           if (!etag) {
@@ -261,6 +267,7 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
         if (resp.status < 500) throw new NoRetry(lastError.message);
       } catch (err) {
         if (err instanceof NoRetry) throw new Error(err.message);
+        if (o.signal?.aborted) throw new Error("the upload was interrupted");
         const reason =
           err instanceof Error && err.name === "TimeoutError" ? `no answer after ${partTimeoutMs / 1000}s` : err instanceof Error ? err.message : String(err);
         lastError = new Error(`part ${part.partNumber} failed: ${reason}`);
@@ -272,6 +279,10 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
 
   const worker = async (): Promise<void> => {
     while (failure === undefined) {
+      if (o.signal?.aborted) {
+        failure ??= new Error("the upload was interrupted");
+        return;
+      }
       const idx = next++;
       const part = o.parts[idx];
       if (!part) return;
@@ -294,12 +305,56 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
   } finally {
     await handle.close();
   }
+  // An abort that came after the last part finished still counts: the caller asked for the upload to stop.
+  if (failure === undefined && o.signal?.aborted) failure = new Error("the upload was interrupted");
   if (failure !== undefined) throw failure;
   return [...results].sort((a, b) => a.partNumber - b.partNumber);
 }
 
 /** An error that retrying will not fix. */
 class NoRetry extends Error {}
+
+// ── Completing the import ───────────────────────────────────────────────────
+
+/** Product behavior: `complete` is tried this many times in all when the API answers 429 or 5xx. */
+const COMPLETE_ATTEMPTS = 3;
+const COMPLETE_BACKOFF_MS = [500, 1000];
+/** A server-sent Retry-After is honored up to this long, so a bad value cannot park the CLI. */
+const COMPLETE_MAX_WAIT_MS = 10_000;
+
+/** A Retry-After header as milliseconds: delta-seconds or an HTTP date. Undefined when absent or unreadable. */
+function retryAfterMs(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const secs = Number(value);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+}
+
+export interface RetryCompleteOptions {
+  /** Injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Run `complete`, trying again when the API answers 429 or 5xx (or the connection fails before any answer),
+ * up to three tries in all. A Retry-After header sets the wait, else it backs off. Any other error, such as a
+ * 400 for a value the API does not accept, or a dropped connection (the API may have got the request), is
+ * thrown at once. The caller should use a client with its own retries off, so the three tries are the only ones.
+ */
+export async function retryComplete<T>(attempt: () => Promise<T>, o: RetryCompleteOptions = {}): Promise<T> {
+  const sleep = o.sleep ?? realSleep;
+  for (let n = 1; ; n++) {
+    try {
+      return await attempt();
+    } catch (err) {
+      // Only an answer of 429 or 5xx is retried. A dropped connection is not: the API may have received the request.
+      if (!(err instanceof KrovaError) || !(err.status === 429 || err.status >= 500) || n >= COMPLETE_ATTEMPTS) throw err;
+      const wait = retryAfterMs(err.response?.headers.get("retry-after"));
+      await sleep(Math.min(wait ?? COMPLETE_BACKOFF_MS[n - 1] ?? 1000, COMPLETE_MAX_WAIT_MS));
+    }
+  }
+}
 
 // ── Waiting for the import ──────────────────────────────────────────────────
 

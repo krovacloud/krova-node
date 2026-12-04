@@ -4,10 +4,11 @@ import { Command } from "commander";
 
 import {
   assertHardwareImportable,
-  assertImageOffered,
   DEFAULT_IMPORT_WAIT_TIMEOUT_S,
+  imageNotListedWarning,
   printable,
   readCubeManifest,
+  retryComplete,
   uploadParts,
   waitForImport,
 } from "../lib/cube-archive.js";
@@ -24,6 +25,7 @@ function startUploadProgress(json: boolean): { update: (sent: number, total: num
   if (!spinnerEnabled(json)) return { update() {}, stop() {} };
   const CLEAR = "\r\x1b[K";
   let drawn = false;
+  let stopped = false;
   const clear = () => {
     if (drawn) process.stderr.write(CLEAR);
     drawn = false;
@@ -31,11 +33,14 @@ function startUploadProgress(json: boolean): { update: (sent: number, total: num
   process.once("exit", clear);
   return {
     update(sent, total) {
+      // A part that finishes after stop() (Ctrl-C, a failure) must not redraw over the message that followed.
+      if (stopped) return;
       drawn = true;
       const pct = Math.floor((sent / total) * 100);
       process.stderr.write(`${CLEAR}Uploading: ${pct}% (${Math.floor(sent / MIB)} of ${Math.floor(total / MIB)} MB)`);
     },
     stop() {
+      stopped = true;
       clear();
       process.removeListener("exit", clear);
     },
@@ -110,9 +115,15 @@ export function importCubeCmd(): Command {
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
 
-      // The image has to be one the platform offers; `complete` checks it only after the upload.
-      const catalog = await client.catalog.images();
-      assertImageOffered(imageId, (catalog.images ?? []).map((i) => i.id), opts.image !== undefined);
+      // A hint only: the list holds the built images, `complete` accepts any image the platform knows, and the
+      // import brings its own root filesystem. If the list cannot be read, the hint is skipped.
+      try {
+        const catalog = await client.catalog.images();
+        const warning = imageNotListedWarning(imageId, (catalog.images ?? []).map((i) => i.id), opts.image !== undefined);
+        if (warning) process.stderr.write(`${warning}\n`);
+      } catch {
+        // No hint without the list.
+      }
 
       // 1. Start the import: the API checks the plan, the credit and the storage, and answers with a presigned URL per part.
       const init = await client.imports.create(space, {
@@ -135,14 +146,21 @@ export function importCubeCmd(): Command {
 
       // 2. Upload every part straight to the storage. If that fails, cancel the import so no half upload is left behind.
       const progress = startUploadProgress(rt.json);
-      // Ctrl-C during the upload cancels the import before the CLI exits, so no half upload is left behind.
+      // Ctrl-C during the upload cancels the import before the CLI exits, so no half upload is left behind. It also
+      // aborts the upload, so a part that finishes while the cancel is under way can never lead to `complete`.
+      let interrupted = false;
+      const abort = new AbortController();
       const onSigint = () => {
+        interrupted = true;
+        abort.abort();
         progress.stop();
         process.stderr.write(`\nInterrupted: canceling import ${importId}\n`);
         const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref());
         void Promise.race([client.imports.cancel(space, importId).catch(() => {}), giveUp]).finally(() => process.exit(130));
       };
       process.once("SIGINT", onSigint);
+      // After Ctrl-C the handler above exits the process (code 130) once the cancel is answered; nothing else may run.
+      const parkUntilExit = () => new Promise<never>(() => {});
       let parts: Awaited<ReturnType<typeof uploadParts>>;
       try {
         parts = await uploadParts({
@@ -151,27 +169,38 @@ export function importCubeCmd(): Command {
           parts: init.parts.flatMap((p) => (p.partNumber !== undefined && p.url ? [{ partNumber: p.partNumber, url: p.url }] : [])),
           chunkSizeBytes: init.chunkSizeBytes,
           onProgress: progress.update,
+          signal: abort.signal,
         });
       } catch (err) {
         progress.stop();
+        if (interrupted) return parkUntilExit();
         await client.imports.cancel(space, importId).catch(() => {});
         throw err;
       } finally {
         process.removeListener("SIGINT", onSigint);
       }
       progress.stop();
+      if (interrupted) return parkUntilExit();
 
-      // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning. When it refuses
-      // (a 400 for a value it does not accept, a 429 or 422 for the plan or the credit), cancel the import so
-      // its storage is released; a 409 from the cancel just means the API had already claimed it.
+      // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning. When it refuses before
+      // claiming the import (a 400 for a value it does not accept, a 403, a 429 for the plan or the credit), the import
+      // stays `uploading` and can be completed again; a failure after the claim already marks it failed. Either way a
+      // cancel would only destroy a retryable upload or answer 409, so none is sent. A 429 or 5xx is tried again, three
+      // tries in all (the client's own retries are off, so these are the only ones), and the server clears the imports
+      // that are never completed.
+      const completeClient = makeClient(rt.res, { maxRetries: 0 });
       let done: Awaited<ReturnType<typeof client.imports.complete>>;
       try {
-        done = await client.imports.complete(space, importId, {
-          parts,
-          config: { vcpus, ramMb, diskLimitGb, imageId, userData },
-        });
+        done = await retryComplete(() =>
+          completeClient.imports.complete(space, importId, {
+            parts,
+            config: { vcpus, ramMb, diskLimitGb, imageId, userData },
+          }),
+        );
       } catch (err) {
-        await client.imports.cancel(space, importId).catch(() => {});
+        if (err instanceof Error) {
+          err.message += `\nThe upload is kept: import ${importId} stays open and the server clears it if it is never completed. It was not canceled.`;
+        }
         throw err;
       }
       const cubeId = done?.cubeId;
