@@ -35,8 +35,10 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     await server.close();
   });
 
-  test("start returns an id made of [a-z0-9-] and the pid, and writes the four files", async () => {
-    const { id, pid } = await shell.processes.start("echo hello; echo oops >&2");
+  test("start returns an id made of [a-z0-9-] and the pid, and writes the files the Python SDK reads too", async () => {
+    const { id, pid } = await shell.processes.start("echo hello; echo oops >&2", {
+      name: "greeter",
+    });
     assert.match(id, /^[a-z0-9][a-z0-9-]*$/);
     assert.ok(Number.isInteger(pid) && pid > 0);
     await shell.processes.wait(id, { timeoutMs: 10_000 });
@@ -45,6 +47,11 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     assert.equal(readFileSync(join(dir, "err"), "utf8"), "oops\n");
     assert.equal(readFileSync(join(dir, "pid"), "utf8").trim(), String(pid));
     assert.equal(readFileSync(join(dir, "exit"), "utf8").trim(), "0");
+    assert.equal(readFileSync(join(dir, "name"), "utf8").trim(), "greeter");
+    // The start time is the pid file's modification time; there is no file of its own for it.
+    assert.equal(existsSync(join(dir, "started")), false);
+    const [info] = (await shell.processes.list()).filter((p) => p.id === id);
+    assert.equal(Date.parse(info?.startedAt ?? ""), Math.floor(statSync(join(dir, "pid")).mtimeMs / 1000) * 1000);
   });
 
   test("the process directory and its parent are private (mode 0700)", async () => {
@@ -90,6 +97,21 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     await shell.processes.kill(id, "KILL");
   });
 
+  test("get returns one process, and list is oldest first", async () => {
+    const a = await shell.processes.start("sleep 30");
+    await sleep(1100);
+    const b = await shell.processes.start("sleep 30");
+    const got = await shell.processes.get(b.id);
+    assert.equal(got.id, b.id);
+    assert.equal(got.running, true);
+    const ids = (await shell.processes.list()).map((p) => p.id);
+    assert.ok(ids.indexOf(a.id) < ids.indexOf(b.id), "the older process is listed first");
+    await assert.rejects(shell.processes.get("no-such-process"), ProcessNotFoundError);
+    await assert.rejects(shell.processes.get("../x"), TypeError);
+    await shell.processes.kill(a.id, "KILL");
+    await shell.processes.kill(b.id, "KILL");
+  });
+
   test("list is empty on a Cube that never started a process", async () => {
     const fresh = await startShellServer();
     try {
@@ -109,7 +131,7 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     assert.deepEqual(rest, { text: "def", offset: 6 });
     const none = await shell.processes.logs(id, { offset: 6 });
     assert.deepEqual(none, { text: "", offset: 6 });
-    const err = await shell.processes.logs(id, { stream: "stderr" });
+    const err = await shell.processes.logs(id, { stream: "err" });
     assert.deepEqual(err, { text: "bad", offset: 3 });
   });
 
@@ -265,7 +287,7 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
   test("start validates name, env and cwd before sending anything", async () => {
     const count = server.commands.length;
     await assert.rejects(shell.processes.start("true", { name: "a\nb" }), TypeError);
-    await assert.rejects(shell.processes.start("true", { name: "x".repeat(129) }), TypeError);
+    await assert.rejects(shell.processes.start("true", { name: "x".repeat(201) }), TypeError);
     await assert.rejects(shell.processes.start("true", { env: { "A;B": "1" } }), TypeError);
     await assert.rejects(shell.processes.start("true", { cwd: "" }), TypeError);
     await assert.rejects(shell.processes.start("  "), TypeError);

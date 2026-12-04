@@ -939,7 +939,7 @@
             "type": "string"
           },
           "isTemplate": {
-            "description": "True when the snapshot is a template: Cubes can be created from it, retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted.",
+            "description": "True when the snapshot is a template: a snapshot kept for creating new Cubes from. Retention and automatic pruning never remove a template.",
             "type": "boolean"
           },
           "kind": {
@@ -953,7 +953,7 @@
             "type": "integer"
           },
           "sourceCubeId": {
-            "description": "The Cube the snapshot was taken from, or null when that Cube has been deleted (only a template outlives its Cube).",
+            "description": "The Cube the snapshot was taken from, or null when that Cube no longer exists.",
             "nullable": true,
             "type": "string"
           },
@@ -968,9 +968,7 @@
           "sizeBytes",
           "status",
           "kind",
-          "createdAt",
-          "isTemplate",
-          "sourceCubeId"
+          "createdAt"
         ],
         "type": "object"
       },
@@ -2243,7 +2241,6 @@
                     "type": "integer"
                   },
                   "image": {
-                    "description": "OS image slug. Required unless snapshotId is sent; sending both is a 400.",
                     "type": "string"
                   },
                   "labels": {
@@ -2285,7 +2282,7 @@
                     "type": "boolean"
                   },
                   "snapshotId": {
-                    "description": "Create the Cube from this snapshot instead of from an image. The new Cube takes the snapshot's image, so send either snapshotId or image, never both (400). The snapshot must be completed and in this space, and resources.diskGb must be at least the disk the snapshot needs. Needs the same permission as a create, plus access to the snapshot's source Cube while it exists. A template is a snapshot, so a template's id works here.",
+                    "description": "Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube while it exists. Idempotency-Key works as on a normal create.",
                     "type": "string"
                   },
                   "sshPublicKey": {
@@ -4349,7 +4346,6 @@
         ]
       },
       "patch": {
-        "description": "Turn a snapshot into a template, or back into an ordinary snapshot. A template is a snapshot you can create Cubes from; retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted.",
         "parameters": [
           {
             "in": "path",
@@ -4413,14 +4409,11 @@
             },
             "description": "Updated snapshot"
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
         },
-        "summary": "Mark or unmark a snapshot as a template",
+        "summary": "Mark a snapshot as a template, or clear the mark",
         "tags": [
           "Snapshots"
         ]
@@ -4822,7 +4815,6 @@
     },
     "/spaces/{spaceId}/templates": {
       "get": {
-        "description": "The space's templates, including those whose source Cube has been deleted. Create a Cube from one by sending its id as snapshotId to POST /spaces/{spaceId}/cubes.",
         "parameters": [
           {
             "in": "path",
@@ -4853,18 +4845,17 @@
                 }
               }
             },
-            "description": "Template list"
+            "description": "Template list, including templates whose source Cube is gone"
           }
         },
-        "summary": "List the space's templates",
+        "summary": "List the Space's templates",
         "tags": [
-          "Snapshots"
+          "Templates"
         ]
       }
     },
     "/spaces/{spaceId}/templates/{snapshotId}": {
       "delete": {
-        "description": "Delete a template.",
         "parameters": [
           {
             "in": "path",
@@ -4908,7 +4899,7 @@
         },
         "summary": "Delete a template",
         "tags": [
-          "Snapshots"
+          "Templates"
         ]
       }
     },

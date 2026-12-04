@@ -1109,7 +1109,7 @@ export class KrovaClient {
      * A template is a snapshot you can create Cubes from: pass its id as
      * `snapshotId` to {@link KrovaClient.cubes.create}. Retention and automatic
      * snapshot pruning never remove a template. It is listed by
-     * {@link KrovaClient.templates.list}, also after its source Cube is deleted.
+     * {@link KrovaClient.templates.list}.
      */
     setTemplate: async (
       spaceId: string,
@@ -1134,8 +1134,8 @@ export class KrovaClient {
 
   readonly templates = {
     /**
-     * List the Space's templates, including those whose source Cube has been
-     * deleted (`sourceCubeId` is `null` for those). Use
+     * List the Space's templates, including any whose source Cube is gone
+     * (`sourceCubeId` is `null` for those). Use
      * {@link KrovaClient.snapshots.setTemplate} to make one.
      */
     list: async (spaceId: string): Promise<Snapshot[]> => {

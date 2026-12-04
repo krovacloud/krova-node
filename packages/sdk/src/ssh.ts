@@ -653,8 +653,8 @@ export function assertProcessId(id: string): void {
 }
 
 function assertProcessName(name: string): void {
-  if (typeof name !== "string" || name.length > 128 || /\p{Cc}/u.test(name)) {
-    throw new TypeError("A process name is at most 128 characters with no control characters.");
+  if (typeof name !== "string" || name.length > 200 || /\p{Cc}/u.test(name)) {
+    throw new TypeError("A process name is at most 200 characters with no control characters.");
   }
 }
 
@@ -693,7 +693,7 @@ show() {
   elif [ -n "$pid" ] && alive "$pid" "$1"; then state=running
   else state=gone
   fi
-  printf '%s|%s|%s|%s|%s|%s\\n' "$1" "$pid" "$state" "$code" "$(cat "$d/started" 2>/dev/null)" "$(cat "$d/name" 2>/dev/null)"
+  printf '%s|%s|%s|%s|%s|%s\\n' "$1" "$pid" "$state" "$code" "$(stat -c %Y "$d/pid" 2>/dev/null)" "$(cat "$d/name" 2>/dev/null)"
 }
 `;
 
@@ -703,8 +703,10 @@ const EXIT_RUNNING = 7;
 
 // $1 id, $2 name, $3 the command line (already built and quoted by buildCommand).
 // The wrapper is the session and process-group leader (setsid), writes its own pid, runs the
-// command in the login shell, and records the exit status. A TERM or INT sent to the group
-// reaches the command, and the wrapper survives it long enough to write the status.
+// command with `sh -c`, and records the exit status. A TERM or INT sent to the group reaches
+// the command, and the wrapper survives it long enough to write the status. The layout (the
+// out, err, pid, exit and name files in a 0700 directory, the start time being the pid file's
+// modification time) is shared with the Python SDK, so either one can read what the other started.
 const START = `
 command -v setsid >/dev/null 2>&1 || { echo "setsid is not installed on this Cube, so a process cannot outlive the SSH connection." >&2; exit 3; }
 umask 077
@@ -712,15 +714,12 @@ mkdir -p "$root" || exit 1
 d="$root/$1"
 mkdir -m 700 "$d" 2>/dev/null || { echo "A process with this id already exists." >&2; exit 4; }
 printf '%s' "$2" > "$d/name"
-date +%s > "$d/started"
 : > "$d/out"
 : > "$d/err"
 setsid nohup sh -c '
 echo $$ > "$0/pid.tmp" && mv "$0/pid.tmp" "$0/pid"
 trap : TERM INT
-inner=$SHELL
-[ -n "$inner" ] || inner=/bin/sh
-"$inner" -c "$1"
+sh -c "$1"
 code=$?
 echo $code > "$0/exit.tmp" && mv "$0/exit.tmp" "$0/exit"
 exit $code
@@ -795,7 +794,7 @@ export interface StartedProcess {
 }
 
 export interface StartProcessOptions {
-  /** A label shown by `list()`: at most 128 characters, no control characters. Default none. */
+  /** A label shown by `list()`: at most 200 characters, no control characters. Default none. */
   name?: string;
   /** Working directory on the Cube; quoted by the SDK. */
   cwd?: string;
@@ -820,8 +819,8 @@ export interface ProcessInfo {
 }
 
 export interface LogsOptions {
-  /** Which stream to read. Default `"stdout"`. */
-  stream?: "stdout" | "stderr";
+  /** Which stream to read: the process's `out` or `err` file. Default `"out"`. */
+  stream?: "out" | "err";
   /** Byte offset to read from; pass the `offset` of the last chunk you got to resume. Default 0. */
   offset?: number;
   /** The most bytes one read returns, at least 4. Default 1048576. */
@@ -908,7 +907,7 @@ export class CubeProcesses {
 
   /**
    * Run a command that keeps running after this connection closes. `command`, `cwd` and `env`
-   * work as for {@link CubeShell.run}; a string command is run by the login shell. Returns
+   * work as for {@link CubeShell.run}, except that a string command is run by `sh -c` rather than the login shell. Returns
    * once the process has a pid. Output goes to files, not to you: read it with `logs`.
    */
   async start(
@@ -918,7 +917,7 @@ export class CubeProcesses {
     const name = options.name ?? "";
     assertProcessName(name);
     const line = buildCommand(command, { cwd: options.cwd, env: options.env });
-    const id = randomBytes(8).toString("hex");
+    const id = `p${randomBytes(6).toString("hex")}`;
     const raw = await this.#script(START, [id, name, line], id);
     const pid = Number.parseInt(raw.stdout.toString("utf8").trim(), 10);
     if (!Number.isInteger(pid) || pid <= 0) {
@@ -927,7 +926,7 @@ export class CubeProcesses {
     return { id, pid };
   }
 
-  /** Every process on the Cube, running or finished. */
+  /** Every process on the Cube, running or finished, oldest first. */
   async list(): Promise<ProcessInfo[]> {
     const raw = await this.#script(LIST, []);
     const out: ProcessInfo[] = [];
@@ -935,7 +934,12 @@ export class CubeProcesses {
       const info = line === "" ? undefined : parseInfo(line);
       if (info) out.push(info);
     }
-    return out;
+    return out.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
+  }
+
+  /** One process: whether it is running and, once it has ended, its exit code. */
+  get(id: string): Promise<ProcessInfo> {
+    return this.#status(id);
   }
 
   /**
@@ -970,15 +974,11 @@ export class CubeProcesses {
     if (!Number.isSafeInteger(limit) || limit < MIN_LOG_LIMIT_BYTES) {
       throw new TypeError(`limitBytes must be a whole number of at least ${MIN_LOG_LIMIT_BYTES}.`);
     }
-    const stream = options.stream ?? "stdout";
-    if (stream !== "stdout" && stream !== "stderr") {
-      throw new TypeError('stream must be "stdout" or "stderr".');
+    const stream = options.stream ?? "out";
+    if (stream !== "out" && stream !== "err") {
+      throw new TypeError('stream must be "out" or "err".');
     }
-    const raw = await this.#script(
-      LOGS,
-      [id, stream === "stderr" ? "err" : "out", String(offset + 1), String(limit)],
-      id,
-    );
+    const raw = await this.#script(LOGS, [id, stream, String(offset + 1), String(limit)], id);
     const cut = raw.stdout.indexOf(0x0a);
     const info = cut < 0 ? undefined : parseInfo(raw.stdout.subarray(0, cut).toString("utf8"));
     if (!info) throw new SshError("The Cube answered with something that is not a log read.");

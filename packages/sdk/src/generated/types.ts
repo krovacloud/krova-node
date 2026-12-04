@@ -810,7 +810,6 @@ export interface paths {
                         idleAction?: "stop" | "delete";
                         /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
-                        /** @description OS image slug. Required unless snapshotId is sent; sending both is a 400. */
                         image?: string;
                         /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
                         labels?: {
@@ -826,7 +825,7 @@ export interface paths {
                         };
                         /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
                         sandbox?: boolean;
-                        /** @description Create the Cube from this snapshot instead of from an image. The new Cube takes the snapshot's image, so send either snapshotId or image, never both (400). The snapshot must be completed and in this space, and resources.diskGb must be at least the disk the snapshot needs. Needs the same permission as a create, plus access to the snapshot's source Cube while it exists. A template is a snapshot, so a template's id works here. */
+                        /** @description Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube while it exists. Idempotency-Key works as on a normal create. */
                         snapshotId?: string;
                         /** @description SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com. */
                         sshPublicKey: string;
@@ -2050,10 +2049,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /**
-         * Mark or unmark a snapshot as a template
-         * @description Turn a snapshot into a template, or back into an ordinary snapshot. A template is a snapshot you can create Cubes from; retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted.
-         */
+        /** Mark a snapshot as a template, or clear the mark */
         patch: {
             parameters: {
                 query?: never;
@@ -2084,7 +2080,6 @@ export interface paths {
                         };
                     };
                 };
-                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -2394,10 +2389,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List the space's templates
-         * @description The space's templates, including those whose source Cube has been deleted. Create a Cube from one by sending its id as snapshotId to POST /spaces/{spaceId}/cubes.
-         */
+        /** List the Space's templates */
         get: {
             parameters: {
                 query?: never;
@@ -2409,7 +2401,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Template list */
+                /** @description Template list, including templates whose source Cube is gone */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2440,10 +2432,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete a template
-         * @description Delete a template.
-         */
+        /** Delete a template */
         delete: {
             parameters: {
                 query?: never;
@@ -2908,13 +2897,13 @@ export interface components {
             createdAt: string;
             cubeId: string;
             id: string;
-            /** @description True when the snapshot is a template: Cubes can be created from it, retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted. */
-            isTemplate: boolean;
+            /** @description True when the snapshot is a template: a snapshot kept for creating new Cubes from. Retention and automatic pruning never remove a template. */
+            isTemplate?: boolean;
             kind: string;
             name: string;
             sizeBytes: number | null;
-            /** @description The Cube the snapshot was taken from, or null when that Cube has been deleted (only a template outlives its Cube). */
-            sourceCubeId: string | null;
+            /** @description The Cube the snapshot was taken from, or null when that Cube no longer exists. */
+            sourceCubeId?: string | null;
             status: string;
         };
         Space: {
