@@ -255,7 +255,16 @@ describe("wait for a port", { skip: hasSetsid ? false : "needs setsid (Linux)" }
     ]) {
       await assert.rejects(shell.processes.waitForPort(80, { host }), TypeError, host);
     }
-    for (const timeoutMs of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    // timeoutMs plus the 15 s the SSH command is given on top must stay under 2^31 ms, the largest a timer takes.
+    for (const timeoutMs of [
+      0,
+      -5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      2 ** 31 - 15_000,
+      2 ** 31,
+      Number.MAX_SAFE_INTEGER,
+    ]) {
       await assert.rejects(
         shell.processes.waitForPort(80, { timeoutMs }),
         TypeError,

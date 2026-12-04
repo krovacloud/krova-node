@@ -41,7 +41,7 @@ describe("process exit webhook sender", () => {
     assert.equal(sha, HOOK_SENDER_SHA256);
     assert.equal(
       HOOK_SENDER_SHA256,
-      "f3e0a4e7db6f49bfa2c12d3d1eb78fcb6d1d370fa24a1c217c41a4505cf22233",
+      "5ef1931fb8fa904af26964ad00d4335ce25a0363dc92107c44786cc7d70f0e4b",
     );
     assert.equal(HOOK_BACKOFF, "1 5 25");
     assert.ok(!HOOK_SENDER.includes("@{"), "an unconverted @{ is left in the script");
@@ -185,11 +185,29 @@ describe("process exit webhook", { skip: hasSetsid ? false : "needs setsid (Linu
     await delivered(id);
   });
 
-  test("the secret file stays after delivery, as the Python SDK leaves it", async () => {
+  test("the secret and the URL are deleted once delivery is over, and hook.log stays", async () => {
     const rx = await fresh();
     const { id } = await shell.processes.start("true", { onExit: { url: rx.url, secret: SECRET } });
     await delivered(id);
-    assert.equal(readFileSync(join(procDir(server, id), "hook"), "utf8"), SECRET);
+    const dir = procDir(server, id);
+    await waitUntil(() => !existsSync(join(dir, "hook")) || undefined, "the secret to go");
+    assert.equal(existsSync(join(dir, "hook.url")), false);
+    assert.equal(existsSync(join(dir, "hook.body")), false);
+    assert.equal(existsSync(join(dir, "hook.msg")), false);
+    assert.match(readFileSync(join(dir, "hook.log"), "utf8"), /^attempt=1 tool=curl status=200 /);
+  });
+
+  test("the secret and the URL are deleted after giving up too", { timeout: 40_000 }, async () => {
+    const rx = await fresh();
+    rx.respond = () => ({ status: 500 });
+    const { id } = await shell.processes.start("true", { onExit: { url: rx.url, secret: SECRET } });
+    const dir = procDir(server, id);
+    await waitUntil(
+      () => /^gave_up /m.test(readFileSync(join(dir, "hook.log"), "utf8")) || undefined,
+      "the give-up line",
+    );
+    await waitUntil(() => !existsSync(join(dir, "hook")) || undefined, "the secret to go");
+    assert.equal(existsSync(join(dir, "hook.url")), false);
   });
 
   test("kill TERM names the signal and exits 143", async () => {
@@ -235,6 +253,50 @@ describe("process exit webhook", { skip: hasSetsid ? false : "needs setsid (Linu
     await delivered(id);
     assert.equal(eventOf(rx).exitCode, 138);
     assert.equal(eventOf(rx).signal, "USR1");
+  });
+
+  test("every lethal signal but KILL leaves the wrapper alive, so it records the command's own exit", async () => {
+    for (const [sig, code] of [
+      ["ALRM", 142],
+      ["PIPE", 141],
+      ["USR2", 140],
+    ] as const) {
+      const rx = await fresh();
+      const { id } = await shell.processes.start("sleep 30", { onExit: { url: rx.url } });
+      assert.equal(await shell.processes.kill(id, sig), true);
+      await delivered(id);
+      assert.equal(eventOf(rx).exitCode, code, sig);
+      assert.equal(eventOf(rx).signal, sig, sig);
+    }
+  });
+
+  test("a signal the command handles leaves it running: no exit, no webhook, remove refuses", async () => {
+    const rx = await fresh();
+    const gate = join(server.home, "usr1-gate");
+    const marker = join(server.home, "usr1-marker");
+    const { id } = await shell.processes.start(
+      `trap 'echo got >> ${marker}' USR1; while [ ! -e '${gate}' ]; do sleep 0.05; done`,
+      { onExit: { url: rx.url } },
+    );
+    assert.equal(await shell.processes.kill(id, "USR1"), true);
+    await waitUntil(() => existsSync(marker) || undefined, "the handler to run");
+    const info = await shell.processes.get(id);
+    assert.equal(info.running, true);
+    assert.equal(info.exitCode, null);
+    assert.equal(rx.requests.length, 0);
+    await assert.rejects(shell.processes.remove(id), ProcessRunningError);
+    // It ends on its own later; the signal file says what was last requested.
+    writeFileSync(gate, "");
+    await delivered(id);
+    assert.equal(eventOf(rx).exitCode, 0);
+    assert.equal(eventOf(rx).signal, "USR1");
+  });
+
+  test("a kill that finds the process already gone writes no signal file", async () => {
+    const { id } = await shell.processes.start("true");
+    await shell.processes.wait(id, { timeoutMs: 10_000 });
+    assert.equal(await shell.processes.kill(id, "TERM"), false);
+    assert.equal(existsSync(join(procDir(server, id), "signal")), false);
   });
 
   test("kill HUP is ignored by the process, so it records nothing and sends nothing", async () => {
@@ -569,6 +631,102 @@ describe("process exit webhook: delivery tools", {
       signature: String(req.headers["x-krova-signature"]),
       secret,
     }).valid;
+
+  // Run one process with a hook on a Cube built from `options`, and return what happened once the
+  // sender is done: it delivered (a 2xx line) or gave up.
+  const runHook = async (
+    options: Parameters<typeof startShellServer>[0],
+    hook: { secret?: string; query?: string; before?: (home: string) => void } = {},
+  ) => {
+    const server = await startShellServer(options);
+    const rx = await startReceiver();
+    try {
+      hook.before?.(server.home);
+      const shell = await server.connect();
+      const { id } = await shell.processes.start("true", {
+        onExit: {
+          url: `${rx.url}${hook.query ?? ""}`,
+          ...(hook.secret === undefined ? {} : { secret: hook.secret }),
+        },
+      });
+      const log = join(procDir(server, id), "hook.log");
+      const text = await waitUntil(() => {
+        const t = existsSync(log) ? readFileSync(log, "utf8") : "";
+        return /status=2\d\d |^gave_up /m.test(t) ? t : undefined;
+      }, "the sender to finish");
+      return {
+        rx,
+        text,
+        info: await shell.processes.get(id),
+        wgetCalled: existsSync(join(server.home, "wget-called")),
+      };
+    } finally {
+      await server.close();
+      await rx.close();
+    }
+  };
+
+  test("curl ignores ~/.curlrc and does not glob the URL", async () => {
+    const { rx, text } = await runHook(
+      {},
+      {
+        // A curlrc that would corrupt the status curl prints, and a URL curl would try to expand.
+        before: (home) => writeFileSync(join(home, ".curlrc"), 'write-out = "JUNK"\n'),
+        query: "?a[]=1&b={x,y}",
+      },
+    );
+    assert.match(text, /^attempt=1 tool=curl status=200 at=\d+$/m);
+    assert.equal(rx.requests.length, 1);
+    assert.equal(rx.requests[0]?.url, "/hook?a[]=1&b={x,y}");
+  });
+
+  test("a wget that is not GNU Wget is never used: python3 takes over, or tool=none", async () => {
+    // BusyBox wget has no --version and cannot refuse redirects; this one only says what it is.
+    const busybox = `case "$1" in --version) echo "BusyBox v1.36.1 multi-call binary" >&2; exit 1;; esac; echo called >> "$HOME/wget-called"; exit 1`;
+    const withPython = await runHook(
+      { withoutTools: ["curl"], fakeTools: { wget: busybox } },
+      { secret: SECRET },
+    );
+    assert.match(withPython.text, /^attempt=1 tool=python3 status=200 /m);
+    assert.equal(withPython.wgetCalled, false);
+
+    const without = await runHook(
+      { withoutTools: ["curl", "python3"], fakeTools: { wget: busybox } },
+      { secret: SECRET },
+    );
+    assert.match(without.text, /^attempt=1 tool=none status=- at=\d+$/m);
+    assert.match(without.text, /^gave_up at=\d+$/m);
+    assert.equal(without.wgetCalled, false);
+    assert.equal(without.rx.requests.length, 0);
+  });
+
+  test("GNU Wget is still used when it says so", async () => {
+    const { text, rx } = await runHook({ withoutTools: ["curl", "python3"] }, { secret: SECRET });
+    assert.match(text, /^attempt=1 tool=wget status=200 /m);
+    assert.equal(rx.requests.length, 1);
+  });
+
+  test("with a secret and no od, sha256sum or date the sender sends nothing and says why", async () => {
+    for (const missing of ["od", "sha256sum"]) {
+      const { text, rx, info } = await runHook({ withoutTools: [missing] }, { secret: SECRET });
+      assert.equal(rx.requests.length, 0, missing);
+      const lines = text.trim().split("\n");
+      assert.equal(lines.length, 2, missing);
+      assert.match(
+        lines[0] ?? "",
+        new RegExp(`^attempt=1 tool=none status=- at=\\d+ reason=missing_${missing}$`),
+      );
+      assert.match(lines[1] ?? "", /^gave_up at=\d+$/);
+      // The reader still understands it: one attempt, no status, not delivered.
+      assert.deepEqual(info.hook, { delivered: false, status: null, attempts: 1 });
+    }
+  });
+
+  test("without a secret the sender needs neither od nor sha256sum", async () => {
+    const { rx, text } = await runHook({ withoutTools: ["od", "sha256sum"] });
+    assert.match(text, /^attempt=1 tool=curl status=200 /m);
+    assert.equal(rx.requests[0]?.headers["x-krova-signature"], undefined);
+  });
 
   test("python3 is used when curl and wget are missing, and the signature still verifies", async () => {
     const { hook, rx, log } = await deliverWithout(["curl", "wget"]);

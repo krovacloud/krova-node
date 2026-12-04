@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -32,6 +32,8 @@ export interface ShellServer {
 export interface ShellServerOptions {
   /** Tools to leave off `PATH`, to test a Cube that lacks one. The server then sees a PATH of symlinks to the others. */
   withoutTools?: string[];
+  /** Stand-in tools: name to the text of an `sh` script, put on `PATH` in place of (or in addition to) the real one. */
+  fakeTools?: Record<string, string>;
 }
 
 // Every tool the SDK's remote scripts use. A server that must lack one gets a
@@ -74,6 +76,7 @@ const TOOLS = [
   "cut",
   "uname",
   "hostname",
+  "timeout",
 ];
 
 function findOnPath(name: string): string | undefined {
@@ -100,12 +103,16 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
   const home = mkdtempSync(join(tmpdir(), "krova-sdk-home-"));
   let path = process.env.PATH ?? "";
   let binDir: string | undefined;
-  if (options.withoutTools && options.withoutTools.length > 0) {
+  const fakes = options.fakeTools ?? {};
+  if ((options.withoutTools && options.withoutTools.length > 0) || Object.keys(fakes).length > 0) {
     binDir = mkdtempSync(join(tmpdir(), "krova-sdk-bin-"));
     for (const tool of TOOLS) {
-      if (options.withoutTools.includes(tool)) continue;
+      if (options.withoutTools?.includes(tool) || tool in fakes) continue;
       const found = findOnPath(tool);
       if (found) symlinkSync(found, join(binDir, tool));
+    }
+    for (const [tool, text] of Object.entries(fakes)) {
+      writeFileSync(join(binDir, tool), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
     }
     path = binDir;
   }

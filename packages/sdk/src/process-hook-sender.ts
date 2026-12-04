@@ -19,14 +19,20 @@ export function sh(strings: TemplateStringsArray, ...values: (string | number)[]
  * process started by either SDK delivers the same way, and the tests of both pin the same SHA-256
  * ({@link HOOK_SENDER_SHA256}). Change it in both repos together, or not at all.
  *
- * It needs plain POSIX sh plus `sha256sum`, `od`, `date`, `stat`, `cut`, `sed`, `grep`, `tail` and one
- * of `curl`, `wget` or `python3`; nothing is installed on the Cube. It does nothing unless the
- * directory has `hook.log` (a hook was asked for) and `hook.url`. It reads the exit code from
- * `exit` and the signal from `signal` (written by `kill` before it signals), POSTs the JSON body,
- * retries on anything but a 2xx (3 attempts in all, waiting the first two numbers of the backoff,
- * 10 s each, never following a redirect), and logs each attempt to `hook.log` as
+ * It needs plain POSIX sh plus `stat`, `cut`, `sed`, `grep`, `tail`, `uname`, `date`, and for a signed
+ * delivery `od` and `sha256sum`, and one of `curl`, GNU `wget` (`wget --version` must say GNU Wget) or
+ * `python3`; nothing is installed on the Cube. It does nothing unless the directory has `hook.log` (a
+ * hook was asked for) and `hook.url`. It reads the exit code from `exit` and the signal from `signal`
+ * (the last one `kill` requested), POSTs the JSON body, retries on anything but a 2xx (3 attempts in
+ * all, waiting the first two numbers of the backoff, 10 s each, never following a redirect; curl runs
+ * with `-q -g`, so no `~/.curlrc` and no URL globbing; wget and python3 run under `timeout 12` when
+ * `timeout` exists), and logs each attempt to `hook.log` as
  * `attempt=<n> tool=<tool> status=<code or -> at=<epoch>`, ending with `gave_up at=<epoch>` if none
- * succeeded.
+ * succeeded. With a `hook` secret file and no `od`, `sha256sum` or `date`, it sends nothing and writes
+ * `attempt=1 tool=none status=- at=<epoch> reason=missing_<tool>` (the first one missing, `at=0` if
+ * there is no `date`) and then `gave_up at=<epoch>`. With no HTTP tool it writes `tool=none` and
+ * `gave_up`. When it is done, delivered or not, it deletes `hook` (the secret) and `hook.url`;
+ * `hook.log` stays.
  *
  * The signature is the one Krova's own webhooks carry and `@krovacloud/webhook` verifies:
  * `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, with v1 = HMAC_SHA256(secret, "<t>." + body). The
@@ -82,6 +88,21 @@ backoff=$2
 url=$(cat "$d/hook.url")
 id=@{d##*/}
 
+finish() { rm -f "$d/hook" "$d/hook.url" "$d/hook.body" "$d/hook.msg"; }
+
+if [ -f "$d/hook" ]; then
+  for need in od sha256sum date; do
+    if ! command -v "$need" >/dev/null 2>&1; then
+      now=$(date +%s 2>/dev/null)
+      case "$now" in "" | *[!0-9]*) now=0 ;; esac
+      printf 'attempt=1 tool=none status=- at=%s reason=missing_%s\n' "$now" "$need" >> "$d/hook.log"
+      printf 'gave_up at=%s\n' "$now" >> "$d/hook.log"
+      finish
+      exit 0
+    fi
+  done
+fi
+
 json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
 quote_or_null() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf null; fi; }
@@ -120,15 +141,18 @@ if [ -f "$d/hook" ]; then
 fi
 
 if command -v curl >/dev/null 2>&1; then tool=curl
-elif command -v wget >/dev/null 2>&1; then tool=wget
+elif command -v wget >/dev/null 2>&1 && wget --version 2>&1 | grep -q 'GNU Wget'; then tool=wget
 elif command -v python3 >/dev/null 2>&1; then tool=python3
 else tool=none
 fi
 
+limit=
+command -v timeout >/dev/null 2>&1 && limit="timeout 12"
+
 post() {
   case "$tool" in
     curl)
-      set -- -sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
+      set -- -q -sS -g -o /dev/null -w '%{http_code}' --max-time 10 -X POST \
         -H 'Content-Type: application/json' -H 'X-Krova-Event: process.exited' \
         -H "X-Krova-Delivery: $id" -H 'User-Agent: krova-process-hook' --data-binary "@$body"
       [ -n "$sig" ] && set -- "$@" -H "X-Krova-Signature: $sig"
@@ -139,10 +163,10 @@ post() {
         --header='Content-Type: application/json' --header='X-Krova-Event: process.exited' \
         --header="X-Krova-Delivery: $id" --user-agent='krova-process-hook' --post-file="$body"
       [ -n "$sig" ] && set -- "$@" --header="X-Krova-Signature: $sig"
-      wget "$@" "$url" 2>&1 | grep -o 'HTTP/[0-9.]* [0-9][0-9][0-9]' | tail -n 1 | cut -d' ' -f2
+      $limit wget "$@" "$url" 2>&1 | grep -o 'HTTP/[0-9.]* [0-9][0-9][0-9]' | tail -n 1 | cut -d' ' -f2
       ;;
     python3)
-      python3 -c '
+      $limit python3 -c '
 import sys
 import urllib.error
 import urllib.request
@@ -191,7 +215,7 @@ while :; do
   sleep "@{pause:-1}"
   n=$((n + 1))
 done
-rm -f "$d/hook.body" "$d/hook.msg"
+finish
 `;
 
 /** The backoff the sender takes as its second argument: seconds to wait after a failed attempt (the third is never used). */
@@ -199,4 +223,4 @@ export const HOOK_BACKOFF = "1 5 25";
 
 /** SHA-256 of {@link HOOK_SENDER}, hex. krova-python pins the same value for its copy. */
 export const HOOK_SENDER_SHA256 =
-  "f3e0a4e7db6f49bfa2c12d3d1eb78fcb6d1d370fa24a1c217c41a4505cf22233";
+  "5ef1931fb8fa904af26964ad00d4335ce25a0363dc92107c44786cc7d70f0e4b";

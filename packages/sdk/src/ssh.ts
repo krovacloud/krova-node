@@ -784,6 +784,8 @@ interface PortWait {
 }
 
 const PORT_POLL_MS = 250;
+// What the SSH command that polls is given on top of timeoutMs.
+const PORT_WAIT_SLACK_MS = 15_000;
 const DEFAULT_PORT_WAIT_MS = 60_000;
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
@@ -807,6 +809,10 @@ function parsePortWait(port: number, options: WaitForPortOptions): PortWait {
   if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new TypeError("timeoutMs must be a positive number.");
   }
+  // The SSH command gets timeoutMs plus 15 s, and a timer takes at most 2^31 - 1 ms.
+  if (timeoutMs + PORT_WAIT_SLACK_MS >= 2 ** 31) {
+    throw new TypeError(`timeoutMs must be under ${2 ** 31 - PORT_WAIT_SLACK_MS} (about 24 days).`);
+  }
   // The same addresses krova-python accepts: a listener on every address (0.0.0.0 or ::) counts for any
   // host, so does one bound to the host itself (also as an IPv4-mapped address), and loopback also
   // counts ::1 for 127.0.0.1.
@@ -828,9 +834,9 @@ function parsePortWait(port: number, options: WaitForPortOptions): PortWait {
 }
 
 // `kill -s NAME` on the Cube: any signal the Cube's kill knows, by name. Never a number, never an option.
-// Signals whose effect on the process is certain, so `kill` records the name for the exit webhook (the
-// same set krova-python records). TERM is survived by the wrapper; every other one here kills it too,
-// and the exit code it leaves is 128 plus the signal number, as a shell reports it.
+// Signals that normally end the command, so `kill` records the name for the exit webhook (the same set
+// krova-python records). The wrapper traps all of them but KILL and survives, so it writes the command's
+// real exit status (128 plus the signal number, as a shell reports it, if the signal killed it).
 const RECORDED_SIGNALS = new Set([
   "TERM",
   "ABRT",
@@ -843,17 +849,8 @@ const RECORDED_SIGNALS = new Set([
   "USR1",
   "USR2",
 ]);
-const LETHAL_EXIT_CODES: Record<string, number> = {
-  ABRT: 134,
-  ALRM: 142,
-  FPE: 136,
-  ILL: 132,
-  KILL: 137,
-  PIPE: 141,
-  SEGV: 139,
-  USR1: 138,
-  USR2: 140,
-};
+// Only KILL ends the wrapper too, so `kill` itself writes the exit status it leaves.
+const LETHAL_EXIT_CODES: Record<string, number> = { KILL: 137 };
 
 function remoteSignalName(signal: string): string {
   const name = typeof signal === "string" ? signal.toUpperCase().replace(/^SIG/, "") : "";
@@ -964,7 +961,7 @@ if [ "$4" != 0 ]; then
   if [ "$4" = 2 ]; then cat > "$d/hook"; fi
 fi
 setsid nohup sh -c '
-trap : TERM INT
+trap : TERM INT USR1 USR2 ALRM PIPE ABRT FPE ILL SEGV
 echo $$ > "$0/pid.tmp" && mv "$0/pid.tmp" "$0/pid"
 umask "$2" 2>/dev/null
 sh -c "$1"
@@ -1007,13 +1004,18 @@ tail -c +"$3" "$d/$2" 2>/dev/null | head -c "$4"
 exit 0
 `;
 
-// $1 id, $2 signal name, $3 the exit code a lethal signal leaves ("" for any other signal), $4 "1" to
-// record the signal for the exit webhook, $5 the webhook sender and $6 its backoff. Prints "sent" or "ended".
+// $1 id, $2 signal name, $3 the exit code a signal that kills the wrapper too leaves (only KILL; "" for
+// any other signal), $4 "1" to record the signal for the exit webhook, $5 the webhook sender and $6 its
+// backoff. Prints "sent" or "ended".
 //
-// A signal that is certain to end the process is written to the `signal` file first, so the webhook can
-// name it. TERM is survived by the wrapper, which then writes `exit` and sends the webhook itself. Every
-// other lethal signal kills the wrapper too, so nobody is left to do that: this script waits for the
-// wrapper to go, writes `exit` (128 plus the signal number, as a shell reports it) and starts the sender.
+// A signal that is certain to end the command is written to the `signal` file, so the webhook can name it:
+// the signal that was requested, not proof that it was what ended the process (a command may handle
+// USR1 and exit later on its own). The file is written before the signal is sent, since the wrapper may
+// read it the moment the command dies, and removed again if the signal could not be sent. The wrapper
+// survives every one of them except KILL (it traps them), so it records the command's real exit code and
+// sends the webhook itself. KILL takes the wrapper down too, so nobody is left to do that: this script
+// waits for the wrapper to go, writes `exit` (137) and starts the sender, and if `exit` shows up some
+// other way but the wrapper is gone and the sender left no trace in hook.log, starts the sender then.
 const KILL = sh`
 procdir "$1"
 [ -d "$d" ] || exit ${EXIT_NOT_FOUND}
@@ -1022,16 +1024,28 @@ pid=$(cat "$d/pid" 2>/dev/null)
 case "$pid" in ''|*[!0-9]*) echo ended; exit 0;; esac
 alive "$pid" "$1" || { echo ended; exit 0; }
 if [ "$4" = 1 ]; then ( umask 077; printf '%s\n' "$2" > "$d/signal" ); fi
-kill -s "$2" -- "-$pid" 2>/dev/null || kill -s "$2" "$pid" 2>/dev/null || { echo ended; exit 0; }
+# The group, in the form each shell accepts: busybox ash takes -pid and chokes on --, dash is the reverse
+# (and sends nothing when it refuses), then the wrapper alone.
+if ! { kill -s "$2" "-$pid" 2>/dev/null || kill -s "$2" -- "-$pid" 2>/dev/null || kill -s "$2" "$pid" 2>/dev/null; }; then
+  [ "$4" = 1 ] && rm -f "$d/signal"
+  echo ended
+  exit 0
+fi
+send() {
+  if [ -f "$d/hook.log" ]; then
+    setsid nohup sh -c "$1" krova-hook "$d" "$2" > /dev/null 2>&1 < /dev/null &
+  fi
+}
 if [ -n "$3" ]; then
   i=0
   while [ "$i" -lt 40 ]; do
-    [ -f "$d/exit" ] && break
+    if [ -f "$d/exit" ]; then
+      if [ ! -s "$d/hook.log" ] && ! alive "$pid" "$1"; then send "$5" "$6"; fi
+      break
+    fi
     if ! alive "$pid" "$1"; then
       echo "$3" > "$d/exit.tmp" && mv "$d/exit.tmp" "$d/exit"
-      if [ -f "$d/hook.log" ]; then
-        setsid nohup sh -c "$5" krova-hook "$d" "$6" > /dev/null 2>&1 < /dev/null &
-      fi
+      send "$5" "$6"
       break
     fi
     sleep 0.05 2>/dev/null || sleep 1
@@ -1167,8 +1181,11 @@ export interface ProcessExitHook {
    * it with `@krovacloud/webhook`: header `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, with
    * v1 = HMAC-SHA256(secret, "<t>.<raw body>"). It is sent to the Cube over the SSH channel's
    * standard input (with the URL, never as an argument) into a 0600 file, `hook`, in the 0700 process
-   * directory, where it stays until `remove`. It is never on a command line. Without it the request
-   * is not signed.
+   * directory, which the sender deletes (with `hook.url`) once delivery is over, delivered or given up.
+   * It is never on a command line. Without it the request is not signed. The signature's timestamp is
+   * checked by the verifier within 5 minutes, so the Cube's clock must be within 5 minutes of the
+   * receiver's. With a secret, the Cube needs `od`, `sha256sum` and `date`; without them nothing is
+   * sent and `hook.log` says `reason=missing_<tool>`.
    */
   secret?: string;
 }
@@ -1219,10 +1236,14 @@ export interface WaitForPortOptions {
   /**
    * Which address the port must be reachable on: an IPv4 address, or `"localhost"` (the same as
    * `"127.0.0.1"`). A socket listening on every address (`0.0.0.0` or `::`) counts for any host; one
-   * bound to a different address does not. Default `"127.0.0.1"`.
+   * bound to a different address does not. For `127.0.0.1` (and `"localhost"`) a socket listening on
+   * `::1` alone counts too. Default `"127.0.0.1"`.
    */
   host?: string;
-  /** Give up after about this many milliseconds. Default 60000. */
+  /**
+   * Give up after about this many milliseconds. Default 60000. It must be under 2147468648 (the SSH
+   * command gets 15 s more, and a timer takes at most 2^31 - 1 ms), or `TypeError` is thrown.
+   */
   timeoutMs?: number;
 }
 
@@ -1414,7 +1435,7 @@ export class CubeProcesses {
         undefined,
         {
           // The script ends itself after `polls` polls; the extra time only covers a slow Cube.
-          timeoutMs: timeoutMs + 15_000,
+          timeoutMs: timeoutMs + PORT_WAIT_SLACK_MS,
           accept: [EXIT_PORT_TIMEOUT, EXIT_PORT_PROCESS_ENDED],
         },
       );
@@ -1565,10 +1586,12 @@ export class CubeProcesses {
    * Resolves `true` when a signal was sent and `false` when the process had already ended.
    * Takes a name such as `TERM`, `KILL`, `HUP` or `SIGINT`, never a number. Note that a process
    * started this way ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job),
-   * so use `TERM` or `KILL` to stop it. A signal that is certain to end the process (`TERM`, `KILL`,
-   * `ABRT`, `ALRM`, `FPE`, `ILL`, `PIPE`, `SEGV`, `USR1`, `USR2`) is recorded, so the exit webhook names
-   * it as `signal`; a lethal one other than `TERM` leaves exit code 128 plus its number (137 for `KILL`)
-   * and sends the webhook from here, since it ends the process's wrapper too.
+   * so use `TERM` or `KILL` to stop it. The exit webhook's `signal` is the last of `TERM`, `KILL`,
+   * `ABRT`, `ALRM`, `FPE`, `ILL`, `PIPE`, `SEGV`, `USR1` and `USR2` that was requested here: it says
+   * what was asked, not that it ended the process (a command may handle `USR1` and exit later on its
+   * own). The process's wrapper survives all of these but `KILL` and records the command's real exit
+   * code (128 plus the signal number if the signal killed it); `KILL` ends the wrapper too, so `kill`
+   * then records exit code 137 and sends the webhook itself.
    */
   async kill(id: string, signal = "TERM"): Promise<boolean> {
     assertProcessId(id);
