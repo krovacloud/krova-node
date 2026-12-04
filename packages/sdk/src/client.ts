@@ -512,20 +512,27 @@ export class KrovaClient {
      * `pagination.totalPages`, so a Space with 250 Cubes takes three requests.
      * `labels` filters as in {@link KrovaClient.cubes.list} and is sent on every
      * page. If a page fails the call throws; it never returns a partial list.
-     * A Cube created or deleted while the walk runs can be missed or seen twice.
+     * A Cube created or deleted while the walk runs can be missed, but one seen
+     * on two pages is returned once.
      */
     listAll: async (
       spaceId: string,
       opts?: { labels?: Record<string, string> },
     ): Promise<Cube[]> => {
       const all: Cube[] = [];
+      const seen = new Set<string>();
       for (let page = 1; ; page++) {
         const { cubes, pagination } = await this.cubes.list(spaceId, {
           ...(opts?.labels ? { labels: opts.labels } : {}),
           page,
           limit: LIST_ALL_PAGE_SIZE,
         });
-        all.push(...cubes);
+        // Offset paging can show a Cube on two pages when one is created during the walk: keep the first.
+        for (const cube of cubes) {
+          if (seen.has(cube.id)) continue;
+          seen.add(cube.id);
+          all.push(cube);
+        }
         // A response that does not say how many pages there are is the last one.
         const totalPages: unknown = pagination?.totalPages;
         if (cubes.length === 0 || typeof totalPages !== "number" || page >= totalPages) return all;

@@ -138,6 +138,26 @@ test("cubes.listAll sends the label filter on every page", async () => {
   for (const q of queries) assert.deepEqual(q.getAll("label"), ["env=ci", "team=a"]);
 });
 
+test("cubes.listAll returns a Cube once when offset paging shows it on two pages", async () => {
+  // A Cube created while the walk runs shifts the later pages by one, so the
+  // last Cube of page 1 is also the first of page 2.
+  handler = (req, res) => {
+    const page = Number(new URL(req.url ?? "", "http://x").searchParams.get("page"));
+    const ids = page === 1 ? ["cube_1", "cube_2", "cube_3"] : ["cube_3", "cube_4"];
+    json(res, 200, {
+      cubes: ids.map((id) => ({ id })),
+      pagination: { page, limit: 100, total: 5, totalPages: 2 },
+    });
+  };
+
+  const cubes = await client().cubes.listAll("space_1");
+
+  assert.deepEqual(
+    cubes.map((c) => c.id),
+    ["cube_1", "cube_2", "cube_3", "cube_4"],
+  );
+});
+
 test("cubes.listAll stops after one page when the response has no totalPages", async () => {
   let calls = 0;
   handler = (_req, res) => {
