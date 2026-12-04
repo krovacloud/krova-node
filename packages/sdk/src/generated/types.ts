@@ -27,7 +27,10 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description The device code from /auth/cli/start. */
+                        /**
+                         * @description The device code from /auth/cli/start.
+                         * @example Xk2vQ9mTt7rLw3HcZp0aNd5uYbJe8GfSiOq1AzRh4Wy
+                         */
                         deviceCode: string;
                     };
                 };
@@ -40,9 +43,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description The full API key. Shown once and never returned again — store it securely. */
+                            /**
+                             * @description The full API key. Shown once and never returned again — store it securely.
+                             * @example kro_vT8mQ2xLr5ZcHn0aWd7Ye3JbGf9SiUk6OqA1zRp4NhX
+                             */
                             apiKey: string;
-                            /** @description The Space the key is scoped to. */
+                            /**
+                             * @description The Space the key is scoped to.
+                             * @example ck9w3p0n5h2rj8t4yq6dbxe7
+                             */
                             spaceId: string;
                         };
                     };
@@ -107,22 +116,36 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description High-entropy code the CLI keeps secret and presents on each poll. Only its hash is stored server-side. */
+                            /**
+                             * @description High-entropy code the CLI keeps secret and presents on each poll. Only its hash is stored server-side.
+                             * @example Xk2vQ9mTt7rLw3HcZp0aNd5uYbJe8GfSiOq1AzRh4Wy
+                             */
                             deviceCode: string;
-                            /** @description Seconds until the device code expires (~600). */
+                            /**
+                             * @description Seconds until the device code expires (600).
+                             * @example 600
+                             */
                             expiresIn: number;
-                            /** @description Seconds to wait between polls. */
+                            /**
+                             * @description Seconds to wait between polls.
+                             * @example 5
+                             */
                             interval: number;
-                            /** @description Short human-readable code (KROVA-XXXX-XXXX) the user confirms in the browser. */
+                            /**
+                             * @description Short human-readable code (KROVA-XXXX-XXXX) the user confirms in the browser.
+                             * @example KROVA-WDKM-7R3H
+                             */
                             userCode: string;
                             /**
                              * Format: uri
                              * @description Browser URL where the user approves.
+                             * @example https://krova.cloud/cli
                              */
                             verificationUri: string;
                             /**
                              * Format: uri
                              * @description verificationUri with the user code pre-filled.
+                             * @example https://krova.cloud/cli?code=KROVA-WDKM-7R3H
                              */
                             verificationUriComplete: string;
                         };
@@ -636,7 +659,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
-                /** @description Backup is not in 'complete' status */
+                /** @description The backup is not complete yet */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -906,12 +929,12 @@ export interface paths {
                         ramMbOverride?: number | null;
                         region?: string | null;
                         /**
-                         * @description What to do with SSH access on the imported rootfs. `replace` (default) writes `sshPublicKey` to the login user's authorized_keys and requires `sshPublicKey` to be set. `keep` leaves the image's own authorized_keys and sshd configuration completely untouched — nothing is written — so you must already hold a private key that the image accepts, or you will not be able to log in.
+                         * @description What to do with SSH access on the imported archive. `replace` (default) writes `sshPublicKey` to the login user's authorized_keys and requires `sshPublicKey` to be set. `keep` leaves the image's own authorized_keys and sshd configuration completely untouched — nothing is written — so you must already hold a private key that the image accepts, or you will not be able to log in.
                          * @default replace
                          * @enum {string}
                          */
                         sshKeyMode?: "replace" | "keep";
-                        /** @description Public key to install when `sshKeyMode` is `replace`. Written to the login user's `~/.ssh/authorized_keys` — which user that is comes from the imported rootfs itself, so an image without a Krova default user keeps logging in as root. Ignored when `sshKeyMode` is `keep`. */
+                        /** @description Public key to install when `sshKeyMode` is `replace`. Written to the login user's `~/.ssh/authorized_keys` — which user that is comes from the imported archive itself, so an image without a Krova default user keeps logging in as root. Ignored when `sshKeyMode` is `keep`. */
                         sshPublicKey?: string | null;
                         userData?: string | null;
                         vcpusOverride?: number | null;
@@ -1004,6 +1027,18 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /**
+                             * @example {
+                             *       "completedAt": null,
+                             *       "createdAt": "2026-01-01T00:00:00Z",
+                             *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+                             *       "error": null,
+                             *       "id": "im8c4t1zx6nb3qk9wjd5ahre",
+                             *       "name": "restored",
+                             *       "status": "provisioning",
+                             *       "updatedAt": "2026-01-01T00:20:00Z"
+                             *     }
+                             */
                             import?: {
                                 completedAt?: string | null;
                                 createdAt?: string;
@@ -1023,7 +1058,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Cancel an in-flight upload (only allowed in 'uploading' state) */
+        /** Cancel an import whose upload is still in progress */
         delete: {
             parameters: {
                 query?: never;
@@ -1036,7 +1071,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Cancelled */
+                /** @description Canceled */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1048,7 +1083,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
-                /** @description Cannot cancel an import past the 'uploading' state */
+                /** @description The upload has already finished, so the import can no longer be canceled */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1071,7 +1106,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finalize a .cube import: complete multipart upload + create cube row + enqueue provisioning */
+        /** Finish a .cube import: complete the upload and start creating the Cube */
         post: {
             parameters: {
                 query?: never;
@@ -1100,7 +1135,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Provisioning enqueued */
+                /** @description Cube creation started */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1128,7 +1163,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Import not in 'uploading' state */
+                /** @description The import is not waiting for its upload */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1144,7 +1179,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description S3 finalization failed */
+                /** @description Storage could not finish the upload */
                 502: {
                     headers: {
                         [name: string]: unknown;
@@ -1215,7 +1250,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Deletion enqueued */
+                /** @description Deletion queued */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1238,11 +1273,14 @@ export interface paths {
                                 /** @enum {string} */
                                 code: "termination_protected";
                                 cube?: {
+                                    /** @example tz4a98xxat96iws9zmbrgj3a */
                                     id?: string;
                                     /** Format: date-time */
                                     terminationProtectionChangedAt?: string | null;
+                                    /** @example user:ck9w3p0n5h2rj8t4yq6dbxe7 */
                                     terminationProtectionChangedBy?: string | null;
                                 };
+                                /** @example This Cube has termination protection on. Turn it off before deleting. */
                                 message: string;
                             };
                         };
@@ -1416,7 +1454,7 @@ export interface paths {
                         originScheme?: "http" | "https";
                         /** @description Cube port the domain proxies to. */
                         port: number;
-                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
+                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
                         proxyProtocol?: ("v1" | "v2") | null;
                         /** @description Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all. */
                         requestHeaderOverrides?: {
@@ -1571,7 +1609,7 @@ export interface paths {
                          * @enum {string}
                          */
                         originScheme?: "http" | "https";
-                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
+                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
                         proxyProtocol?: ("v1" | "v2") | null;
                         /** @description Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all. */
                         requestHeaderOverrides?: {
@@ -1662,9 +1700,18 @@ export interface paths {
                         "application/json": {
                             /** Format: date-time */
                             checkedAt: string;
+                            /** @example app.example.com */
                             domain: string;
+                            /** @example false */
                             isWildcard: boolean;
                             records: components["schemas"]["DnsRecordStatus"][];
+                            /**
+                             * @example {
+                             *       "complete": true,
+                             *       "found": 1,
+                             *       "total": 1
+                             *     }
+                             */
                             summary: {
                                 complete: boolean;
                                 found: number;
@@ -1707,7 +1754,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Power off enqueued */
+                /** @description Power off queued */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1807,6 +1854,7 @@ export interface paths {
                             code?: "insufficient_host_capacity";
                             /** @enum {string} */
                             dimension?: "cpu" | "ram" | "disk";
+                            /** @example resources must include at least one of vcpu, ramGb, diskGb */
                             error: string;
                         };
                     };
@@ -1855,7 +1903,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Restart enqueued */
+                /** @description Restart queued */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1913,7 +1961,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Restore enqueued */
+                /** @description Restore queued */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1989,7 +2037,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Snapshot enqueued */
+                /** @description Snapshot queued */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -2094,7 +2142,7 @@ export interface paths {
         };
         /**
          * Get a Cube's SSH connection info
-         * @description Host (server public IPv4), host SSH port, login user, and the Cube's captured SSH host public keys. **Use `user` rather than assuming a username** — it is `ubuntu` or `debian` on Cubes created from images that ship a default user, and `root` on Cubes created before that change or imported from a rootfs without one. `hostKeys` is empty only until the reachability cron makes its first capture; clients fall back to trust-on-first-use until then, and pin strictly afterwards.
+         * @description Host (server public IPv4), host SSH port, login user, and the Cube's captured SSH host public keys. **Use `user` rather than assuming a username** — it is `ubuntu` or `debian` on Cubes created from images that ship a default user, and `root` on Cubes created before that change or imported from an archive that has none. `hostKeys` is empty only until Krova has made its first check of the Cube; clients fall back to trust-on-first-use until then, and pin strictly afterwards.
          */
         get: {
             parameters: {
@@ -2361,7 +2409,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Start enqueued */
+                /** @description Start queued */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2655,6 +2703,41 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @example {
+         *       "completedAt": "2026-01-01T00:00:00Z",
+         *       "config": {
+         *         "diskLimitGb": 5,
+         *         "domains": [
+         *           {
+         *             "domain": "app.example.com",
+         *             "port": 8080
+         *           }
+         *         ],
+         *         "imageId": "ubuntu-24.04",
+         *         "ramMb": 1024,
+         *         "regionId": "ps7d2qk0m4wx9bn1ahe8tyfc",
+         *         "regionName": "United States",
+         *         "tcpPorts": [
+         *           {
+         *             "cubePort": 5432,
+         *             "label": "db"
+         *           }
+         *         ],
+         *         "vcpus": 1
+         *       },
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "diskSizeGb": 5,
+         *       "id": "bk5n8d2xw0q7ja1ctm3yrhze",
+         *       "name": "my-cube backup",
+         *       "originalCubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "originalCubeName": "my-cube",
+         *       "redeployedCubeId": null,
+         *       "sharedFromBackupId": null,
+         *       "sizeBytes": 1073741824,
+         *       "status": "complete"
+         *     }
+         */
         Backup: {
             /** Format: date-time */
             completedAt: string | null;
@@ -2689,6 +2772,20 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "creating" | "complete" | "failed";
         };
+        /**
+         * @example {
+         *       "backupId": "bk5n8d2xw0q7ja1ctm3yrhze",
+         *       "backupName": "my-cube backup",
+         *       "copyBackupId": null,
+         *       "counterpartySpaceName": "Staging",
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "destinationSpaceId": "dq7m2x5ja9wc1ke4rtz8nhbp",
+         *       "expiresAt": "2026-01-03T00:00:00Z",
+         *       "id": "sh3q9v6mf1xk4ze8ntd2wyab",
+         *       "sourceSpaceId": "ck9w3p0n5h2rj8t4yq6dbxe7",
+         *       "status": "pending"
+         *     }
+         */
         BackupShare: {
             /** @description The SOURCE backup being shared. */
             backupId: string;
@@ -2707,6 +2804,37 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "accepted" | "declined" | "canceled" | "expired";
         };
+        /**
+         * @example {
+         *       "autoSnapshots": true,
+         *       "backupOnDelete": true,
+         *       "costPerHour": 0.0041,
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "deleteAfter": null,
+         *       "deleteAt": null,
+         *       "deleteWhenStopped": false,
+         *       "id": "tz4a98xxat96iws9zmbrgj3a",
+         *       "idleAction": "stop",
+         *       "idleTimeoutMinutes": null,
+         *       "image": "ubuntu-24.04",
+         *       "labels": {},
+         *       "lastActiveAt": "2026-01-01T00:05:00Z",
+         *       "name": "my-cube",
+         *       "publicIpv4": null,
+         *       "resources": {
+         *         "diskGb": 5,
+         *         "ramGb": 1,
+         *         "vcpu": 1
+         *       },
+         *       "sandbox": false,
+         *       "sshUser": "ubuntu",
+         *       "state": "running",
+         *       "terminationProtection": false,
+         *       "terminationProtectionChangedAt": null,
+         *       "terminationProtectionChangedBy": null,
+         *       "updatedAt": "2026-01-01T00:05:00Z"
+         *     }
+         */
         Cube: {
             /** @description True when Krova takes automatic snapshots of the Cube on your plan's schedule. */
             autoSnapshots: boolean;
@@ -2753,7 +2881,7 @@ export interface components {
             sandbox: boolean;
             /** @description The hostname of the server currently hosting this Cube (e.g. `mango.krova.cloud`), shared by every Cube on that server. This is NOT the Cube's own SSH target — use `host` from GET .../ssh for that, which is the Cube's own stable hostname and survives migration to another server. Null when the Cube has no server assigned. Only present on the single-Cube GET; list and create responses omit it. */
             serverDomain?: string | null;
-            /** @description The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from a rootfs without one. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be. */
+            /** @description The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from an archive that has none. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be. */
             sshUser: string;
             /** @enum {string} */
             state: "pending" | "booting" | "running" | "stopped" | "stopping" | "resizing" | "error" | "deleted";
@@ -2764,11 +2892,24 @@ export interface components {
              * @description ISO8601 timestamp of the most recent toggle of `terminationProtection`. Null when the flag has never been turned on.
              */
             terminationProtectionChangedAt: string | null;
-            /** @description Identifies the actor that last toggled the flag: `"user:<id>"` for a customer, `"admin:<id>"` for an operator, `"system:<job-name>"` for a worker-driven write. Null when the flag has never been turned on. */
+            /** @description Identifies the actor that last toggled the flag: `"user:<id>"` for a customer, `"admin:<id>"` for an operator, `"system:<job-name>"` for an automated change. Null when the flag has never been turned on. */
             terminationProtectionChangedBy: string | null;
             /** Format: date-time */
             updatedAt: string;
         };
+        /**
+         * @example {
+         *       "host": "cube.example.com",
+         *       "hostKeys": [
+         *         {
+         *           "key": "AAAAC3NzaC1lZDI1NTE5AAAAI...",
+         *           "type": "ssh-ed25519"
+         *         }
+         *       ],
+         *       "port": 2201,
+         *       "user": "ubuntu"
+         *     }
+         */
         CubeSshInfo: {
             host: string | null;
             hostKeys: {
@@ -2778,6 +2919,18 @@ export interface components {
             port: number;
             user: string;
         };
+        /**
+         * @example {
+         *       "host": "app.example.com",
+         *       "id": "routing",
+         *       "mustBeGrey": false,
+         *       "note": null,
+         *       "proxyOk": true,
+         *       "purpose": "routing",
+         *       "type": "CNAME",
+         *       "value": "dns.krova.cloud"
+         *     }
+         */
         DnsRecord: {
             host: string;
             /** @enum {string} */
@@ -2791,6 +2944,20 @@ export interface components {
             type: "CNAME" | "TXT" | "A";
             value: string;
         };
+        /**
+         * @example {
+         *       "detail": "Found — this name points at Krova.",
+         *       "host": "app.example.com",
+         *       "id": "routing",
+         *       "mustBeGrey": false,
+         *       "note": null,
+         *       "proxyOk": true,
+         *       "purpose": "routing",
+         *       "state": "found",
+         *       "type": "CNAME",
+         *       "value": "dns.krova.cloud"
+         *     }
+         */
         DnsRecordStatus: {
             detail: string;
             host: string;
@@ -2806,6 +2973,34 @@ export interface components {
             type: "CNAME" | "TXT" | "A";
             value: string;
         };
+        /**
+         * @example {
+         *       "acmeDelegationTarget": null,
+         *       "basicAuthEnabled": false,
+         *       "basicAuthUser": null,
+         *       "corsConfig": null,
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "domain": "app.example.com",
+         *       "id": "m6f2jx0pe9tk4wb1ra8dsnyc",
+         *       "ingressStatus": "live",
+         *       "ipAllowList": null,
+         *       "ipDenyList": null,
+         *       "isWildcard": false,
+         *       "maxRequestBodyMb": null,
+         *       "originScheme": "http",
+         *       "port": 8080,
+         *       "proxyProtocol": null,
+         *       "requestHeaderOverrides": null,
+         *       "responseCompression": false,
+         *       "responseHeaderOverrides": null,
+         *       "responseHeaderTimeoutSecs": 60,
+         *       "securityHeadersMode": "enforced",
+         *       "status": "active",
+         *       "updatedAt": "2026-01-01T00:00:00Z",
+         *       "wildcardCertState": null
+         *     }
+         */
         Domain: {
             acmeDelegationTarget: string | null;
             basicAuthEnabled: boolean;
@@ -2848,9 +3043,23 @@ export interface components {
             updatedAt: string;
             wildcardCertState: ("pending_delegation" | "issuing" | "ready" | "failed") | null;
         };
+        /**
+         * @example {
+         *       "error": "Cube not found"
+         *     }
+         */
         Error: {
             error: string;
         };
+        /**
+         * @example {
+         *       "defaultUser": "ubuntu",
+         *       "description": "Ubuntu 24.04 LTS",
+         *       "id": "ubuntu-24.04",
+         *       "name": "Ubuntu",
+         *       "version": "24.04"
+         *     }
+         */
         Image: {
             defaultUser: string;
             description: string;
@@ -2858,6 +3067,14 @@ export interface components {
             name: string;
             version: string;
         };
+        /**
+         * @example {
+         *       "limit": 10,
+         *       "page": 1,
+         *       "total": 1,
+         *       "totalPages": 1
+         *     }
+         */
         Pagination: {
             limit: number;
             page: number;
@@ -2887,11 +3104,29 @@ export interface components {
             minVcpus: number;
             multiplier: number;
         };
+        /**
+         * @example {
+         *       "id": "ps7d2qk0m4wx9bn1ahe8tyfc",
+         *       "name": "United States",
+         *       "slug": "us"
+         *     }
+         */
         Region: {
             id: string;
             name: string;
             slug: string;
         };
+        /**
+         * @example {
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "id": "zq1l7vb3ndm5k0cx8ahs2ypr",
+         *       "kind": "manual",
+         *       "name": "nightly",
+         *       "sizeBytes": 1073741824,
+         *       "status": "complete"
+         *     }
+         */
         Snapshot: {
             /** Format: date-time */
             createdAt: string;
@@ -2906,6 +3141,19 @@ export interface components {
             sourceCubeId?: string | null;
             status: string;
         };
+        /**
+         * @example {
+         *       "apiKey": {
+         *         "expiresAt": null,
+         *         "name": "ci"
+         *       },
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "id": "ck9w3p0n5h2rj8t4yq6dbxe7",
+         *       "name": "Personal",
+         *       "plan": null,
+         *       "tier": "cube_free"
+         *     }
+         */
         Space: {
             /** @description The API key this request authenticated with, or null when an OAuth access token did. */
             apiKey?: {
@@ -2936,6 +3184,27 @@ export interface components {
             } | null;
             tier: string;
         };
+        /**
+         * @example {
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "cubePort": 5432,
+         *       "host": "cube.example.com",
+         *       "hostPort": 20123,
+         *       "id": "h3v8nq5yc1xkz7te0pbj4wra",
+         *       "isSsh": false,
+         *       "label": "postgres",
+         *       "status": "active",
+         *       "udpEnabled": false,
+         *       "updatedAt": "2026-01-01T00:00:00Z",
+         *       "whitelistedIps": [
+         *         {
+         *           "cidr": "203.0.113.4/32",
+         *           "id": "n4x7c1qj9e3vb8k2ytw0szmd"
+         *         }
+         *       ]
+         *     }
+         */
         TcpMapping: {
             /** Format: date-time */
             createdAt: string;
@@ -2957,6 +3226,20 @@ export interface components {
                 id: string;
             }[];
         };
+        /**
+         * @example {
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "description": "Cube state changes",
+         *       "enabled": true,
+         *       "events": [
+         *         "cube.running",
+         *         "cube.stopped"
+         *       ],
+         *       "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
+         *       "updatedAt": "2026-01-01T00:00:00Z",
+         *       "url": "https://example.com/hooks/krova"
+         *     }
+         */
         Webhook: {
             /** Format: date-time */
             createdAt: string;
@@ -2970,6 +3253,17 @@ export interface components {
             /** Format: uri */
             url: string;
         };
+        /**
+         * @example {
+         *       "attempts": 1,
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "event": "cube.running",
+         *       "id": "w0c5ykg2ph8trj3d7vxnbs6a",
+         *       "lastAttemptAt": "2026-01-01T00:00:05Z",
+         *       "responseStatus": 200,
+         *       "status": "delivered"
+         *     }
+         */
         WebhookDelivery: {
             attempts: number;
             /** Format: date-time */
@@ -2982,6 +3276,21 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "delivered" | "failed";
         };
+        /**
+         * @example {
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "description": "Cube state changes",
+         *       "enabled": true,
+         *       "events": [
+         *         "cube.running",
+         *         "cube.stopped"
+         *       ],
+         *       "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
+         *       "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+         *       "updatedAt": "2026-01-01T00:00:00Z",
+         *       "url": "https://example.com/hooks/krova"
+         *     }
+         */
         WebhookWithSecret: {
             /** Format: date-time */
             createdAt: string;

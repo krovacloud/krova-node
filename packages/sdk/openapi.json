@@ -54,6 +54,39 @@
     },
     "schemas": {
       "Backup": {
+        "example": {
+          "completedAt": "2026-01-01T00:00:00Z",
+          "config": {
+            "diskLimitGb": 5,
+            "domains": [
+              {
+                "domain": "app.example.com",
+                "port": 8080
+              }
+            ],
+            "imageId": "ubuntu-24.04",
+            "ramMb": 1024,
+            "regionId": "ps7d2qk0m4wx9bn1ahe8tyfc",
+            "regionName": "United States",
+            "tcpPorts": [
+              {
+                "cubePort": 5432,
+                "label": "db"
+              }
+            ],
+            "vcpus": 1
+          },
+          "createdAt": "2026-01-01T00:00:00Z",
+          "diskSizeGb": 5,
+          "id": "bk5n8d2xw0q7ja1ctm3yrhze",
+          "name": "my-cube backup",
+          "originalCubeId": "tz4a98xxat96iws9zmbrgj3a",
+          "originalCubeName": "my-cube",
+          "redeployedCubeId": null,
+          "sharedFromBackupId": null,
+          "sizeBytes": 1073741824,
+          "status": "complete"
+        },
         "properties": {
           "completedAt": {
             "format": "date-time",
@@ -196,6 +229,18 @@
         "type": "object"
       },
       "BackupShare": {
+        "example": {
+          "backupId": "bk5n8d2xw0q7ja1ctm3yrhze",
+          "backupName": "my-cube backup",
+          "copyBackupId": null,
+          "counterpartySpaceName": "Staging",
+          "createdAt": "2026-01-01T00:00:00Z",
+          "destinationSpaceId": "dq7m2x5ja9wc1ke4rtz8nhbp",
+          "expiresAt": "2026-01-03T00:00:00Z",
+          "id": "sh3q9v6mf1xk4ze8ntd2wyab",
+          "sourceSpaceId": "ck9w3p0n5h2rj8t4yq6dbxe7",
+          "status": "pending"
+        },
         "properties": {
           "backupId": {
             "description": "The SOURCE backup being shared.",
@@ -256,6 +301,35 @@
         "type": "object"
       },
       "Cube": {
+        "example": {
+          "autoSnapshots": true,
+          "backupOnDelete": true,
+          "costPerHour": 0.0041,
+          "createdAt": "2026-01-01T00:00:00Z",
+          "deleteAfter": null,
+          "deleteAt": null,
+          "deleteWhenStopped": false,
+          "id": "tz4a98xxat96iws9zmbrgj3a",
+          "idleAction": "stop",
+          "idleTimeoutMinutes": null,
+          "image": "ubuntu-24.04",
+          "labels": {},
+          "lastActiveAt": "2026-01-01T00:05:00Z",
+          "name": "my-cube",
+          "publicIpv4": null,
+          "resources": {
+            "diskGb": 5,
+            "ramGb": 1,
+            "vcpu": 1
+          },
+          "sandbox": false,
+          "sshUser": "ubuntu",
+          "state": "running",
+          "terminationProtection": false,
+          "terminationProtectionChangedAt": null,
+          "terminationProtectionChangedBy": null,
+          "updatedAt": "2026-01-01T00:05:00Z"
+        },
         "properties": {
           "autoSnapshots": {
             "description": "True when Krova takes automatic snapshots of the Cube on your plan's schedule.",
@@ -359,7 +433,7 @@
             "type": "string"
           },
           "sshUser": {
-            "description": "The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from a rootfs without one. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be.",
+            "description": "The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from an archive that has none. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be.",
             "type": "string"
           },
           "state": {
@@ -386,7 +460,7 @@
             "type": "string"
           },
           "terminationProtectionChangedBy": {
-            "description": "Identifies the actor that last toggled the flag: `\"user:<id>\"` for a customer, `\"admin:<id>\"` for an operator, `\"system:<job-name>\"` for a worker-driven write. Null when the flag has never been turned on.",
+            "description": "Identifies the actor that last toggled the flag: `\"user:<id>\"` for a customer, `\"admin:<id>\"` for an operator, `\"system:<job-name>\"` for an automated change. Null when the flag has never been turned on.",
             "nullable": true,
             "type": "string"
           },
@@ -423,6 +497,17 @@
         "type": "object"
       },
       "CubeSshInfo": {
+        "example": {
+          "host": "cube.example.com",
+          "hostKeys": [
+            {
+              "key": "AAAAC3NzaC1lZDI1NTE5AAAAI...",
+              "type": "ssh-ed25519"
+            }
+          ],
+          "port": 2201,
+          "user": "ubuntu"
+        },
         "properties": {
           "host": {
             "nullable": true,
@@ -462,6 +547,16 @@
         "type": "object"
       },
       "DnsRecord": {
+        "example": {
+          "host": "app.example.com",
+          "id": "routing",
+          "mustBeGrey": false,
+          "note": null,
+          "proxyOk": true,
+          "purpose": "routing",
+          "type": "CNAME",
+          "value": "dns.krova.cloud"
+        },
         "properties": {
           "host": {
             "type": "string"
@@ -516,6 +611,18 @@
         "type": "object"
       },
       "DnsRecordStatus": {
+        "example": {
+          "detail": "Found — this name points at Krova.",
+          "host": "app.example.com",
+          "id": "routing",
+          "mustBeGrey": false,
+          "note": null,
+          "proxyOk": true,
+          "purpose": "routing",
+          "state": "found",
+          "type": "CNAME",
+          "value": "dns.krova.cloud"
+        },
         "properties": {
           "detail": {
             "type": "string"
@@ -579,6 +686,32 @@
         "type": "object"
       },
       "Domain": {
+        "example": {
+          "acmeDelegationTarget": null,
+          "basicAuthEnabled": false,
+          "basicAuthUser": null,
+          "corsConfig": null,
+          "createdAt": "2026-01-01T00:00:00Z",
+          "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+          "domain": "app.example.com",
+          "id": "m6f2jx0pe9tk4wb1ra8dsnyc",
+          "ingressStatus": "live",
+          "ipAllowList": null,
+          "ipDenyList": null,
+          "isWildcard": false,
+          "maxRequestBodyMb": null,
+          "originScheme": "http",
+          "port": 8080,
+          "proxyProtocol": null,
+          "requestHeaderOverrides": null,
+          "responseCompression": false,
+          "responseHeaderOverrides": null,
+          "responseHeaderTimeoutSecs": 60,
+          "securityHeadersMode": "enforced",
+          "status": "active",
+          "updatedAt": "2026-01-01T00:00:00Z",
+          "wildcardCertState": null
+        },
         "properties": {
           "acmeDelegationTarget": {
             "nullable": true,
@@ -762,6 +895,9 @@
         "type": "object"
       },
       "Error": {
+        "example": {
+          "error": "Cube not found"
+        },
         "properties": {
           "error": {
             "type": "string"
@@ -773,6 +909,13 @@
         "type": "object"
       },
       "Image": {
+        "example": {
+          "defaultUser": "ubuntu",
+          "description": "Ubuntu 24.04 LTS",
+          "id": "ubuntu-24.04",
+          "name": "Ubuntu",
+          "version": "24.04"
+        },
         "properties": {
           "defaultUser": {
             "type": "string"
@@ -800,6 +943,12 @@
         "type": "object"
       },
       "Pagination": {
+        "example": {
+          "limit": 10,
+          "page": 1,
+          "total": 1,
+          "totalPages": 1
+        },
         "properties": {
           "limit": {
             "type": "integer"
@@ -908,6 +1057,11 @@
         "type": "object"
       },
       "Region": {
+        "example": {
+          "id": "ps7d2qk0m4wx9bn1ahe8tyfc",
+          "name": "United States",
+          "slug": "us"
+        },
         "properties": {
           "id": {
             "type": "string"
@@ -927,6 +1081,15 @@
         "type": "object"
       },
       "Snapshot": {
+        "example": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+          "id": "zq1l7vb3ndm5k0cx8ahs2ypr",
+          "kind": "manual",
+          "name": "nightly",
+          "sizeBytes": 1073741824,
+          "status": "complete"
+        },
         "properties": {
           "createdAt": {
             "format": "date-time",
@@ -973,6 +1136,17 @@
         "type": "object"
       },
       "Space": {
+        "example": {
+          "apiKey": {
+            "expiresAt": null,
+            "name": "ci"
+          },
+          "createdAt": "2026-01-01T00:00:00Z",
+          "id": "ck9w3p0n5h2rj8t4yq6dbxe7",
+          "name": "Personal",
+          "plan": null,
+          "tier": "cube_free"
+        },
         "properties": {
           "apiKey": {
             "description": "The API key this request authenticated with, or null when an OAuth access token did.",
@@ -1049,6 +1223,25 @@
         "type": "object"
       },
       "TcpMapping": {
+        "example": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+          "cubePort": 5432,
+          "host": "cube.example.com",
+          "hostPort": 20123,
+          "id": "h3v8nq5yc1xkz7te0pbj4wra",
+          "isSsh": false,
+          "label": "postgres",
+          "status": "active",
+          "udpEnabled": false,
+          "updatedAt": "2026-01-01T00:00:00Z",
+          "whitelistedIps": [
+            {
+              "cidr": "203.0.113.4/32",
+              "id": "n4x7c1qj9e3vb8k2ytw0szmd"
+            }
+          ]
+        },
         "properties": {
           "createdAt": {
             "format": "date-time",
@@ -1124,6 +1317,18 @@
         "type": "object"
       },
       "Webhook": {
+        "example": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "description": "Cube state changes",
+          "enabled": true,
+          "events": [
+            "cube.running",
+            "cube.stopped"
+          ],
+          "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
+          "updatedAt": "2026-01-01T00:00:00Z",
+          "url": "https://example.com/hooks/krova"
+        },
         "properties": {
           "createdAt": {
             "format": "date-time",
@@ -1167,6 +1372,15 @@
         "type": "object"
       },
       "WebhookDelivery": {
+        "example": {
+          "attempts": 1,
+          "createdAt": "2026-01-01T00:00:00Z",
+          "event": "cube.running",
+          "id": "w0c5ykg2ph8trj3d7vxnbs6a",
+          "lastAttemptAt": "2026-01-01T00:00:05Z",
+          "responseStatus": 200,
+          "status": "delivered"
+        },
         "properties": {
           "attempts": {
             "type": "integer"
@@ -1211,6 +1425,19 @@
         "type": "object"
       },
       "WebhookWithSecret": {
+        "example": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "description": "Cube state changes",
+          "enabled": true,
+          "events": [
+            "cube.running",
+            "cube.stopped"
+          ],
+          "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
+          "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "updatedAt": "2026-01-01T00:00:00Z",
+          "url": "https://example.com/hooks/krova"
+        },
         "properties": {
           "createdAt": {
             "format": "date-time",
@@ -1317,6 +1544,7 @@
                 "properties": {
                   "deviceCode": {
                     "description": "The device code from /auth/cli/start.",
+                    "example": "Xk2vQ9mTt7rLw3HcZp0aNd5uYbJe8GfSiOq1AzRh4Wy",
                     "type": "string"
                   }
                 },
@@ -1337,10 +1565,12 @@
                   "properties": {
                     "apiKey": {
                       "description": "The full API key. Shown once and never returned again — store it securely.",
+                      "example": "kro_vT8mQ2xLr5ZcHn0aWd7Ye3JbGf9SiUk6OqA1zRp4NhX",
                       "type": "string"
                     },
                     "spaceId": {
                       "description": "The Space the key is scoped to.",
+                      "example": "ck9w3p0n5h2rj8t4yq6dbxe7",
                       "type": "string"
                     }
                   },
@@ -1388,27 +1618,33 @@
                   "properties": {
                     "deviceCode": {
                       "description": "High-entropy code the CLI keeps secret and presents on each poll. Only its hash is stored server-side.",
+                      "example": "Xk2vQ9mTt7rLw3HcZp0aNd5uYbJe8GfSiOq1AzRh4Wy",
                       "type": "string"
                     },
                     "expiresIn": {
-                      "description": "Seconds until the device code expires (~600).",
+                      "description": "Seconds until the device code expires (600).",
+                      "example": 600,
                       "type": "integer"
                     },
                     "interval": {
                       "description": "Seconds to wait between polls.",
+                      "example": 5,
                       "type": "integer"
                     },
                     "userCode": {
                       "description": "Short human-readable code (KROVA-XXXX-XXXX) the user confirms in the browser.",
+                      "example": "KROVA-WDKM-7R3H",
                       "type": "string"
                     },
                     "verificationUri": {
                       "description": "Browser URL where the user approves.",
+                      "example": "https://krova.cloud/cli",
                       "format": "uri",
                       "type": "string"
                     },
                     "verificationUriComplete": {
                       "description": "verificationUri with the user code pre-filled.",
+                      "example": "https://krova.cloud/cli?code=KROVA-WDKM-7R3H",
                       "format": "uri",
                       "type": "string"
                     }
@@ -1480,6 +1716,113 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "currency": "USD",
+                    "note": "Tier multiplier is applied to all rates. Running Cubes pay vCPU + RAM + disk per hour; stopped Cubes pay only diskGbPerHour × diskLimitGb × tierMultiplier per hour (vCPU + RAM are not charged while stopped). Every allocated GB of RAM and disk is billed — Krova Cloud sells 1:1 with host resources and does not oversell RAM or disk.",
+                    "plans": [
+                      {
+                        "includedUsageUsdPerMonth": 0,
+                        "limits": {
+                          "autoSnapshotCadenceHours": null,
+                          "maxConcurrentCubes": 2,
+                          "maxDiskGb": 100,
+                          "maxManualSnapshotsPerCube": 0,
+                          "maxRamMb": 2048,
+                          "maxVcpus": 1
+                        },
+                        "name": "Free",
+                        "priceUsdPerMonth": 0,
+                        "slug": "cube_free"
+                      },
+                      {
+                        "includedUsageUsdPerMonth": 6,
+                        "limits": {
+                          "autoSnapshotCadenceHours": 24,
+                          "maxConcurrentCubes": 5,
+                          "maxDiskGb": 100,
+                          "maxManualSnapshotsPerCube": 5,
+                          "maxRamMb": 4096,
+                          "maxVcpus": 2
+                        },
+                        "name": "Lite",
+                        "priceUsdPerMonth": 5,
+                        "slug": "cube_lite"
+                      },
+                      {
+                        "includedUsageUsdPerMonth": 11,
+                        "limits": {
+                          "autoSnapshotCadenceHours": 12,
+                          "maxConcurrentCubes": 30,
+                          "maxDiskGb": 100,
+                          "maxManualSnapshotsPerCube": 15,
+                          "maxRamMb": 8192,
+                          "maxVcpus": 4
+                        },
+                        "name": "Hobby",
+                        "priceUsdPerMonth": 9,
+                        "slug": "cube_hobby"
+                      },
+                      {
+                        "includedUsageUsdPerMonth": 39,
+                        "limits": {
+                          "autoSnapshotCadenceHours": 6,
+                          "maxConcurrentCubes": 150,
+                          "maxDiskGb": 100,
+                          "maxManualSnapshotsPerCube": 30,
+                          "maxRamMb": 16384,
+                          "maxVcpus": 8
+                        },
+                        "name": "Scale",
+                        "priceUsdPerMonth": 29,
+                        "slug": "cube_scale"
+                      },
+                      {
+                        "includedUsageUsdPerMonth": 138,
+                        "limits": {
+                          "autoSnapshotCadenceHours": 6,
+                          "maxConcurrentCubes": 500,
+                          "maxDiskGb": 100,
+                          "maxManualSnapshotsPerCube": 100,
+                          "maxRamMb": 32768,
+                          "maxVcpus": 16
+                        },
+                        "name": "Fleet",
+                        "priceUsdPerMonth": 99,
+                        "slug": "cube_fleet"
+                      }
+                    ],
+                    "rates": {
+                      "diskGbPerHour": 0.00006,
+                      "ramGbPerHour": 0.0026,
+                      "vcpuPerHour": 0.0012
+                    },
+                    "tiers": [
+                      {
+                        "label": "Standard",
+                        "maxVcpus": 2,
+                        "minVcpus": 1,
+                        "multiplier": 1
+                      },
+                      {
+                        "label": "Plus",
+                        "maxVcpus": 4,
+                        "minVcpus": 3,
+                        "multiplier": 0.95
+                      },
+                      {
+                        "label": "Pro",
+                        "maxVcpus": 8,
+                        "minVcpus": 5,
+                        "multiplier": 0.85
+                      },
+                      {
+                        "label": "Enterprise",
+                        "maxVcpus": null,
+                        "minVcpus": 9,
+                        "multiplier": 0.8
+                      }
+                    ]
+                  },
                   "properties": {
                     "currency": {
                       "type": "string"
@@ -1944,6 +2287,12 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "expiresAt": "2026-01-01T00:15:00Z",
+                    "filename": "my-cube-20260101-000000.cube",
+                    "sizeBytes": 1073741824,
+                    "url": "https://storage.example.net/production/backups/bk5n8d2xw0q7ja1ctm3yrhze.cube?X-Amz-Expires=900"
+                  },
                   "properties": {
                     "expiresAt": {
                       "format": "date-time",
@@ -1970,7 +2319,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Backup is not in 'complete' status"
+            "description": "The backup is not complete yet"
           }
         },
         "summary": "Generate a presigned download URL for a backup .cube archive",
@@ -2414,7 +2763,7 @@
                   },
                   "sshKeyMode": {
                     "default": "replace",
-                    "description": "What to do with SSH access on the imported rootfs. `replace` (default) writes `sshPublicKey` to the login user's authorized_keys and requires `sshPublicKey` to be set. `keep` leaves the image's own authorized_keys and sshd configuration completely untouched — nothing is written — so you must already hold a private key that the image accepts, or you will not be able to log in.",
+                    "description": "What to do with SSH access on the imported archive. `replace` (default) writes `sshPublicKey` to the login user's authorized_keys and requires `sshPublicKey` to be set. `keep` leaves the image's own authorized_keys and sshd configuration completely untouched — nothing is written — so you must already hold a private key that the image accepts, or you will not be able to log in.",
                     "enum": [
                       "replace",
                       "keep"
@@ -2422,7 +2771,7 @@
                     "type": "string"
                   },
                   "sshPublicKey": {
-                    "description": "Public key to install when `sshKeyMode` is `replace`. Written to the login user's `~/.ssh/authorized_keys` — which user that is comes from the imported rootfs itself, so an image without a Krova default user keeps logging in as root. Ignored when `sshKeyMode` is `keep`.",
+                    "description": "Public key to install when `sshKeyMode` is `replace`. Written to the login user's `~/.ssh/authorized_keys` — which user that is comes from the imported archive itself, so an image without a Krova default user keeps logging in as root. Ignored when `sshKeyMode` is `keep`.",
                     "nullable": true,
                     "type": "string"
                   },
@@ -2450,6 +2799,19 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "chunkSizeBytes": 8388608,
+                    "expiresAt": "2026-01-01T01:00:00Z",
+                    "importId": "im8c4t1zx6nb3qk9wjd5ahre",
+                    "key": "production/imports/ck9w3p0n5h2rj8t4yq6dbxe7/im8c4t1zx6nb3qk9wjd5ahre.cube",
+                    "parts": [
+                      {
+                        "partNumber": 1,
+                        "url": "https://storage.example.net/production/imports/ck9w3p0n5h2rj8t4yq6dbxe7/im8c4t1zx6nb3qk9wjd5ahre.cube?partNumber=1&uploadId=VXBsb2FkSWQtMDFKQ1o4TjRXMw&X-Amz-Expires=3600"
+                      }
+                    ],
+                    "uploadId": "VXBsb2FkSWQtMDFKQ1o4TjRXMw"
+                  },
                   "properties": {
                     "chunkSizeBytes": {
                       "type": "integer"
@@ -2540,6 +2902,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -2552,16 +2917,16 @@
                 }
               }
             },
-            "description": "Cancelled"
+            "description": "Canceled"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Cannot cancel an import past the 'uploading' state"
+            "description": "The upload has already finished, so the import can no longer be canceled"
           }
         },
-        "summary": "Cancel an in-flight upload (only allowed in 'uploading' state)",
+        "summary": "Cancel an import whose upload is still in progress",
         "tags": [
           "Imports"
         ]
@@ -2592,6 +2957,16 @@
                 "schema": {
                   "properties": {
                     "import": {
+                      "example": {
+                        "completedAt": null,
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+                        "error": null,
+                        "id": "im8c4t1zx6nb3qk9wjd5ahre",
+                        "name": "restored",
+                        "status": "provisioning",
+                        "updatedAt": "2026-01-01T00:20:00Z"
+                      },
                       "properties": {
                         "completedAt": {
                           "nullable": true,
@@ -2752,7 +3127,7 @@
                 }
               }
             },
-            "description": "Provisioning enqueued"
+            "description": "Cube creation started"
           },
           "400": {
             "description": "Invalid input"
@@ -2761,7 +3136,7 @@
             "description": "Plan limit exceeded"
           },
           "409": {
-            "description": "Import not in 'uploading' state"
+            "description": "The import is not waiting for its upload"
           },
           "429": {
             "description": "The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again.",
@@ -2775,13 +3150,13 @@
             }
           },
           "502": {
-            "description": "S3 finalization failed"
+            "description": "Storage could not finish the upload"
           },
           "503": {
             "description": "Storage backend unavailable"
           }
         },
-        "summary": "Finalize a .cube import: complete multipart upload + create cube row + enqueue provisioning",
+        "summary": "Finish a .cube import: complete the upload and start creating the Cube",
         "tags": [
           "Imports"
         ]
@@ -2824,7 +3199,7 @@
                 }
               }
             },
-            "description": "Deletion enqueued"
+            "description": "Deletion queued"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -2845,6 +3220,7 @@
                         "cube": {
                           "properties": {
                             "id": {
+                              "example": "tz4a98xxat96iws9zmbrgj3a",
                               "type": "string"
                             },
                             "terminationProtectionChangedAt": {
@@ -2853,6 +3229,7 @@
                               "type": "string"
                             },
                             "terminationProtectionChangedBy": {
+                              "example": "user:ck9w3p0n5h2rj8t4yq6dbxe7",
                               "nullable": true,
                               "type": "string"
                             }
@@ -2860,6 +3237,7 @@
                           "type": "object"
                         },
                         "message": {
+                          "example": "This Cube has termination protection on. Turn it off before deleting.",
                           "type": "string"
                         }
                       },
@@ -3274,7 +3652,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
+                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
                   },
                   "requestHeaderOverrides": {
                     "description": "Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all.",
@@ -3418,6 +3796,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -3589,7 +3970,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
+                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
                   },
                   "requestHeaderOverrides": {
                     "description": "Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all.",
@@ -3732,9 +4113,11 @@
                       "type": "string"
                     },
                     "domain": {
+                      "example": "app.example.com",
                       "type": "string"
                     },
                     "isWildcard": {
+                      "example": false,
                       "type": "boolean"
                     },
                     "records": {
@@ -3744,6 +4127,11 @@
                       "type": "array"
                     },
                     "summary": {
+                      "example": {
+                        "complete": true,
+                        "found": 1,
+                        "total": 1
+                      },
                       "properties": {
                         "complete": {
                           "type": "boolean"
@@ -3814,6 +4202,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -3826,7 +4217,7 @@
                 }
               }
             },
-            "description": "Power off enqueued"
+            "description": "Power off queued"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -3911,6 +4302,23 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "isLive": false,
+                    "jobId": "p3k8w1x7ma9s2dhq4vnz6tbe",
+                    "previous": {
+                      "diskGb": 5,
+                      "ramGb": 1,
+                      "vcpu": 1
+                    },
+                    "requested": {
+                      "diskGb": 40,
+                      "ramGb": 8,
+                      "vcpu": 4
+                    },
+                    "requiresRestart": true,
+                    "state": "queued",
+                    "success": true
+                  },
                   "properties": {
                     "isLive": {
                       "description": "True when the resize is applied with no restart.",
@@ -4006,6 +4414,7 @@
                       "type": "string"
                     },
                     "error": {
+                      "example": "resources must include at least one of vcpu, ramGb, diskGb",
                       "type": "string"
                     }
                   },
@@ -4066,6 +4475,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "jobId": "p3k8w1x7ma9s2dhq4vnz6tbe",
+                    "success": true
+                  },
                   "properties": {
                     "jobId": {
                       "description": "The id of the queued restart job.",
@@ -4083,7 +4496,7 @@
                 }
               }
             },
-            "description": "Restart enqueued"
+            "description": "Restart queued"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4144,6 +4557,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -4156,7 +4572,7 @@
                 }
               }
             },
-            "description": "Restore enqueued"
+            "description": "Restore queued"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -4277,7 +4693,7 @@
                 }
               }
             },
-            "description": "Snapshot enqueued"
+            "description": "Snapshot queued"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -4322,6 +4738,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -4421,7 +4840,7 @@
     },
     "/spaces/{spaceId}/cubes/{cubeId}/ssh": {
       "get": {
-        "description": "Host (server public IPv4), host SSH port, login user, and the Cube's captured SSH host public keys. **Use `user` rather than assuming a username** — it is `ubuntu` or `debian` on Cubes created from images that ship a default user, and `root` on Cubes created before that change or imported from a rootfs without one. `hostKeys` is empty only until the reachability cron makes its first capture; clients fall back to trust-on-first-use until then, and pin strictly afterwards.",
+        "description": "Host (server public IPv4), host SSH port, login user, and the Cube's captured SSH host public keys. **Use `user` rather than assuming a username** — it is `ubuntu` or `debian` on Cubes created from images that ship a default user, and `root` on Cubes created before that change or imported from an archive that has none. `hostKeys` is empty only until Krova has made its first check of the Cube; clients fall back to trust-on-first-use until then, and pin strictly afterwards.",
         "parameters": [
           {
             "in": "path",
@@ -4508,6 +4927,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "cubePort": 2222,
+                    "success": true
+                  },
                   "properties": {
                     "cubePort": {
                       "description": "The port inside the Cube that sshd now maps to.",
@@ -4734,6 +5157,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -4786,6 +5212,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -4798,7 +5227,7 @@
                 }
               }
             },
-            "description": "Start enqueued"
+            "description": "Start queued"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5100,6 +5529,9 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "example": {
+                    "success": true
+                  },
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -5280,7 +5712,7 @@
       "name": "Backups"
     },
     {
-      "description": "Customer-uploaded .cube archives — browser-direct multipart upload to S3, then provisioning",
+      "description": "Customer-uploaded .cube archives — browser-direct multipart upload to storage, then Cube creation",
       "name": "Imports"
     },
     {
