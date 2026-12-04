@@ -3,7 +3,10 @@ import { statSync } from "node:fs";
 import { Command } from "commander";
 
 import {
+  assertHardwareImportable,
+  assertImageOffered,
   DEFAULT_IMPORT_WAIT_TIMEOUT_S,
+  printable,
   readCubeManifest,
   uploadParts,
   waitForImport,
@@ -74,7 +77,7 @@ export function importCubeCmd(): Command {
         try {
           name = parseCubeName(manifest.source.cubeName);
         } catch {
-          throw new Error(`the Cube name in the archive ("${manifest.source.cubeName}") cannot be used as a name; pass --name <name>`);
+          throw new Error(`the Cube name in the archive (${printable(manifest.source.cubeName)}) cannot be used as a name; pass --name <name>`);
         }
       }
 
@@ -93,6 +96,11 @@ export function importCubeCmd(): Command {
       if (diskLimitGb < manifest.config.diskLimitGb) {
         throw new Error(`--disk cannot be smaller than the archive's disk size (${manifest.config.diskLimitGb} GB)`);
       }
+      // What `complete` would refuse after the whole upload, refused now instead.
+      assertHardwareImportable(
+        { vcpus, ramMb, diskLimitGb },
+        { vcpu: opts.vcpu !== undefined, ram: opts.ram !== undefined, disk: opts.disk !== undefined },
+      );
       const imageId = opts.image === undefined ? manifest.config.imageId : String(opts.image);
       const userData = opts.userData === undefined ? manifest.config.userData : String(opts.userData).trim() || null;
       const timeoutS =
@@ -101,6 +109,10 @@ export function importCubeCmd(): Command {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
+
+      // The image has to be one the platform offers; `complete` checks it only after the upload.
+      const catalog = await client.catalog.images();
+      assertImageOffered(imageId, (catalog.images ?? []).map((i) => i.id), opts.image !== undefined);
 
       // 1. Start the import: the API checks the plan, the credit and the storage, and answers with a presigned URL per part.
       const init = await client.imports.create(space, {
@@ -123,6 +135,14 @@ export function importCubeCmd(): Command {
 
       // 2. Upload every part straight to the storage. If that fails, cancel the import so no half upload is left behind.
       const progress = startUploadProgress(rt.json);
+      // Ctrl-C during the upload cancels the import before the CLI exits, so no half upload is left behind.
+      const onSigint = () => {
+        progress.stop();
+        process.stderr.write(`\nInterrupted: canceling import ${importId}\n`);
+        const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref());
+        void Promise.race([client.imports.cancel(space, importId).catch(() => {}), giveUp]).finally(() => process.exit(130));
+      };
+      process.once("SIGINT", onSigint);
       let parts: Awaited<ReturnType<typeof uploadParts>>;
       try {
         parts = await uploadParts({
@@ -136,19 +156,29 @@ export function importCubeCmd(): Command {
         progress.stop();
         await client.imports.cancel(space, importId).catch(() => {});
         throw err;
+      } finally {
+        process.removeListener("SIGINT", onSigint);
       }
       progress.stop();
 
-      // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning.
-      const done = await client.imports.complete(space, importId, {
-        parts,
-        config: { vcpus, ramMb, diskLimitGb, imageId, userData },
-      });
+      // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning. When it refuses
+      // (a 400 for a value it does not accept, a 429 or 422 for the plan or the credit), cancel the import so
+      // its storage is released; a 409 from the cancel just means the API had already claimed it.
+      let done: Awaited<ReturnType<typeof client.imports.complete>>;
+      try {
+        done = await client.imports.complete(space, importId, {
+          parts,
+          config: { vcpus, ramMb, diskLimitGb, imageId, userData },
+        });
+      } catch (err) {
+        await client.imports.cancel(space, importId).catch(() => {});
+        throw err;
+      }
       const cubeId = done?.cubeId;
       if (!cubeId) throw new Error("the API's answer to the import had no cubeId");
 
       if (!opts.wait) {
-        if (rt.json) return printJSON({ importId, cubeId, status: done.status ?? "provisioning" });
+        if (rt.json) return printJSON({ importId, cubeId, status: done?.status ?? "provisioning" });
         process.stdout.write(`Import ${importId} started: cube ${cubeId} is provisioning\n`);
         process.stdout.write(`Follow it with: krova imports get ${importId}  (or: krova cubes wait ${cubeId})\n`);
         return;
@@ -219,14 +249,14 @@ export function importsCommand(): Command {
   cmd
     .command("cancel")
     .argument("<import-id>", "the import ID `krova cubes import` printed")
-    .description("cancel an import that is still uploading (an import that is finishing or provisioning cannot be cancelled)")
+    .description("cancel an import that is still uploading (an import that is finishing or provisioning cannot be canceled)")
     .action(async (importId: string, _opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       await client.imports.cancel(space, importId);
-      if (rt.json) return printJSON({ id: importId, result: "cancelled" });
-      process.stdout.write(`Cancelled import ${importId}\n`);
+      if (rt.json) return printJSON({ id: importId, result: "canceled" });
+      process.stdout.write(`Canceled import ${importId}\n`);
     });
 
   return cmd;

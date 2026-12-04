@@ -6,8 +6,8 @@ import { after, before, test } from "node:test";
 import { cubesCommand } from "../src/commands/cubes.js";
 import { importsCommand } from "../src/commands/imports.js";
 import { readCubeManifest, uploadParts, waitForImport } from "../src/lib/cube-archive.js";
-import { manifestEntry, manifestFor, writeCubeFile } from "./helpers/cube-file.js";
-import { cube, json, type MockApi, runCli, startMockApi } from "./helpers/mock-api.js";
+import { manifestEntry, manifestFor, tarHeader, writeCubeFile } from "./helpers/cube-file.js";
+import { cube, json, type MockApi, runCli, startCli, startMockApi } from "./helpers/mock-api.js";
 
 const CHUNK = 1024 * 1024;
 const SIZE = 2.5 * CHUNK;
@@ -180,6 +180,11 @@ let importStatuses: string[];
 let importError: string | null;
 let failPart: number | undefined;
 let omitEtag: boolean;
+/** What POST .../complete and DELETE .../imports/{id} answer with. */
+let completeStatus: number;
+let cancelStatus: number;
+/** When set, a PUT of a part is held open (never answered) and this is called once the first one arrives. */
+let holdParts: (() => void) | undefined;
 
 before(async () => {
   api = await startMockApi();
@@ -195,6 +200,7 @@ before(async () => {
       calls.push({ method: "PUT", url: path, body: undefined });
       // The presigned URL carries its own signature; the API key must never be sent to the storage host.
       if (req.headers["x-api-key"] || req.headers.authorization) return json(res, 400, { error: "credentials sent to storage" });
+      if (holdParts) return holdParts();
       if (failPart === n) return json(res, 500, { error: "storage down" });
       uploaded.set(n, raw);
       res.writeHead(200, omitEtag ? {} : { etag: `"etag-${n}"` });
@@ -202,6 +208,10 @@ before(async () => {
     }
 
     record();
+    if (req.method === "GET" && path === "/api/v1/images") {
+      // What the complete handler accepts as `config.imageId`: the catalog's image ids.
+      return json(res, 200, { images: ["ubuntu-24.04", "debian-12"].map((id) => ({ id, name: id, version: "x", description: "x", defaultUser: "ubuntu" })) });
+    }
     if (req.method === "POST" && path === "/api/v1/spaces/space_1/cubes/imports") {
       const { fileSizeBytes } = JSON.parse(body) as { fileSizeBytes: number };
       const parts = Array.from({ length: Math.ceil(fileSizeBytes / CHUNK) }, (_, i) => ({
@@ -211,6 +221,7 @@ before(async () => {
       return json(res, 201, { importId: "imp_1", uploadId: "up_1", key: "k", chunkSizeBytes: CHUNK, parts, expiresAt: "2026-12-04T13:00:00.000Z" });
     }
     if (req.method === "POST" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1/complete") {
+      if (completeStatus !== 200) return json(res, completeStatus, { error: "config.imageId must be one of: ubuntu-24.04" });
       return json(res, 200, { importId: "imp_1", cubeId: "cube_new", status: "provisioning" });
     }
     if (req.method === "GET" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1") {
@@ -219,7 +230,9 @@ before(async () => {
         import: { id: "imp_1", name: "web-backup", status, cubeId: "cube_new", error: importError, createdAt: "2026-12-04T12:00:00.000Z", updatedAt: "2026-12-04T12:00:01.000Z", completedAt: null },
       });
     }
-    if (req.method === "DELETE" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1") return json(res, 200, { success: true });
+    if (req.method === "DELETE" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1") {
+      return cancelStatus === 200 ? json(res, 200, { success: true }) : json(res, cancelStatus, { error: "Cannot cancel import in status 'finalizing'" });
+    }
     if (req.method === "GET" && path === "/api/v1/spaces/space_1/cubes/cube_new") {
       return json(res, 200, { cube: cube("cube_new", "web-backup", { state: "running" }) });
     }
@@ -236,6 +249,9 @@ const reset = () => {
   importError = null;
   failPart = undefined;
   omitEtag = false;
+  completeStatus = 200;
+  cancelStatus = 200;
+  holdParts = undefined;
 };
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest user@host";
@@ -355,7 +371,7 @@ test("`cubes import` cancels the import and exits 1 when a part cannot be upload
   const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
   assert.equal(run.code, 1);
   assert.match(run.stderr, /part 2 failed: HTTP 500/);
-  assert.ok(requested().includes("DELETE /api/v1/spaces/space_1/cubes/imports/imp_1"), "the import is cancelled so no upload is left behind");
+  assert.ok(requested().includes("DELETE /api/v1/spaces/space_1/cubes/imports/imp_1"), "the import is canceled so no upload is left behind");
   assert.ok(!requested().some((r) => r.endsWith("/complete")), "an incomplete upload is never completed");
 });
 
@@ -402,6 +418,182 @@ test("`krova imports cancel` cancels an upload", async () => {
   reset();
   const run = await runCli(api.baseUrl, ["imports", "cancel", "imp_1"]);
   assert.equal(run.code, 0, run.stderr);
-  assert.match(run.stdout, /Cancelled import imp_1/);
+  assert.match(run.stdout, /Canceled import imp_1/);
   assert.deepEqual(requested(), ["DELETE /api/v1/spaces/space_1/cubes/imports/imp_1"]);
+  const asJson = await runCli(api.baseUrl, ["imports", "cancel", "imp_1", "--json"]);
+  assert.deepEqual(JSON.parse(asJson.stdout), { id: "imp_1", result: "canceled" });
+  const help = importsCommand().commands.find((c) => c.name() === "cancel")?.description() ?? "";
+  assert.doesNotMatch(help, /cancelled/i);
+});
+
+// ── Refused before the upload: what `complete` would reject ─────────────────
+
+const uploadStarted = () => requested().some((r) => r === "POST /api/v1/spaces/space_1/cubes/imports" || r.startsWith("PUT "));
+
+test("`cubes import` refuses an image the platform does not offer, before anything is uploaded", async () => {
+  reset();
+  const file = writeCubeFile(SIZE, manifestFor({ config: { ...manifestFor().config, imageId: "ubuntu-18.04" } }));
+  const run = await runCli(api.baseUrl, ["cubes", "import", file, "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /image "ubuntu-18\.04" is not available/);
+  assert.match(run.stderr, /--image <slug>/);
+  assert.match(run.stderr, /krova images/);
+  assert.equal(uploadStarted(), false, "nothing is started, so nothing is uploaded");
+});
+
+test("`cubes import --image` with an offered image gets past the check", async () => {
+  reset();
+  const file = writeCubeFile(SIZE, manifestFor({ config: { ...manifestFor().config, imageId: "ubuntu-18.04" } }));
+  const run = await runCli(api.baseUrl, ["cubes", "import", file, "--ssh-key", KEY, "--image", "debian-12", "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal((body("POST", "/imp_1/complete")?.config as { imageId: string }).imageId, "debian-12");
+});
+
+test("`cubes import` refuses a vCPU, RAM or disk the platform does not accept, from the archive or a flag", async () => {
+  reset();
+  const config = manifestFor().config;
+  const bad = (overrides: Record<string, unknown>) => writeCubeFile(SIZE, manifestFor({ config: { ...config, ...overrides } }));
+  const cases: [string[], RegExp][] = [
+    [[bad({ vcpus: 64 })], /the archive's vCPU count \(64\) is outside 1 to 32.*--vcpu/],
+    [[bad({ ramMb: 1500 })], /the archive's RAM \(1500 MB\) is not a whole number of GB from 1 to 128.*--ram/],
+    [[bad({ diskLimitGb: 7 })], /the archive's disk \(7 GB\) is not a multiple of 5 GB from 5 to 64000.*--disk/],
+    [[writeCubeFile(SIZE), "--vcpu", "33"], /--vcpu must be from 1 to 32/],
+    [[writeCubeFile(SIZE), "--ram", "129"], /--ram must be a whole number of GB from 1 to 128/],
+    [[writeCubeFile(SIZE), "--disk", "22"], /--disk must be a multiple of 5 GB from 5 to 64000/],
+  ];
+  for (const [args, message] of cases) {
+    const run = await runCli(api.baseUrl, ["cubes", "import", ...args, "--ssh-key", KEY]);
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(run.stderr, message);
+  }
+  assert.equal(uploadStarted(), false);
+});
+
+test("`cubes import` accepts an archive vCPU that a flag then brings into range", async () => {
+  reset();
+  const file = writeCubeFile(SIZE, manifestFor({ config: { ...manifestFor().config, vcpus: 64 } }));
+  const run = await runCli(api.baseUrl, ["cubes", "import", file, "--ssh-key", KEY, "--vcpu", "8", "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(body("POST", "")?.vcpusOverride, 8);
+});
+
+// ── When complete fails, the import is canceled ─────────────────────────────
+
+test("`cubes import` cancels the import when complete is refused, and shows complete's error", async () => {
+  reset();
+  completeStatus = 400;
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /config\.imageId must be one of/);
+  assert.ok(requested().includes("DELETE /api/v1/spaces/space_1/cubes/imports/imp_1"), "the import is canceled");
+});
+
+test("`cubes import` ignores a 409 from the cancel after a refused complete", async () => {
+  reset();
+  completeStatus = 400;
+  cancelStatus = 409;
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /config\.imageId must be one of/, "the error shown is complete's, not the cancel's");
+  assert.doesNotMatch(run.stderr, /Cannot cancel/);
+});
+
+// ── Ctrl-C during the upload ────────────────────────────────────────────────
+
+test("`cubes import` cancels the import and exits 130 on SIGINT during the upload", async () => {
+  reset();
+  let partArrived!: () => void;
+  const arrived = new Promise<void>((r) => {
+    partArrived = r;
+  });
+  holdParts = partArrived;
+  const { child, done } = startCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  await arrived;
+  child.kill("SIGINT");
+  const run = await done;
+  assert.equal(run.code, 130, run.stderr);
+  assert.ok(requested().includes("DELETE /api/v1/spaces/space_1/cubes/imports/imp_1"), "the import is canceled before the CLI exits");
+  assert.ok(!requested().some((r) => r.endsWith("/complete")));
+  assert.match(run.stderr, /Interrupted/);
+});
+
+// ── Text from the archive never reaches the terminal raw ────────────────────
+
+const ESC = "\u001b";
+
+test("text taken from an archive is shown escaped, never as raw control characters", async () => {
+  reset();
+  const dir = join(writeCubeFile(10), "..");
+  const write = (name: string, bytes: Buffer) => {
+    const path = join(dir, name);
+    writeFileSync(path, bytes);
+    return path;
+  };
+  const messageOf = (fn: () => unknown): string => {
+    try {
+      fn();
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return "";
+  };
+  const entryName = messageOf(() => readCubeManifest(write("name", Buffer.concat([manifestEntry({}, `${ESC}[2Jevil`), Buffer.alloc(2048)]))));
+  const format = messageOf(() => readCubeManifest(write("format", Buffer.concat([manifestEntry(manifestFor({ format: `${ESC}[31mv9` })), Buffer.alloc(1024)]))));
+  const badJson = messageOf(() => readCubeManifest(write("json", Buffer.concat([manifestEntry(`{"a":"${ESC}[31m`), Buffer.alloc(1024)]))));
+  for (const message of [entryName, format, badJson]) {
+    assert.ok(message.length > 0);
+    assert.equal(message.includes(ESC), false, JSON.stringify(message));
+  }
+  assert.match(entryName, /\\u001b\[2Jevil/);
+
+  const file = writeCubeFile(SIZE, manifestFor({ source: { platform: "krova-cloud", cubeId: "c", cubeName: `${ESC}[31m${"n".repeat(100)}`, spaceId: "s" } }));
+  const run = await runCli(api.baseUrl, ["cubes", "import", file, "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /pass --name/);
+  assert.equal(run.stderr.includes(ESC), false, JSON.stringify(run.stderr));
+
+  const image = writeCubeFile(SIZE, manifestFor({ config: { ...manifestFor().config, imageId: `${ESC}[31mevil` } }));
+  const refused = await runCli(api.baseUrl, ["cubes", "import", image, "--ssh-key", KEY]);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr.includes(ESC), false, JSON.stringify(refused.stderr));
+});
+
+// ── readCubeManifest: a truncated manifest and an oversized size field ──────
+
+test("readCubeManifest refuses a manifest the file ends in the middle of", () => {
+  const body = Buffer.from(JSON.stringify(manifestFor()), "utf8");
+  // The header says the manifest is 5000 bytes; the file has the header and only 100 of them.
+  const path = join(join(writeCubeFile(10), ".."), "truncated.cube");
+  writeFileSync(path, Buffer.concat([tarHeader("manifest.json", 5000), body.subarray(0, 100)]));
+  assert.throws(() => readCubeManifest(path), /is truncated: manifest\.json runs past the end of the file/);
+});
+
+test("readCubeManifest refuses a size field over 64 KB and one that is not a size", () => {
+  const dir = join(writeCubeFile(10), "..");
+  const over = join(dir, "over.cube");
+  writeFileSync(over, Buffer.concat([tarHeader("manifest.json", 64 * 1024 + 1), Buffer.alloc(80 * 1024)]));
+  assert.throws(() => readCubeManifest(over), /manifest\.json is 65537 bytes; the most allowed is 65536/);
+  const zero = join(dir, "zero.cube");
+  writeFileSync(zero, Buffer.concat([tarHeader("manifest.json", 0), Buffer.alloc(2048)]));
+  assert.throws(() => readCubeManifest(zero), /invalid manifest\.json size in the tar header/);
+});
+
+// ── uploadParts: a part that hangs ──────────────────────────────────────────
+
+test("uploadParts gives up on a part that never answers, per attempt, and says it timed out", async () => {
+  const file = writeCubeFile(SIZE);
+  let calls = 0;
+  const signals: (AbortSignal | undefined)[] = [];
+  const fetchImpl = ((_url: string, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      calls += 1;
+      signals.push(init?.signal ?? undefined);
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    })) as unknown as typeof fetch;
+  await assert.rejects(
+    () => uploadParts({ file, fileSize: CHUNK, parts: [twoParts[0] as (typeof twoParts)[number]], chunkSizeBytes: CHUNK, fetchImpl, sleep: async () => {}, partTimeoutMs: 30 }),
+    /part 1 failed: no answer after 0\.03s/,
+  );
+  assert.equal(calls, 3, "each attempt has its own timeout and is retried");
+  assert.ok(signals.every((s) => s !== undefined));
 });

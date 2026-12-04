@@ -23,7 +23,7 @@ export function manifestFor(overrides: Record<string, unknown> = {}) {
 }
 
 /** One USTAR header block for a regular file called `name` of `size` bytes. */
-function tarHeader(name: string, size: number): Buffer {
+export function tarHeader(name: string, size: number): Buffer {
   const header = Buffer.alloc(BLOCK);
   header.write(name, 0, 100, "utf8");
   header.write("0000644\0", 100);

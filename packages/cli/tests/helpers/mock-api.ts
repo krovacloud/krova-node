@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -54,25 +54,35 @@ export interface CliRun {
  * tests) against `baseUrl`. `stdin` is written to the child and closed.
  */
 export function runCli(baseUrl: string, args: string[], opts: { stdin?: string } = {}): Promise<CliRun> {
+  return startCli(baseUrl, args, opts).done;
+}
+
+/** Like {@link runCli}, but also hands back the child process so a test can signal it while it runs. */
+export function startCli(
+  baseUrl: string,
+  args: string[],
+  opts: { stdin?: string } = {},
+): { child: ChildProcess; done: Promise<CliRun> } {
   const entry = join(import.meta.dirname, "..", "..", "dist", "index.js");
-  return new Promise((resolve) => {
-    const child = spawn(
-      process.execPath,
-      [entry, ...args, "--api-key", "kro_test", "--space", "space_1", "--base-url", baseUrl],
-      // An empty HOME keeps the run away from the developer's saved contexts.
-      { env: { ...process.env, HOME: "/nonexistent-krova-home", KROVA_API_KEY: "" } },
-    );
+  const child = spawn(
+    process.execPath,
+    [entry, ...args, "--api-key", "kro_test", "--space", "space_1", "--base-url", baseUrl],
+    // An empty HOME keeps the run away from the developer's saved contexts.
+    { env: { ...process.env, HOME: "/nonexistent-krova-home", KROVA_API_KEY: "" } },
+  );
+  const done = new Promise<CliRun>((resolve) => {
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (d) => {
+    child.stdout?.on("data", (d) => {
       stdout += d;
     });
-    child.stderr.on("data", (d) => {
+    child.stderr?.on("data", (d) => {
       stderr += d;
     });
     child.on("close", (code) => resolve({ code, stdout, stderr }));
-    child.stdin.end(opts.stdin ?? "");
   });
+  child.stdin?.end(opts.stdin ?? "");
+  return { child, done };
 }
 
 /** A Cube as the API returns it, with only the fields the CLI prints. */

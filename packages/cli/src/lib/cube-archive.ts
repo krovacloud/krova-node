@@ -28,6 +28,21 @@ export interface CubeManifest {
   source: { cubeId: string; cubeName: string; spaceId: string };
 }
 
+const UNPRINTABLE = new RegExp("[\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]", "gu");
+
+/**
+ * Text taken from a file, as it is safe to show on a terminal: in double
+ * quotes, cut to `max` characters, with every control character (ESC, newline,
+ * the C1 controls), line separator and bidi control written as `\uXXXX`. An
+ * archive is data from outside, and its names must not move the cursor, clear
+ * the screen or hide text.
+ */
+export function printable(text: string, max = 80): string {
+  const chars = [...text];
+  const shown = chars.slice(0, max).join("").replace(UNPRINTABLE, (c) => `\\u${(c.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`);
+  return `"${shown}${chars.length > max ? "..." : ""}"`;
+}
+
 function tarString(view: Buffer, offset: number, max: number): string {
   let end = offset;
   const limit = Math.min(offset + max, view.length);
@@ -54,14 +69,14 @@ export function readCubeManifest(path: string): CubeManifest {
 
   const name = tarString(head, 0, 100);
   if (name !== "manifest.json") {
-    throw new Error(`${path} is not a .cube archive: expected the first entry to be "manifest.json", got "${name}"`);
+    throw new Error(`${path} is not a .cube archive: expected the first entry to be "manifest.json", got ${printable(name)}`);
   }
   if (!tarString(head, 257, 6).startsWith("ustar")) {
     throw new Error(`${path} is not a USTAR tar archive, so it is not a .cube file`);
   }
   const sizeField = tarString(head, 124, 12);
   const size = Number.parseInt(sizeField.trim(), 8);
-  if (!Number.isFinite(size) || size <= 0) throw new Error(`${path}: invalid manifest.json size in the tar header ("${sizeField}")`);
+  if (!Number.isFinite(size) || size <= 0) throw new Error(`${path}: invalid manifest.json size in the tar header (${printable(sizeField)})`);
   if (size > MAX_MANIFEST_BYTES) throw new Error(`${path}: manifest.json is ${size} bytes; the most allowed is ${MAX_MANIFEST_BYTES}`);
   if (TAR_BLOCK + size > head.length) throw new Error(`${path} is truncated: manifest.json runs past the end of the file`);
 
@@ -69,7 +84,7 @@ export function readCubeManifest(path: string): CubeManifest {
   try {
     parsed = JSON.parse(head.toString("utf8", TAR_BLOCK, TAR_BLOCK + size));
   } catch (err) {
-    throw new Error(`${path}: manifest.json is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+    throw new Error(`${path}: manifest.json is not valid JSON (${printable(err instanceof Error ? err.message : String(err), 200)})`);
   }
 
   const m = parsed as Partial<CubeManifest> | null;
@@ -87,7 +102,7 @@ export function readCubeManifest(path: string): CubeManifest {
     throw new Error(`${path}: manifest.json is missing one or more required fields (format, source, config)`);
   }
   if (m.format !== CUBE_FORMAT) {
-    throw new Error(`${path}: unsupported .cube format "${m.format}" (this CLI reads "${CUBE_FORMAT}")`);
+    throw new Error(`${path}: unsupported .cube format ${printable(m.format)} (this CLI reads "${CUBE_FORMAT}")`);
   }
   return {
     format: m.format,
@@ -100,6 +115,68 @@ export function readCubeManifest(path: string): CubeManifest {
     },
     source: { cubeId: m.source.cubeId, cubeName: m.source.cubeName, spaceId: m.source.spaceId },
   };
+}
+
+// ── What `complete` accepts ─────────────────────────────────────────────────
+
+// `POST .../imports/{id}/complete` rejects a configuration outside the
+// platform's hardware ranges (krova-cloud config/platform.ts: CPU_OPTIONS,
+// RAM_OPTIONS, DISK_OPTIONS, checked in the complete route) or with an image the
+// platform does not offer, and it does so only AFTER the whole archive is
+// uploaded. The CLI checks the same things first so a bad value costs nothing.
+// The API stays the authority: these mirror its ranges, and a change there that
+// is not made here only moves the refusal back to after the upload.
+const VCPU_RANGE = { min: 1, max: 32 };
+const RAM_MB_RANGE = { min: 1024, max: 131_072, step: 1024 };
+const DISK_GB_RANGE = { min: 5, max: 64_000, step: 5 };
+
+/** Which of the values came from a flag rather than the archive, so the message can name the right fix. */
+export interface ImportConfigSource {
+  vcpu: boolean;
+  ram: boolean;
+  disk: boolean;
+}
+
+/** Throw, naming the flag to change, when the vCPU count, RAM or disk is one `complete` would refuse. */
+export function assertHardwareImportable(
+  config: { vcpus: number; ramMb: number; diskLimitGb: number },
+  fromFlag: ImportConfigSource,
+): void {
+  const inRange = (n: number, r: { min: number; max: number; step?: number }) =>
+    Number.isFinite(n) && n >= r.min && n <= r.max && (r.step === undefined || Number.isInteger((n - r.min) / r.step));
+  if (!inRange(config.vcpus, VCPU_RANGE)) {
+    throw new Error(
+      fromFlag.vcpu
+        ? `--vcpu must be from ${VCPU_RANGE.min} to ${VCPU_RANGE.max}`
+        : `the archive's vCPU count (${config.vcpus}) is outside ${VCPU_RANGE.min} to ${VCPU_RANGE.max}; pass --vcpu <n> to import it with another count`,
+    );
+  }
+  if (!inRange(config.ramMb, RAM_MB_RANGE)) {
+    const range = `from ${RAM_MB_RANGE.min / 1024} to ${RAM_MB_RANGE.max / 1024}`;
+    throw new Error(
+      fromFlag.ram
+        ? `--ram must be a whole number of GB ${range}`
+        : `the archive's RAM (${config.ramMb} MB) is not a whole number of GB ${range}; pass --ram <gb> to import it with another size`,
+    );
+  }
+  if (!inRange(config.diskLimitGb, DISK_GB_RANGE)) {
+    const range = `a multiple of ${DISK_GB_RANGE.step} GB from ${DISK_GB_RANGE.min} to ${DISK_GB_RANGE.max}`;
+    throw new Error(
+      fromFlag.disk
+        ? `--disk must be ${range}`
+        : `the archive's disk (${config.diskLimitGb} GB) is not ${range}; pass --disk <gb> to import it with another size (a disk can only grow)`,
+    );
+  }
+}
+
+/** Throw when `imageId` is not one the platform offers (`ids` is the catalog's image ids). */
+export function assertImageOffered(imageId: string, ids: readonly string[], fromFlag: boolean): void {
+  if (ids.includes(imageId)) return;
+  throw new Error(
+    fromFlag
+      ? `--image ${printable(imageId)} is not available; see \`krova images\` for the ones that are`
+      : `the archive's image ${printable(imageId)} is not available on Krova; pass --image <slug> to import it as another image (see \`krova images\`)`,
+  );
 }
 
 // ── Upload ──────────────────────────────────────────────────────────────────
@@ -123,13 +200,17 @@ export interface UploadOptions {
   parallelism?: number;
   /** Called after each part with the bytes sent so far. */
   onProgress?: (bytesSent: number, totalBytes: number) => void;
+  /** How long one attempt at one part may take before it is abandoned and retried. */
+  partTimeoutMs?: number;
   /** Injectable for tests. */
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Product behavior: a part is tried this many times when the storage answers 5xx or the connection drops. */
+/** Product behavior: a part is tried this many times when the storage answers 5xx, the connection drops or it stops answering. */
 const PART_ATTEMPTS = 3;
+/** Product behavior: one 8 MB part gets five minutes an attempt, enough for a slow link and short enough to notice a dead one. */
+const DEFAULT_PART_TIMEOUT_MS = 5 * 60_000;
 const PART_RETRY_DELAYS_MS = [500, 1500];
 const DEFAULT_PARALLELISM = 4;
 
@@ -144,6 +225,7 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
   const doFetch = o.fetchImpl ?? fetch;
   const sleep = o.sleep ?? realSleep;
+  const partTimeoutMs = o.partTimeoutMs ?? DEFAULT_PART_TIMEOUT_MS;
   const handle = await open(o.file, "r");
   const results = new Array<UploadedPart>(o.parts.length);
   let next = 0;
@@ -165,7 +247,8 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
     let lastError: Error | undefined;
     for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
       try {
-        const resp = await doFetch(part.url, { method: "PUT", body, redirect: "manual" });
+        // Every attempt has its own deadline, so a connection that stops answering fails and is retried instead of hanging the upload.
+        const resp = await doFetch(part.url, { method: "PUT", body, redirect: "manual", signal: AbortSignal.timeout(partTimeoutMs) });
         if (resp.ok) {
           const etag = resp.headers.get("etag");
           if (!etag) {
@@ -178,7 +261,9 @@ export async function uploadParts(o: UploadOptions): Promise<UploadedPart[]> {
         if (resp.status < 500) throw new NoRetry(lastError.message);
       } catch (err) {
         if (err instanceof NoRetry) throw new Error(err.message);
-        lastError = new Error(`part ${part.partNumber} failed: ${err instanceof Error ? err.message : String(err)}`);
+        const reason =
+          err instanceof Error && err.name === "TimeoutError" ? `no answer after ${partTimeoutMs / 1000}s` : err instanceof Error ? err.message : String(err);
+        lastError = new Error(`part ${part.partNumber} failed: ${reason}`);
       }
       if (attempt < PART_ATTEMPTS) await sleep(PART_RETRY_DELAYS_MS[attempt - 1] ?? 1500);
     }

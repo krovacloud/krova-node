@@ -18,6 +18,9 @@ import { buildProgram } from "../src/program.js";
 // command or a flag that does not exist. A new option in the API therefore
 // cannot ship without somebody deciding, in this file's manifest, how a user
 // reaches it.
+//
+// The checking is one function, `problems`, so the last test can run it on a
+// deliberately broken copy of the manifest and see that it reports each break.
 
 type FieldTarget = string | string[] | { skip: string } | { arg: string };
 
@@ -29,8 +32,10 @@ interface Entry {
   fields: Record<string, FieldTarget>;
 }
 
+type Operations = Record<string, Entry>;
+
 const root = join(import.meta.dirname, "..", "..");
-const manifest = JSON.parse(readFileSync(join(root, "cli", "parity.json"), "utf8")) as { operations: Record<string, Entry> };
+const manifest = JSON.parse(readFileSync(join(root, "cli", "parity.json"), "utf8")) as { operations: Operations };
 const spec = JSON.parse(readFileSync(join(root, "sdk", "openapi.json"), "utf8")) as Record<string, any>;
 
 const METHODS = ["get", "put", "post", "patch", "delete"];
@@ -71,8 +76,6 @@ function specOperations(): Map<string, string[]> {
   return out;
 }
 
-const operations = specOperations();
-
 /** The subcommand `words` names, looking at aliases too. */
 function findCommand(program: Command, words: string[]): Command | undefined {
   let cmd: Command | undefined = program;
@@ -83,84 +86,114 @@ function findCommand(program: Command, words: string[]): Command | undefined {
   return cmd;
 }
 
-const flagsOf = (target: FieldTarget): string[] | undefined =>
-  typeof target === "string" ? [target] : Array.isArray(target) ? target : undefined;
+const isSkip = (t: FieldTarget): t is { skip: string } => typeof t === "object" && !Array.isArray(t) && "skip" in t;
+const isArg = (t: FieldTarget): t is { arg: string } => typeof t === "object" && !Array.isArray(t) && "arg" in t;
 
-test("the manifest lists exactly the operations in the OpenAPI snapshot", () => {
-  assert.deepEqual(Object.keys(manifest.operations).sort(), [...operations.keys()].sort());
-});
-
-test("each operation's body keys, query parameters and Idempotency-Key header are exactly the manifest's fields", () => {
-  for (const [op, names] of operations) {
-    const entry = manifest.operations[op];
-    assert.ok(entry, `${op} is missing from parity.json`);
-    assert.deepEqual(Object.keys(entry.fields).sort(), names, `${op}: the manifest's fields differ from the spec's`);
-  }
-});
-
-test("each sdk path is a function on a KrovaClient, or is null with a reason", () => {
+/** Everything wrong with `ops` as a description of the spec, the SDK and the CLI. Empty means in step. */
+function problems(ops: Operations): string[] {
+  const found: string[] = [];
+  const operations = specOperations();
+  const program = buildProgram();
   const client = new KrovaClient({ apiKey: "kro_parity" }) as unknown as Record<string, unknown>;
-  for (const [op, entry] of Object.entries(manifest.operations)) {
+
+  for (const op of operations.keys()) if (!ops[op]) found.push(`${op} is missing from parity.json`);
+  for (const op of Object.keys(ops)) if (!operations.has(op)) found.push(`${op} is in parity.json but not in the spec`);
+
+  for (const [op, entry] of Object.entries(ops)) {
+    const names = operations.get(op);
+    if (names) {
+      const have = Object.keys(entry.fields).sort();
+      for (const n of names) if (!have.includes(n)) found.push(`${op}: the spec has ${n} and the manifest has no field for it`);
+      for (const n of have) if (!names.includes(n)) found.push(`${op}: the manifest has field ${n} and the spec does not`);
+    }
+
     if (entry.sdk === null) {
-      assert.ok(entry.sdkReason?.trim(), `${op}: sdk is null, so it needs an sdkReason`);
-      continue;
+      if (!entry.sdkReason?.trim()) found.push(`${op}: sdk is null, so it needs an sdkReason`);
+    } else {
+      const fn = entry.sdk.split(".").reduce<unknown>((acc, key) => (acc as Record<string, unknown> | undefined)?.[key], client);
+      if (typeof fn !== "function") found.push(`${op}: sdk "${entry.sdk}" is not a function on KrovaClient`);
     }
-    const fn = entry.sdk.split(".").reduce<unknown>((acc, key) => (acc as Record<string, unknown> | undefined)?.[key], client);
-    assert.equal(typeof fn, "function", `${op}: sdk "${entry.sdk}" is not a function on KrovaClient`);
-  }
-});
 
-test("each cli path is a subcommand of buildProgram(), or is null with a reason", () => {
-  const program = buildProgram();
-  for (const [op, entry] of Object.entries(manifest.operations)) {
+    let cmd: Command | undefined;
     if (entry.cli === null) {
-      assert.ok(entry.cliReason?.trim(), `${op}: cli is null, so it needs a cliReason`);
-      continue;
+      if (!entry.cliReason?.trim()) found.push(`${op}: cli is null, so it needs a cliReason`);
+    } else {
+      cmd = findCommand(program, entry.cli.split(" "));
+      if (!cmd) found.push(`${op}: cli "${entry.cli}" is not a command of krova`);
     }
-    assert.ok(findCommand(program, entry.cli.split(" ")), `${op}: cli "${entry.cli}" is not a command of krova`);
-  }
-});
 
-test("each flag and argument the manifest names exists on its command, and each skip gives a reason", () => {
-  const program = buildProgram();
-  for (const [op, entry] of Object.entries(manifest.operations)) {
-    const cmd = entry.cli === null ? undefined : findCommand(program, entry.cli.split(" "));
     for (const [field, target] of Object.entries(entry.fields)) {
       const where = `${op} field ${field}`;
-      if (typeof target === "object" && !Array.isArray(target)) {
-        if ("skip" in target) {
-          assert.ok(target.skip.trim(), `${where}: a skip needs a reason`);
-        } else {
-          assert.ok(cmd, `${where}: an argument needs a cli command`);
-          const names = cmd.registeredArguments.map((a) => a.name());
-          assert.ok(names.includes(target.arg), `${where}: "${cmd.name()}" has no <${target.arg}> argument (it has ${names.join(", ") || "none"})`);
+      if (isSkip(target)) {
+        if (!target.skip.trim()) found.push(`${where}: a skip needs a reason`);
+      } else if (isArg(target)) {
+        const names2 = cmd?.registeredArguments.map((a) => a.name()) ?? [];
+        if (!cmd) found.push(`${where}: an argument needs a cli command`);
+        else if (!names2.includes(target.arg)) found.push(`${where}: "${entry.cli}" has no <${target.arg}> argument`);
+      } else {
+        const flags = typeof target === "string" ? [target] : target;
+        if (flags.length === 0) found.push(`${where}: name a flag, a list of flags, an argument or a skip`);
+        if (entry.cli === null) found.push(`${where}: with no cli command the field can only be skipped`);
+        else if (cmd) {
+          const have = new Set(cmd.options.map((o) => o.long));
+          for (const flag of flags) if (!have.has(flag)) found.push(`${where}: "${entry.cli}" has no ${flag} flag`);
         }
-        continue;
       }
-      const flags = flagsOf(target) ?? [];
-      assert.ok(flags.length > 0, `${where}: name a flag, a list of flags, an argument or a skip`);
-      assert.ok(cmd, `${where}: a flag needs a cli command, so give cli a command or skip the field`);
-      const have = new Set(cmd.options.map((o) => o.long));
-      for (const flag of flags) assert.ok(have.has(flag), `${where}: "${entry.cli}" has no ${flag} flag`);
     }
   }
+  return found;
+}
+
+test("the manifest is in step with the OpenAPI snapshot, the SDK and the CLI", () => {
+  assert.deepEqual(problems(manifest.operations), []);
 });
 
-test("a command that has no CLI path has every field skipped", () => {
-  for (const [op, entry] of Object.entries(manifest.operations)) {
-    if (entry.cli !== null) continue;
-    for (const [field, target] of Object.entries(entry.fields)) {
-      assert.ok(typeof target === "object" && !Array.isArray(target) && "skip" in target, `${op} field ${field}: with no cli command the field can only be skipped`);
-    }
+test("the manifest lists exactly the operations in the OpenAPI snapshot", () => {
+  assert.deepEqual(Object.keys(manifest.operations).sort(), [...specOperations().keys()].sort());
+});
+
+test("the check reports each way a manifest can be wrong", () => {
+  const broken: Operations = structuredClone(manifest.operations);
+  const create = broken["POST /spaces/{spaceId}/cubes"]!;
+
+  // The spec has an option the manifest forgot.
+  delete create.fields.sandbox;
+  // The manifest has an option the spec does not.
+  create.fields.notInTheSpec = "--name";
+  // A flag the command does not have.
+  create.fields.region = "--no-such-flag";
+  // An operation the manifest forgot, and one the spec does not have.
+  delete broken["GET /images"];
+  broken["GET /not-an-operation"] = { sdk: null, sdkReason: "x", cli: null, cliReason: "x", fields: {} };
+  // An SDK function and a command that do not exist.
+  broken["GET /pricing"] = { ...broken["GET /pricing"]!, sdk: "catalog.nope", cli: "no such command" };
+  // A null path with no reason, a skip with no reason, and an argument the command lacks.
+  broken["GET /regions"] = { sdk: null, cli: null, fields: {} };
+  broken["POST /spaces/{spaceId}/cubes/{cubeId}/restore"]!.fields.snapshotId = { arg: "nope" };
+  broken["POST /spaces/{spaceId}/cubes/{cubeId}/snapshots"]!.fields.name = { skip: "  " };
+
+  const found = problems(broken).join("\n");
+  for (const expected of [
+    "the spec has sandbox and the manifest has no field for it",
+    "the manifest has field notInTheSpec and the spec does not",
+    '"cubes create" has no --no-such-flag flag',
+    "GET /images is missing from parity.json",
+    "GET /not-an-operation is in parity.json but not in the spec",
+    'sdk "catalog.nope" is not a function on KrovaClient',
+    'cli "no such command" is not a command of krova',
+    "GET /regions: sdk is null, so it needs an sdkReason",
+    "GET /regions: cli is null, so it needs a cliReason",
+    'has no <nope> argument',
+    "a skip needs a reason",
+  ]) {
+    assert.ok(found.includes(expected), `the check did not report: ${expected}\n--- it reported:\n${found}`);
   }
+  // And the real manifest is still clean, so the checks above are not noise.
+  assert.deepEqual(problems(manifest.operations), []);
 });
 
-test("the guard catches the failures it exists for", () => {
-  // A field the spec has and the manifest forgot, a flag that is not there, and a command that is not there.
-  const withoutField = Object.keys(manifest.operations["POST /spaces/{spaceId}/cubes"]?.fields ?? {}).filter((f) => f !== "sandbox");
-  assert.notDeepEqual(withoutField.sort(), operations.get("POST /spaces/{spaceId}/cubes"));
-  const program = buildProgram();
-  assert.equal(findCommand(program, ["cubes", "no-such-command"]), undefined);
-  const create = findCommand(program, ["cubes", "create"]);
-  assert.ok(create && !create.options.some((o) => o.long === "--no-such-flag"));
+test("a field mapped to a flag on a command with no CLI path is reported", () => {
+  const broken: Operations = structuredClone(manifest.operations);
+  broken["POST /auth/cli/poll"] = { ...broken["POST /auth/cli/poll"]!, cli: null, cliReason: "x", fields: { deviceCode: "--device-code" } };
+  assert.ok(problems(broken).some((p) => p.includes("with no cli command the field can only be skipped")));
 });
