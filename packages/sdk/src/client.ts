@@ -588,9 +588,26 @@ export class KrovaClient {
      *
      * This helper maps to `PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port` and
      * changes only that port. The other mutable Cube fields have their own
-     * helpers: `cubes.rename`, `cubes.setIdleTimeout` and
+     * helpers: `cubes.rename`, `cubes.setIdleTimeout`, `cubes.patch` and
      * `cubes.setTerminationProtection` (all `PATCH /spaces/{spaceId}/cubes/{cubeId}`),
      * and `cubes.resize`.
+     */
+    setSshPort: async (spaceId: string, cubeId: string, cubePort: number): Promise<unknown> => {
+      const { data, error, response } = await this.raw.PUT(
+        "/spaces/{spaceId}/cubes/{cubeId}/ssh-port",
+        { params: { path: { spaceId, cubeId } }, body: { cubePort } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      return data;
+    },
+
+    /**
+     * Set the in-Cube SSH port. Despite its name this never updated a Cube: it
+     * only sets the port, exactly like {@link KrovaClient.cubes.setSshPort}.
+     *
+     * @deprecated Use {@link KrovaClient.cubes.setSshPort}, which says what it
+     * does. To change a Cube's name, labels or other settings use
+     * {@link KrovaClient.cubes.patch}.
      */
     update: async (
       spaceId: string,
@@ -598,14 +615,7 @@ export class KrovaClient {
       body: NonNullable<
         paths["/spaces/{spaceId}/cubes/{cubeId}/ssh-port"]["put"]["requestBody"]
       >["content"]["application/json"],
-    ): Promise<unknown> => {
-      const { data, error, response } = await this.raw.PUT(
-        "/spaces/{spaceId}/cubes/{cubeId}/ssh-port",
-        { params: { path: { spaceId, cubeId } }, body },
-      );
-      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data;
-    },
+    ): Promise<unknown> => this.cubes.setSshPort(spaceId, cubeId, body.cubePort),
 
     /**
      * Toggle a Cube's termination-protection flag.
@@ -948,15 +958,24 @@ export class KrovaClient {
      * (the ownership TXT and the `_acme-challenge` delegation) were not
      * derivable from anything the SDK returned — an integration had to read
      * them out of the docs and hope they still matched the server.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
     create: async (
       spaceId: string,
       cubeId: string,
       body: CreateDomainInput,
+      opts?: { idempotencyKey?: string },
     ): Promise<{ domain: Domain; records: DnsRecord[] }> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/domains",
-        { params: { path: { spaceId, cubeId } }, body },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body,
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.domain)
@@ -1034,15 +1053,26 @@ export class KrovaClient {
       return data?.snapshots ?? [];
     },
 
-    /** Create a snapshot of a Cube's disk (asynchronous — enqueued). */
+    /**
+     * Create a snapshot of a Cube's disk (asynchronous — enqueued).
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
     create: async (
       spaceId: string,
       cubeId: string,
       body?: { name?: string },
+      opts?: { idempotencyKey?: string },
     ): Promise<Snapshot> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/snapshots",
-        { params: { path: { spaceId, cubeId } }, body: body ?? {} },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body: body ?? {},
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.snapshot)
@@ -1095,15 +1125,24 @@ export class KrovaClient {
      * alongside TCP. It is optional and the server defaults it to `true` when
      * omitted — so leave it unset to get UDP forwarding, and pass `false`
      * only to explicitly disable it.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
     create: async (
       spaceId: string,
       cubeId: string,
       body: CreateTcpMappingInput,
+      opts?: { idempotencyKey?: string },
     ): Promise<TcpMapping> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings",
-        { params: { path: { spaceId, cubeId } }, body },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body,
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.tcpMapping)
