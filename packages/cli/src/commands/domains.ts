@@ -27,7 +27,7 @@ function addSettingsOptions(cmd: Command): Command {
     .option("--proxy-protocol <version>", "send a PROXY protocol header (v1 or v2) naming the visitor on each connection to the Cube; your app must accept it on this port. v1, v2 or off (off by default)")
     .option("--confirm-mixed-proxy-protocol", "save even though other domains on the same Cube port use a different PROXY protocol setting")
     .option("--security-headers <mode>", "enforced (default): the edge sets the platform security headers; app_managed: your app's own headers pass through")
-    .option("--response-header-timeout <seconds>", "how long the app may take to send response headers, 10 to 3600 (default 60)")
+    .option("--response-header-timeout <seconds>", "how long the app may take to send response headers, 10 to 3600 (default 300)")
     .option("--max-body-mb <n|off>", "largest request body in MB, 1 to 10240, or off for no limit (default off)")
     .option("--compression", "compress responses at the edge (gzip or zstd)")
     .option("--no-compression", "do not compress responses at the edge (the default)")

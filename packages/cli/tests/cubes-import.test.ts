@@ -514,8 +514,9 @@ test("`cubes import` accepts an archive vCPU that a flag then brings into range"
 });
 
 // ── When complete fails, the import is left alone ───────────────────────────
-// A refused complete (400, 403, 429) leaves the import `uploading` and retryable, and a failure after the
-// API claimed it is already marked failed, so a DELETE would only destroy a retryable upload or answer 409.
+// A complete refused before the API claims the import (a 400 for the body, size or image, a 403 for verification or
+// abuse, a 429 for the mutation rate limit) leaves it `uploading`, and a refusal after the claim already marks it
+// failed, so the CLI cannot promise the import stays open and a DELETE would only answer 409 for a failed one.
 
 const completes = () => requested().filter((r) => r.endsWith("/complete")).length;
 const cancels = () => requested().filter((r) => r.startsWith("DELETE ")).length;
@@ -527,8 +528,11 @@ test("`cubes import` shows complete's refusal and the import id, and sends no ca
   assert.equal(run.code, 1);
   assert.match(run.stderr, /config\.imageId must be one of/);
   assert.match(run.stderr, /import imp_1/);
-  assert.match(run.stderr, /clears/);
-  assert.equal(cancels(), 0, "the retryable upload is not destroyed");
+  assert.match(run.stderr, /will not run the finish step again/);
+  assert.match(run.stderr, /start a new `krova cubes import`/);
+  assert.match(run.stderr, /clears an import that is never completed/);
+  assert.doesNotMatch(run.stderr, /stays open/, "the server fails the import after the claim, so it cannot be promised open");
+  assert.equal(cancels(), 0, "the upload is not canceled by the CLI");
   assert.equal(completes(), 1, "a 400 is not retried");
 });
 

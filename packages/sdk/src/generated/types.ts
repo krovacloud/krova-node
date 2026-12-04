@@ -1432,7 +1432,7 @@ export interface paths {
                                 [key: string]: string;
                             };
                         } | null;
-                        /** @description Seconds the app may take to send response headers (streaming unaffected). Default 60. */
+                        /** @description Seconds the app may take to send response headers (streaming unaffected). Default 300. */
                         responseHeaderTimeoutSecs?: number;
                         /**
                          * @description enforced = proxy sets platform security headers (HSTS, X-Frame-Options, …); app_managed = the app's own headers pass through. Default enforced.
@@ -1587,7 +1587,7 @@ export interface paths {
                                 [key: string]: string;
                             };
                         } | null;
-                        /** @description Seconds the app may take to send response headers (streaming unaffected). Default 60. */
+                        /** @description Seconds the app may take to send response headers (streaming unaffected). Default 300. */
                         responseHeaderTimeoutSecs?: number;
                         /**
                          * @description enforced = proxy sets platform security headers (HSTS, X-Frame-Options, …); app_managed = the app's own headers pass through. Default enforced.

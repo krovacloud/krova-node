@@ -183,11 +183,13 @@ export function importCubeCmd(): Command {
       if (interrupted) return parkUntilExit();
 
       // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning. When it refuses before
-      // claiming the import (a 400 for a value it does not accept, a 403, a 429 for the plan or the credit), the import
-      // stays `uploading` and can be completed again; a failure after the claim already marks it failed. Either way a
-      // cancel would only destroy a retryable upload or answer 409, so none is sent. A 429 or 5xx is tried again, three
-      // tries in all (the client's own retries are off, so these are the only ones), and the server clears the imports
-      // that are never completed.
+      // claiming the import (a 400 for the body, the size or the image, a 403 for verification or an abuse notice, a 429
+      // for the mutation rate limit), the import stays `uploading`; a refusal after the claim (a 400 for a size or
+      // diskGbOverride mismatch, a 403 for the plan, a 429 for the create rate, a 422 for the credit, a 502 or 503 for
+      // the storage) already marks it failed. The CLI cannot tell the two apart from the answer and never runs complete
+      // again by hand, and a cancel would only answer 409 for a failed import, so none is sent. A 429 or 5xx is tried
+      // again, three tries in all (the client's own retries are off, so these are the only ones), and the server clears
+      // the imports that are never completed.
       const completeClient = makeClient(rt.res, { maxRetries: 0 });
       let done: Awaited<ReturnType<typeof client.imports.complete>>;
       try {
@@ -199,7 +201,7 @@ export function importCubeCmd(): Command {
         );
       } catch (err) {
         if (err instanceof Error) {
-          err.message += `\nThe upload is kept: import ${importId} stays open and the server clears it if it is never completed. It was not canceled.`;
+          err.message += `\nImport ${importId} was not finished, and the CLI will not run the finish step again. To import the file, start a new \`krova cubes import\`. The CLI did not cancel import ${importId}; the server clears an import that is never completed.`;
         }
         throw err;
       }
