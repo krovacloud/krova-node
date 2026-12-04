@@ -22,7 +22,9 @@
  * }
  * ```
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { PassThrough, type Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import ssh2, { type SFTPWrapper, type Client as SshClient } from "ssh2";
 import type { CubeSshInfo } from "./client.js";
 
@@ -60,6 +62,38 @@ export class RunTimeoutError extends SshError {
   constructor(timeoutMs: number) {
     super(`Command timed out after ${timeoutMs} ms.`);
     this.name = "RunTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** No background process has this id on the Cube (it was never started, or it was removed). */
+export class ProcessNotFoundError extends SshError {
+  readonly id: string;
+  constructor(id: string) {
+    super(`No background process "${id}" on this Cube.`);
+    this.name = "ProcessNotFoundError";
+    this.id = id;
+  }
+}
+
+/** `processes.remove()` refuses a process that is still running; kill it or wait for it first. */
+export class ProcessRunningError extends SshError {
+  readonly id: string;
+  constructor(id: string) {
+    super(
+      `Background process "${id}" is still running. Kill it or wait for it before removing it.`,
+    );
+    this.name = "ProcessRunningError";
+    this.id = id;
+  }
+}
+
+/** `processes.wait()` hit its `timeoutMs`. The process keeps running. */
+export class WaitTimeoutError extends SshError {
+  readonly timeoutMs: number;
+  constructor(timeoutMs: number) {
+    super(`The process was still running after ${timeoutMs} ms.`);
+    this.name = "WaitTimeoutError";
     this.timeoutMs = timeoutMs;
   }
 }
@@ -158,6 +192,89 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Written to the command's stdin, which is then closed. Without it stdin is closed at once. */
   stdin?: string | Uint8Array;
+  /**
+   * Called with each piece of stdout as it arrives, decoded as UTF-8 (a character split
+   * across two pieces is held back until it is whole). `run` still returns all of stdout.
+   * If it throws, the channel is closed and `run` rejects with that error.
+   */
+  onStdout?: (chunk: string) => void;
+  /** The same for stderr. */
+  onStderr?: (chunk: string) => void;
+}
+
+export interface SpawnOptions {
+  /** Working directory on the Cube; quoted by the SDK. */
+  cwd?: string;
+  /** Environment variables for the command; names are validated, values quoted. */
+  env?: Record<string, string>;
+}
+
+/** How a spawned command ended. */
+export interface SpawnResult {
+  /** `null` when the command was killed by a signal or the channel closed without a status. */
+  exitCode: number | null;
+  /** Signal name (for example `SIGTERM`) when the command was killed by one. */
+  signal?: string;
+}
+
+/**
+ * A command started with {@link CubeShell.spawn}. It lives as long as the SSH
+ * connection: closing the connection ends the channel, and sshd does not promise
+ * to stop the command. For work that must outlive the connection, use
+ * {@link CubeShell.processes}.
+ *
+ * Read `stdout` and `stderr` (or call `resume()` on the one you do not need), as
+ * with a Node child process: a stream nobody reads fills up and the command
+ * stalls when it writes more.
+ */
+export interface SpawnedCommand {
+  /** The command's stdout, as raw bytes. */
+  stdout: Readable;
+  /** The command's stderr, as raw bytes. */
+  stderr: Readable;
+  /** Write to the command's stdin. Resolves when the data is handed to SSH. */
+  write(data: string | Uint8Array): Promise<void>;
+  /** Send end-of-file on stdin. Idempotent. */
+  closeStdin(): void;
+  /**
+   * Send an SSH `signal` request (default `TERM`; `SIGTERM` also works). OpenSSH
+   * sshd 7.9 and later delivers it to the command's process group. Only these names
+   * exist in the protocol: ABRT, ALRM, FPE, HUP, ILL, INT, QUIT, SEGV, TERM, USR1,
+   * USR2, KILL, PIPE. A server that ignores signal requests ignores this too.
+   *
+   * ⛔ The SSH library cannot send a signal after stdin is closed, so this throws a
+   * {@link SshError} after `closeStdin()` rather than doing nothing.
+   */
+  kill(signal?: string): void;
+  /** Resolves when the command has exited. Rejects if the channel fails. */
+  wait(): Promise<SpawnResult>;
+}
+
+const SSH_SIGNALS = new Set([
+  "ABRT",
+  "ALRM",
+  "FPE",
+  "HUP",
+  "ILL",
+  "INT",
+  "QUIT",
+  "SEGV",
+  "TERM",
+  "USR1",
+  "USR2",
+  "KILL",
+  "PIPE",
+]);
+
+/** `TERM`, `term` and `SIGTERM` all give `TERM`; anything that is not an SSH signal name throws a `TypeError`. */
+function normalizeSignal(signal: string): string {
+  const name = signal.toUpperCase().replace(/^SIG/, "");
+  if (!SSH_SIGNALS.has(name)) {
+    throw new TypeError(
+      `Unknown signal ${JSON.stringify(signal)}. SSH can send ${[...SSH_SIGNALS].join(", ")}.`,
+    );
+  }
+  return name;
 }
 
 export interface RunResult {
@@ -165,7 +282,7 @@ export interface RunResult {
   stderr: string;
   /** `null` when the command was killed by a signal or the channel closed without a status. */
   exitCode: number | null;
-  /** Signal name (for example `TERM`) when the command was killed by one. */
+  /** Signal name (for example `SIGTERM`) when the command was killed by one. */
   signal?: string;
 }
 
@@ -210,6 +327,18 @@ function toBuffer(data: string | Uint8Array): Buffer {
   return typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
 }
 
+type ExecOptions = Pick<RunOptions, "timeoutMs" | "stdin" | "onStdout" | "onStderr">;
+
+interface RawResult {
+  stdout: Buffer;
+  stderr: Buffer;
+  exitCode: number | null;
+  signal?: string;
+}
+
+/** Runs one built command line and returns its output as raw bytes. @internal */
+type ExecFn = (line: string, options: ExecOptions) => Promise<RawResult>;
+
 /** An open SSH connection to one Cube. */
 export class CubeShell {
   /** Address the connection went to. */
@@ -217,6 +346,8 @@ export class CubeShell {
   readonly port: number;
   readonly user: string;
   readonly files: CubeFiles;
+  /** Processes that keep running after this connection closes, with logs you can read from an offset. */
+  readonly processes: CubeProcesses;
 
   readonly #client: SshClient;
   #closed = false;
@@ -233,6 +364,14 @@ export class CubeShell {
       this.#closed = true;
     });
     this.files = new CubeFiles(() => this.#sftp());
+    this.processes = new CubeProcesses((line, options) => {
+      try {
+        this.#assertOpen();
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      return this.#exec(line, options);
+    });
   }
 
   #assertOpen(): void {
@@ -272,7 +411,21 @@ export class CubeShell {
     } catch (err) {
       return Promise.reject(err);
     }
-    return new Promise<RunResult>((resolve, reject) => {
+    return this.#exec(line, options).then((raw) => {
+      const result: RunResult = {
+        stdout: raw.stdout.toString("utf8"),
+        stderr: raw.stderr.toString("utf8"),
+        exitCode: raw.exitCode,
+      };
+      if (raw.signal !== undefined) result.signal = raw.signal;
+      return result;
+    });
+  }
+
+  /** Run one already-built command line and collect its output as raw bytes. */
+  #exec(line: string, options: ExecOptions): Promise<RawResult> {
+    const { timeoutMs } = options;
+    return new Promise<RawResult>((resolve, reject) => {
       this.#client.exec(line, (err, stream) => {
         if (err) {
           reject(new SshError(`Could not start the command: ${err.message}`));
@@ -281,6 +434,7 @@ export class CubeShell {
         const out: Buffer[] = [];
         const errOut: Buffer[] = [];
         let timedOut = false;
+        let callbackFailed = false;
         let timer: NodeJS.Timeout | undefined;
         if (timeoutMs !== undefined) {
           timer = setTimeout(() => {
@@ -291,19 +445,51 @@ export class CubeShell {
             stream.destroy();
           }, timeoutMs);
         }
-        stream.on("data", (chunk: Buffer) => out.push(chunk));
-        stream.stderr.on("data", (chunk: Buffer) => errOut.push(chunk));
+        // One decoder per stream, so a character cut by a chunk boundary is delivered whole.
+        const decoders = {
+          out: options.onStdout ? new StringDecoder("utf8") : undefined,
+          err: options.onStderr ? new StringDecoder("utf8") : undefined,
+        };
+        const deliver = (
+          callback: ((chunk: string) => void) | undefined,
+          decoder: StringDecoder | undefined,
+          chunk: Buffer | undefined,
+        ) => {
+          if (!callback || !decoder || callbackFailed || timedOut) return;
+          const text = chunk === undefined ? decoder.end() : decoder.write(chunk);
+          if (text === "") return;
+          try {
+            callback(text);
+          } catch (e) {
+            callbackFailed = true;
+            if (timer) clearTimeout(timer);
+            reject(e);
+            stream.close();
+            stream.destroy();
+          }
+        };
+        stream.on("data", (chunk: Buffer) => {
+          out.push(chunk);
+          deliver(options.onStdout, decoders.out, chunk);
+        });
+        stream.stderr.on("data", (chunk: Buffer) => {
+          errOut.push(chunk);
+          deliver(options.onStderr, decoders.err, chunk);
+        });
         stream.on("error", (e: Error) => {
-          if (timedOut) return;
+          if (timedOut || callbackFailed) return;
           if (timer) clearTimeout(timer);
           reject(new SshError(`The command channel failed: ${e.message}`));
         });
         stream.on("close", (code?: number | null, signal?: string | null) => {
           if (timer) clearTimeout(timer);
-          if (timedOut) return;
-          const result: RunResult = {
-            stdout: Buffer.concat(out).toString("utf8"),
-            stderr: Buffer.concat(errOut).toString("utf8"),
+          if (timedOut || callbackFailed) return;
+          deliver(options.onStdout, decoders.out, undefined);
+          deliver(options.onStderr, decoders.err, undefined);
+          if (callbackFailed) return;
+          const result: RawResult = {
+            stdout: Buffer.concat(out),
+            stderr: Buffer.concat(errOut),
             exitCode: typeof code === "number" ? code : null,
           };
           if (typeof signal === "string" && signal !== "") result.signal = signal;
@@ -311,6 +497,83 @@ export class CubeShell {
         });
         if (options.stdin !== undefined) stream.end(toBuffer(options.stdin));
         else stream.end();
+      });
+    });
+  }
+
+  /**
+   * Start a command and hand back its streams while it runs. `command` is quoted
+   * and `cwd` and `env` are applied exactly as for {@link CubeShell.run}. The
+   * promise resolves once the command has started; use `wait()` for its end.
+   * The command lives as long as this connection.
+   */
+  spawn(command: string | readonly string[], options: SpawnOptions = {}): Promise<SpawnedCommand> {
+    let line: string;
+    try {
+      this.#assertOpen();
+      line = buildCommand(command, { cwd: options.cwd, env: options.env });
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return new Promise<SpawnedCommand>((resolve, reject) => {
+      this.#client.exec(line, (err, stream) => {
+        if (err) {
+          reject(new SshError(`Could not start the command: ${err.message}`));
+          return;
+        }
+        const stdout = new PassThrough();
+        const stderr = new PassThrough();
+        stream.pipe(stdout);
+        stream.stderr.pipe(stderr);
+        let stdinClosed = false;
+        const done = new Promise<SpawnResult>((resolveDone, rejectDone) => {
+          stream.on("error", (e: Error) => {
+            stdout.end();
+            stderr.end();
+            rejectDone(new SshError(`The command channel failed: ${e.message}`));
+          });
+          stream.on("close", (code?: number | null, signal?: string | null) => {
+            // The pipes end the streams when the channel ends cleanly; a channel that did not still must.
+            stdout.end();
+            stderr.end();
+            const result: SpawnResult = { exitCode: typeof code === "number" ? code : null };
+            if (typeof signal === "string" && signal !== "") result.signal = signal;
+            resolveDone(result);
+          });
+        });
+        // A caller that only reads the streams never awaits `wait()`; that is not an unhandled rejection.
+        done.catch(() => {});
+        resolve({
+          stdout,
+          stderr,
+          write: (data) =>
+            new Promise<void>((resolveWrite, rejectWrite) => {
+              if (stdinClosed) {
+                rejectWrite(new SshError("stdin is closed."));
+                return;
+              }
+              stream.write(toBuffer(data), (e?: Error | null) =>
+                e
+                  ? rejectWrite(new SshError(`Could not write to stdin: ${e.message}`))
+                  : resolveWrite(),
+              );
+            }),
+          closeStdin: () => {
+            if (stdinClosed) return;
+            stdinClosed = true;
+            stream.end();
+          },
+          kill: (signal = "TERM") => {
+            const name = normalizeSignal(signal);
+            if (stdinClosed) {
+              throw new SshError(
+                "Cannot send a signal after closeStdin(): the SSH library only sends signals while the channel is open for writing. Send the signal first, or leave stdin open.",
+              );
+            }
+            stream.signal(name);
+          },
+          wait: () => done,
+        });
       });
     });
   }
@@ -371,6 +634,417 @@ export class CubeFiles {
     await new Promise<void>((resolve, reject) => {
       sftp.fastGet(remotePath, localPath, (err) => (err ? reject(err) : resolve()));
     });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Background processes
+// ---------------------------------------------------------------------------
+
+const PROCESS_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+/** Throws a `TypeError` unless `id` is a process id: 1 to 63 characters of `a-z`, `0-9` and `-`, not starting with `-`. */
+export function assertProcessId(id: string): void {
+  if (typeof id !== "string" || !PROCESS_ID.test(id)) {
+    throw new TypeError(
+      `Invalid process id: ${JSON.stringify(id)}. An id is 1 to 63 characters of a-z, 0-9 and "-", and does not start with "-".`,
+    );
+  }
+}
+
+function assertProcessName(name: string): void {
+  if (typeof name !== "string" || name.length > 128 || /\p{Cc}/u.test(name)) {
+    throw new TypeError("A process name is at most 128 characters with no control characters.");
+  }
+}
+
+// `kill -s NAME` on the Cube: any signal the Cube's kill knows, by name. Never a number, never an option.
+function remoteSignalName(signal: string): string {
+  const name = typeof signal === "string" ? signal.toUpperCase().replace(/^SIG/, "") : "";
+  if (!/^[A-Z][A-Z0-9]{1,9}$/.test(name)) {
+    throw new TypeError(
+      `Invalid signal ${JSON.stringify(signal)}. Use a name such as TERM, KILL or HUP.`,
+    );
+  }
+  return name;
+}
+
+// Where each process keeps its files, and the shell functions every remote script shares.
+// The scripts below take every value from their argument list ($1, $2, ...) and never
+// splice one in, so the SDK quotes each argument once, with shellQuote, and a name or a
+// command line cannot become code. They use POSIX sh only, so dash, bash and busybox run them.
+//
+// ⛔ `alive` also checks the process's command line for its own directory, so a pid that
+// the kernel handed to something else after a Cube restart does not read as "running".
+const LIB = `
+[ -n "$HOME" ] || { echo "HOME is not set on this Cube." >&2; exit 2; }
+root="$HOME/.krova/proc"
+alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  [ -r "/proc/$1/cmdline" ] || return 0
+  grep -qaF -- "/.krova/proc/$2" "/proc/$1/cmdline"
+}
+show() {
+  d="$root/$1"
+  pid=$(cat "$d/pid" 2>/dev/null)
+  case "$pid" in ''|*[!0-9]*) pid="";; esac
+  code=""
+  if [ -f "$d/exit" ]; then state=done; code=$(cat "$d/exit" 2>/dev/null)
+  elif [ -n "$pid" ] && alive "$pid" "$1"; then state=running
+  else state=gone
+  fi
+  printf '%s|%s|%s|%s|%s|%s\\n' "$1" "$pid" "$state" "$code" "$(cat "$d/started" 2>/dev/null)" "$(cat "$d/name" 2>/dev/null)"
+}
+`;
+
+// Exit codes the scripts use to say what happened. 6 and 7 become typed errors.
+const EXIT_NOT_FOUND = 6;
+const EXIT_RUNNING = 7;
+
+// $1 id, $2 name, $3 the command line (already built and quoted by buildCommand).
+// The wrapper is the session and process-group leader (setsid), writes its own pid, runs the
+// command in the login shell, and records the exit status. A TERM or INT sent to the group
+// reaches the command, and the wrapper survives it long enough to write the status.
+const START = `
+command -v setsid >/dev/null 2>&1 || { echo "setsid is not installed on this Cube, so a process cannot outlive the SSH connection." >&2; exit 3; }
+umask 077
+mkdir -p "$root" || exit 1
+d="$root/$1"
+mkdir -m 700 "$d" 2>/dev/null || { echo "A process with this id already exists." >&2; exit 4; }
+printf '%s' "$2" > "$d/name"
+date +%s > "$d/started"
+: > "$d/out"
+: > "$d/err"
+setsid nohup sh -c '
+echo $$ > "$0/pid.tmp" && mv "$0/pid.tmp" "$0/pid"
+trap : TERM INT
+inner=$SHELL
+[ -n "$inner" ] || inner=/bin/sh
+"$inner" -c "$1"
+code=$?
+echo $code > "$0/exit.tmp" && mv "$0/exit.tmp" "$0/exit"
+exit $code
+' "$d" "$3" > "$d/out" 2> "$d/err" < /dev/null &
+n=0
+while [ ! -s "$d/pid" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1 2>/dev/null || sleep 1
+  n=$((n + 1))
+done
+[ -s "$d/pid" ] || { echo "The process did not start." >&2; exit 5; }
+cat "$d/pid"
+`;
+
+const LIST = `
+[ -d "$root" ] || exit 0
+for p in "$root"/*; do
+  [ -d "$p" ] && show "$(basename "$p")"
+done
+exit 0
+`;
+
+// $1 id
+const STATUS = `
+[ -d "$root/$1" ] || exit ${EXIT_NOT_FOUND}
+show "$1"
+`;
+
+// $1 id, $2 "out" or "err", $3 first byte to read (1-based), $4 most bytes to read.
+// The state line comes first, so a process that reads as ended has all its output in what follows.
+const LOGS = `
+d="$root/$1"
+[ -d "$d" ] || exit ${EXIT_NOT_FOUND}
+show "$1"
+tail -c +"$3" "$d/$2" 2>/dev/null | head -c "$4"
+exit 0
+`;
+
+// $1 id, $2 signal name. Prints "sent" or "ended".
+const KILL = `
+d="$root/$1"
+[ -d "$d" ] || exit ${EXIT_NOT_FOUND}
+if [ -f "$d/exit" ]; then echo ended; exit 0; fi
+pid=$(cat "$d/pid" 2>/dev/null)
+case "$pid" in ''|*[!0-9]*) echo ended; exit 0;; esac
+alive "$pid" "$1" || { echo ended; exit 0; }
+kill -s "$2" -- "-$pid" 2>/dev/null || kill -s "$2" "$pid" 2>/dev/null || { echo ended; exit 0; }
+echo sent
+`;
+
+// $1 id
+const REMOVE = `
+d="$root/$1"
+[ -d "$d" ] || exit ${EXIT_NOT_FOUND}
+if [ ! -f "$d/exit" ]; then
+  pid=$(cat "$d/pid" 2>/dev/null)
+  case "$pid" in ''|*[!0-9]*) ;; *) alive "$pid" "$1" && exit ${EXIT_RUNNING};; esac
+fi
+rm -rf -- "$d"
+`;
+
+const SCRIPT_TIMEOUT_MS = 30_000;
+const POLL_INTERVAL_MS = 250;
+const DEFAULT_LOG_LIMIT_BYTES = 1_048_576;
+const MIN_LOG_LIMIT_BYTES = 4; // the longest UTF-8 character, so a read always makes progress
+
+/** What `processes.start()` returns. */
+export interface StartedProcess {
+  /** Generated by the SDK; `a-z`, `0-9` and `-` only. Pass it to every other `processes` method. */
+  id: string;
+  /** The pid of the process's wrapper, which leads its own process group on the Cube. */
+  pid: number;
+}
+
+export interface StartProcessOptions {
+  /** A label shown by `list()`: at most 128 characters, no control characters. Default none. */
+  name?: string;
+  /** Working directory on the Cube; quoted by the SDK. */
+  cwd?: string;
+  /** Environment variables for the command; names are validated, values quoted. */
+  env?: Record<string, string>;
+}
+
+export interface ProcessInfo {
+  id: string;
+  name: string;
+  /** `null` when the Cube has no pid on record for it. */
+  pid: number | null;
+  running: boolean;
+  /**
+   * The command's exit status once it has ended. A status above 128 is a signal, as in a
+   * shell: 143 is `TERM`. `null` while running, and also when the process was killed so hard
+   * that nothing could record a status (`KILL`, or the Cube restarting).
+   */
+  exitCode: number | null;
+  /** When it started, as an ISO 8601 UTC time. */
+  startedAt: string;
+}
+
+export interface LogsOptions {
+  /** Which stream to read. Default `"stdout"`. */
+  stream?: "stdout" | "stderr";
+  /** Byte offset to read from; pass the `offset` of the last chunk you got to resume. Default 0. */
+  offset?: number;
+  /** The most bytes one read returns, at least 4. Default 1048576. */
+  limitBytes?: number;
+}
+
+export interface LogChunk {
+  /** The new output, decoded as UTF-8. Half of a multi-byte character at the very end is left for the next read. */
+  text: string;
+  /** The byte offset after this chunk: pass it as `offset` to continue. */
+  offset: number;
+}
+
+function completeUtf8Length(bytes: Buffer): number {
+  // A lead byte within the last 3 bytes whose character runs past the end is cut off.
+  for (let back = 1; back <= Math.min(3, bytes.length); back++) {
+    const byte = bytes[bytes.length - back] as number;
+    if ((byte & 0xc0) === 0x80) continue; // a continuation byte: keep looking for its lead
+    const need = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return need > back ? bytes.length - back : bytes.length;
+  }
+  return bytes.length;
+}
+
+function parseInfo(line: string): ProcessInfo | undefined {
+  const parts: string[] = [];
+  let rest = line;
+  for (let i = 0; i < 5; i++) {
+    const cut = rest.indexOf("|");
+    if (cut < 0) return undefined;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut + 1);
+  }
+  const [id, pid, state, code, started] = parts;
+  if (id === undefined || !PROCESS_ID.test(id)) return undefined;
+  const exit = state === "done" && /^\d+$/.test(code ?? "") ? Number(code) : null;
+  const seconds = /^\d+$/.test(started ?? "") ? Number(started) : Number.NaN;
+  return {
+    id,
+    name: rest,
+    pid: /^\d+$/.test(pid ?? "") ? Number(pid) : null,
+    running: state === "running",
+    exitCode: exit,
+    startedAt: Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : "",
+  };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Processes that outlive the SSH connection. Each one runs under `setsid nohup` and
+ * keeps `out`, `err`, `pid` and `exit` files in `~/.krova/proc/<id>/` (mode 0700) on
+ * the Cube, so a client that drops can reconnect and read the output from where it stopped.
+ * Nothing runs on the Cube except your command and short shell scripts over this connection.
+ *
+ * Needs `setsid` on the Cube (util-linux and busybox have it) and a POSIX `sh`.
+ * A Cube restart ends its processes; their output files stay.
+ */
+export class CubeProcesses {
+  readonly #exec: ExecFn;
+
+  /** @internal */
+  constructor(exec: ExecFn) {
+    this.#exec = exec;
+  }
+
+  async #script(body: string, args: string[], id?: string): Promise<RawResult> {
+    const line = buildCommand(["sh", "-c", `${LIB}${body}`, "sh", ...args]);
+    const raw = await this.#exec(line, { timeoutMs: SCRIPT_TIMEOUT_MS });
+    if (raw.exitCode === 0) return raw;
+    if (raw.exitCode === EXIT_NOT_FOUND && id !== undefined) throw new ProcessNotFoundError(id);
+    if (raw.exitCode === EXIT_RUNNING && id !== undefined) throw new ProcessRunningError(id);
+    const said = raw.stderr.toString("utf8").trim();
+    throw new SshError(said || `The command on the Cube failed with exit code ${raw.exitCode}.`);
+  }
+
+  async #status(id: string): Promise<ProcessInfo> {
+    assertProcessId(id);
+    const raw = await this.#script(STATUS, [id], id);
+    const info = parseInfo(raw.stdout.toString("utf8").trim());
+    if (!info) throw new SshError("The Cube answered with something that is not a process record.");
+    return info;
+  }
+
+  /**
+   * Run a command that keeps running after this connection closes. `command`, `cwd` and `env`
+   * work as for {@link CubeShell.run}; a string command is run by the login shell. Returns
+   * once the process has a pid. Output goes to files, not to you: read it with `logs`.
+   */
+  async start(
+    command: string | readonly string[],
+    options: StartProcessOptions = {},
+  ): Promise<StartedProcess> {
+    const name = options.name ?? "";
+    assertProcessName(name);
+    const line = buildCommand(command, { cwd: options.cwd, env: options.env });
+    const id = randomBytes(8).toString("hex");
+    const raw = await this.#script(START, [id, name, line], id);
+    const pid = Number.parseInt(raw.stdout.toString("utf8").trim(), 10);
+    if (!Number.isInteger(pid) || pid <= 0) {
+      throw new SshError("The Cube did not report a pid for the new process.");
+    }
+    return { id, pid };
+  }
+
+  /** Every process on the Cube, running or finished. */
+  async list(): Promise<ProcessInfo[]> {
+    const raw = await this.#script(LIST, []);
+    const out: ProcessInfo[] = [];
+    for (const line of raw.stdout.toString("utf8").split("\n")) {
+      const info = line === "" ? undefined : parseInfo(line);
+      if (info) out.push(info);
+    }
+    return out;
+  }
+
+  /**
+   * Read a process's output from a byte offset. Without `follow`, resolves with what is there
+   * now (at most `limitBytes`) and the offset to continue from. With `follow: true`, returns
+   * an async iterable that yields each new chunk and finishes after the process has ended and
+   * its output is read to the end; break out of the loop to stop early. Neither mode needs the
+   * connection that started the process.
+   */
+  logs(
+    id: string,
+    options: LogsOptions & { follow: true },
+  ): AsyncGenerator<LogChunk, void, undefined>;
+  logs(id: string, options?: LogsOptions & { follow?: false }): Promise<LogChunk>;
+  logs(
+    id: string,
+    options: LogsOptions & { follow?: boolean } = {},
+  ): Promise<LogChunk> | AsyncGenerator<LogChunk, void, undefined> {
+    return options.follow ? this.#follow(id, options) : this.#readOnce(id, options);
+  }
+
+  async #read(
+    id: string,
+    options: LogsOptions,
+  ): Promise<{ info: ProcessInfo; data: Buffer; offset: number; limit: number }> {
+    assertProcessId(id);
+    const offset = options.offset ?? 0;
+    const limit = options.limitBytes ?? DEFAULT_LOG_LIMIT_BYTES;
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new TypeError("offset must be a whole number of bytes, 0 or more.");
+    }
+    if (!Number.isSafeInteger(limit) || limit < MIN_LOG_LIMIT_BYTES) {
+      throw new TypeError(`limitBytes must be a whole number of at least ${MIN_LOG_LIMIT_BYTES}.`);
+    }
+    const stream = options.stream ?? "stdout";
+    if (stream !== "stdout" && stream !== "stderr") {
+      throw new TypeError('stream must be "stdout" or "stderr".');
+    }
+    const raw = await this.#script(
+      LOGS,
+      [id, stream === "stderr" ? "err" : "out", String(offset + 1), String(limit)],
+      id,
+    );
+    const cut = raw.stdout.indexOf(0x0a);
+    const info = cut < 0 ? undefined : parseInfo(raw.stdout.subarray(0, cut).toString("utf8"));
+    if (!info) throw new SshError("The Cube answered with something that is not a log read.");
+    return { info, data: raw.stdout.subarray(cut + 1), offset, limit };
+  }
+
+  async #readOnce(id: string, options: LogsOptions): Promise<LogChunk> {
+    const { data, offset } = await this.#read(id, options);
+    const usable = completeUtf8Length(data);
+    return { text: data.subarray(0, usable).toString("utf8"), offset: offset + usable };
+  }
+
+  async *#follow(id: string, options: LogsOptions): AsyncGenerator<LogChunk, void, undefined> {
+    let offset = options.offset ?? 0;
+    for (;;) {
+      const read = await this.#read(id, { ...options, offset });
+      // The state was read before the bytes, so a process that already ended has all its output here.
+      const caughtUp = read.data.length < read.limit;
+      const final = !read.info.running && caughtUp;
+      const usable = final ? read.data.length : completeUtf8Length(read.data);
+      if (usable > 0) {
+        offset += usable;
+        yield { text: read.data.subarray(0, usable).toString("utf8"), offset };
+      }
+      if (final) return;
+      if (usable === 0) await sleep(POLL_INTERVAL_MS);
+    }
+  }
+
+  /**
+   * Resolve with the process's final {@link ProcessInfo} once it has ended. Polls over the
+   * connection. Rejects with {@link WaitTimeoutError} after `timeoutMs` (the process keeps
+   * running), and with {@link ProcessNotFoundError} for an unknown id.
+   */
+  async wait(id: string, options: { timeoutMs?: number } = {}): Promise<ProcessInfo> {
+    assertProcessId(id);
+    const { timeoutMs } = options;
+    if (timeoutMs !== undefined && !(Number.isFinite(timeoutMs) && timeoutMs > 0)) {
+      throw new TypeError("timeoutMs must be a positive number.");
+    }
+    const deadline = timeoutMs === undefined ? Number.POSITIVE_INFINITY : Date.now() + timeoutMs;
+    for (;;) {
+      const info = await this.#status(id);
+      if (!info.running) return info;
+      const left = deadline - Date.now();
+      if (left <= 0) throw new WaitTimeoutError(timeoutMs as number);
+      await sleep(Math.min(POLL_INTERVAL_MS, left));
+    }
+  }
+
+  /**
+   * Send a signal (default `TERM`) to the process's whole group, so its children get it too.
+   * Resolves `true` when a signal was sent and `false` when the process had already ended.
+   * Takes a name such as `TERM`, `KILL`, `HUP` or `SIGINT`, never a number.
+   */
+  async kill(id: string, signal = "TERM"): Promise<boolean> {
+    assertProcessId(id);
+    const name = remoteSignalName(signal);
+    const raw = await this.#script(KILL, [id, name], id);
+    return raw.stdout.toString("utf8").trim() === "sent";
+  }
+
+  /** Delete a finished process's directory and logs. Refuses a running one with {@link ProcessRunningError}. */
+  async remove(id: string): Promise<void> {
+    assertProcessId(id);
+    await this.#script(REMOVE, [id], id);
   }
 }
 

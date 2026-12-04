@@ -1,0 +1,188 @@
+import { spawn } from "node:child_process";
+import { accessSync, constants, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import ssh2 from "ssh2";
+import { type CubeShell, connectSsh } from "../../src/ssh.js";
+
+const { Server, utils } = ssh2;
+
+/**
+ * An in-process ssh2 server on 127.0.0.1 that runs each `exec` request with a
+ * real `/bin/sh`, the way sshd does: the command gets its own process group, a
+ * `signal` request is delivered to that group (sshd uses `killpg`), and closing
+ * the channel kills it. Keys are generated per server and never written anywhere.
+ *
+ * Commands run with `HOME` set to a fresh temp directory, so a test that writes
+ * under `~/.krova` never touches the developer's own home.
+ */
+export interface ShellServer {
+  /** The `HOME` every command sees. Local, so a test can inspect what the SDK wrote. */
+  home: string;
+  /** Every exec command line the server received, in order. */
+  commands: string[];
+  /** Every SSH `signal` request name the server received, in order. */
+  signals: string[];
+  /** A fresh authenticated connection, host key pinned. The caller closes it. */
+  connect(): Promise<CubeShell>;
+  close(): Promise<void>;
+}
+
+export interface ShellServerOptions {
+  /** Tools to leave off `PATH`, to test a Cube that lacks one. The server then sees a PATH of symlinks to the others. */
+  withoutTools?: string[];
+}
+
+// Every tool the SDK's remote scripts use. A server that must lack one gets a
+// PATH made of symlinks to just these.
+const TOOLS = [
+  "sh",
+  "cat",
+  "date",
+  "sleep",
+  "kill",
+  "grep",
+  "tail",
+  "head",
+  "rm",
+  "mkdir",
+  "mv",
+  "basename",
+  "chmod",
+  "printf",
+  "echo",
+  "setsid",
+  "nohup",
+  "true",
+  "false",
+  "env",
+  "seq",
+  "touch",
+  "ls",
+  "wc",
+];
+
+function findOnPath(name: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // not in this directory
+    }
+  }
+  return undefined;
+}
+
+export async function startShellServer(options: ShellServerOptions = {}): Promise<ShellServer> {
+  const hostPair = utils.generateKeyPairSync("ed25519");
+  const clientPair = utils.generateKeyPairSync("ed25519");
+  const parsed = utils.parseKey(clientPair.public);
+  if (parsed instanceof Error) throw parsed;
+  const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
+
+  const home = mkdtempSync(join(tmpdir(), "krova-sdk-home-"));
+  let path = process.env.PATH ?? "";
+  let binDir: string | undefined;
+  if (options.withoutTools && options.withoutTools.length > 0) {
+    binDir = mkdtempSync(join(tmpdir(), "krova-sdk-bin-"));
+    for (const tool of TOOLS) {
+      if (options.withoutTools.includes(tool)) continue;
+      const found = findOnPath(tool);
+      if (found) symlinkSync(found, join(binDir, tool));
+    }
+    path = binDir;
+  }
+
+  const commands: string[] = [];
+  const signals: string[] = [];
+  const connections = new Set<{ end(): void }>();
+
+  const server = new Server({ hostKeys: [hostPair.private] }, (client) => {
+    connections.add(client);
+    client.on("close", () => connections.delete(client));
+    client.on("error", () => {});
+    client.on("authentication", (ctx) => {
+      if (ctx.method !== "publickey" || ctx.key.algo !== allowedKey.type) return ctx.reject();
+      if (!ctx.key.data.equals(allowedKey.getPublicSSH())) return ctx.reject();
+      if (
+        ctx.signature &&
+        allowedKey.verify(ctx.blob as Buffer, ctx.signature, ctx.hashAlgo) !== true
+      ) {
+        return ctx.reject();
+      }
+      ctx.accept();
+    });
+    client.on("ready", () => {
+      client.on("session", (accept) => {
+        const session = accept();
+        let child: ReturnType<typeof spawn> | undefined;
+        const killGroup = (signal: NodeJS.Signals) => {
+          if (child?.pid === undefined) return;
+          try {
+            process.kill(-child.pid, signal);
+          } catch {
+            // already gone
+          }
+        };
+        session.on("signal", (acceptSignal, _reject, info) => {
+          acceptSignal?.();
+          signals.push(info.name);
+          killGroup(`SIG${info.name}` as NodeJS.Signals);
+        });
+        session.on("exec", (acceptExec, _reject, info) => {
+          commands.push(info.command);
+          const stream = acceptExec();
+          child = spawn("/bin/sh", ["-c", info.command], {
+            stdio: "pipe",
+            detached: true,
+            env: { ...process.env, HOME: home, SHELL: "/bin/sh", PATH: path },
+          });
+          child.stdout?.pipe(stream, { end: false });
+          child.stderr?.pipe(stream.stderr, { end: false });
+          stream.pipe(child.stdin as NodeJS.WritableStream);
+          child.stdin?.on("error", () => {});
+          child.on("close", (code, signal) => {
+            if (signal) stream.exit(signal.replace(/^SIG/, ""));
+            else stream.exit(code ?? 1);
+            stream.end();
+          });
+          stream.on("close", () => killGroup("SIGKILL"));
+        });
+      });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const hostKeys = [
+    { type: "ssh-ed25519", key: (hostPair.public.trim().split(/\s+/)[1] as string) ?? "" },
+  ];
+
+  const open = new Set<CubeShell>();
+  return {
+    home,
+    commands,
+    signals,
+    async connect() {
+      const shell = await connectSsh({
+        host: "127.0.0.1",
+        port,
+        username: "root",
+        privateKey: clientPair.private,
+        hostKeys,
+      });
+      open.add(shell);
+      return shell;
+    },
+    async close() {
+      for (const shell of open) await shell.close();
+      for (const c of connections) c.end();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(home, { recursive: true, force: true });
+      if (binDir) rmSync(binDir, { recursive: true, force: true });
+    },
+  };
+}

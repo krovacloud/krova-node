@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { type CubeShell, SshError } from "../src/ssh.js";
+import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
+
+// Live output: `run` callbacks and `spawn`, against a real /bin/sh behind an
+// in-process ssh2 server.
+
+let server: ShellServer;
+let shell: CubeShell;
+
+before(async () => {
+  server = await startShellServer();
+  shell = await server.connect();
+});
+
+after(async () => {
+  await server.close();
+});
+
+const readAll = async (stream: NodeJS.ReadableStream): Promise<string> => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
+  return Buffer.concat(chunks).toString("utf8");
+};
+
+test("run: onStdout gets each chunk while the command is still running", async () => {
+  let finished = false;
+  let sawFirstBeforeFinish = false;
+  const seen: string[] = [];
+  const result = await shell
+    .run("echo one; sleep 0.4; echo two", {
+      onStdout: (chunk) => {
+        seen.push(chunk);
+        if (chunk.includes("one")) sawFirstBeforeFinish = !finished;
+      },
+    })
+    .finally(() => {
+      finished = true;
+    });
+  assert.equal(sawFirstBeforeFinish, true);
+  assert.equal(seen.join(""), "one\ntwo\n");
+  assert.ok(seen.length >= 2, "the two lines arrive as separate chunks");
+  assert.equal(result.stdout, "one\ntwo\n");
+  assert.equal(result.exitCode, 0);
+});
+
+test("run: onStderr gets stderr and onStdout does not", async () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const result = await shell.run("echo to-out; echo to-err >&2; exit 2", {
+    onStdout: (c) => out.push(c),
+    onStderr: (c) => err.push(c),
+  });
+  assert.equal(out.join(""), "to-out\n");
+  assert.equal(err.join(""), "to-err\n");
+  assert.equal(result.stdout, "to-out\n");
+  assert.equal(result.stderr, "to-err\n");
+  assert.equal(result.exitCode, 2);
+});
+
+test("run: a multi-byte character split across chunks arrives whole", async () => {
+  const out: string[] = [];
+  const result = await shell.run("printf '\\303'; sleep 0.3; printf '\\251'", {
+    onStdout: (c) => out.push(c),
+  });
+  assert.equal(out.join(""), "é");
+  assert.ok(!out.join("").includes("�"));
+  assert.equal(result.stdout, "é");
+});
+
+test("run: a callback that throws rejects the run with that error and the connection survives", async () => {
+  const boom = new Error("callback failed");
+  await assert.rejects(
+    shell.run("echo hi; sleep 5", {
+      onStdout: () => {
+        throw boom;
+      },
+    }),
+    (err: unknown) => err === boom,
+  );
+  assert.equal((await shell.run("echo still-here")).stdout, "still-here\n");
+});
+
+test("run without callbacks is unchanged", async () => {
+  assert.deepEqual(await shell.run("echo plain"), { stdout: "plain\n", stderr: "", exitCode: 0 });
+});
+
+test("spawn: stdout and stderr are separate streams and wait gives the exit code", async () => {
+  const proc = await shell.spawn("echo to-out; echo to-err >&2; exit 3");
+  const [out, err, done] = await Promise.all([
+    readAll(proc.stdout),
+    readAll(proc.stderr),
+    proc.wait(),
+  ]);
+  assert.equal(out, "to-out\n");
+  assert.equal(err, "to-err\n");
+  assert.deepEqual(done, { exitCode: 3 });
+});
+
+test("spawn: write and closeStdin feed the command's stdin", async () => {
+  const proc = await shell.spawn("cat");
+  const out = readAll(proc.stdout);
+  await proc.write("abc ");
+  await proc.write(new Uint8Array([100, 101, 102]));
+  proc.closeStdin();
+  assert.equal(await out, "abc def");
+  assert.deepEqual(await proc.wait(), { exitCode: 0 });
+});
+
+test("spawn: output arrives before the command ends", async () => {
+  const proc = await shell.spawn("echo first; sleep 0.5; echo second");
+  let finished = false;
+  const done = proc.wait().finally(() => {
+    finished = true;
+  });
+  const chunks: string[] = [];
+  let firstWhileRunning = false;
+  proc.stdout.on("data", (c: Buffer) => {
+    chunks.push(c.toString("utf8"));
+    if (chunks.length === 1) firstWhileRunning = !finished;
+  });
+  await done;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(firstWhileRunning, true);
+  assert.equal(chunks.join(""), "first\nsecond\n");
+});
+
+test("spawn: an argv array is quoted, and cwd and env apply", async () => {
+  const proc = await shell.spawn(["sh", "-c", 'printf "%s|%s" "$FOO" "$PWD"'], {
+    cwd: "/",
+    env: { FOO: "a b'c$(echo pwned)" },
+  });
+  assert.equal(await readAll(proc.stdout), "a b'c$(echo pwned)|/");
+  await proc.wait();
+});
+
+test("spawn: kill sends the signal and wait reports it", async () => {
+  const before = server.signals.length;
+  const proc = await shell.spawn("sleep 30");
+  proc.kill("TERM");
+  const done = await proc.wait();
+  assert.equal(done.exitCode, null);
+  // ssh2 reports the exit signal with a SIG prefix, here and in `run`.
+  assert.equal(done.signal, "SIGTERM");
+  assert.deepEqual(server.signals.slice(before), ["TERM"]);
+});
+
+test("spawn: kill defaults to TERM and takes a SIG prefix", async () => {
+  const before = server.signals.length;
+  const a = await shell.spawn("sleep 30");
+  a.kill();
+  await a.wait();
+  const b = await shell.spawn("sleep 30");
+  b.kill("SIGINT");
+  await b.wait();
+  assert.deepEqual(server.signals.slice(before), ["TERM", "INT"]);
+});
+
+test("spawn: kill refuses a signal name that is not an SSH signal", async () => {
+  const proc = await shell.spawn("sleep 30");
+  assert.throws(() => proc.kill("NOPE"), TypeError);
+  assert.throws(() => proc.kill("TERM; rm -rf /"), TypeError);
+  proc.kill("KILL");
+  await proc.wait();
+});
+
+test("spawn: kill after closeStdin says so instead of doing nothing", async () => {
+  const proc = await shell.spawn("sleep 30");
+  proc.closeStdin();
+  assert.throws(() => proc.kill("TERM"), SshError);
+  // The sleep ends when the server closes the connection at the end of this file.
+});
+
+test("spawn: a bad env name is refused before anything is sent", async () => {
+  const count = server.commands.length;
+  await assert.rejects(shell.spawn("true", { env: { "A;B": "1" } }), TypeError);
+  assert.equal(server.commands.length, count);
+});
+
+test("spawn: wait still resolves when nobody reads the streams of a short command", async () => {
+  const proc = await shell.spawn("echo small");
+  assert.deepEqual(await proc.wait(), { exitCode: 0 });
+});
