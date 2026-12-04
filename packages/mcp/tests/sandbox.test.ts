@@ -375,11 +375,13 @@ describe("list_cubes: labels", () => {
     assert.deepEqual(url.searchParams.getAll("label"), ["team=ml", "env=ci"]);
   });
 
-  it("sends no query without labels, or with an empty map", async () => {
+  it("sends no label term without labels, or with an empty map", async () => {
     for (const args of [{ spaceId: "space_abc" }, { spaceId: "space_abc", labels: {} }]) {
       reply(200, { cubes: [], pagination: {} });
       await runTool(findTool("list_cubes"), client(), args, ctx);
-      assert.equal(requests[0]!.url, "/spaces/space_abc/cubes");
+      const url = new URL(requests[0]!.url, "http://x");
+      assert.equal(url.pathname, "/spaces/space_abc/cubes");
+      assert.equal(url.searchParams.has("label"), false);
     }
   });
 

@@ -226,25 +226,26 @@ describe("list_cubes", () => {
     ];
     mock.handle((_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ data: cubes }));
+      res.end(JSON.stringify({ cubes, pagination: { page: 1, limit: 100, total: 2, totalPages: 1 } }));
     });
 
     const result = await runTool(findTool("list_cubes"), makeClient(mock.baseUrl), { spaceId: "space_abc" }, ctx);
 
     assert.equal(result.isError, undefined);
-    const payload = JSON.parse(result.content[0]!.text) as { data: typeof cubes };
-    assert.deepEqual(payload.data, cubes);
+    const payload = JSON.parse(result.content[0]!.text) as { cubes: typeof cubes };
+    assert.deepEqual(payload.cubes, cubes);
 
     const req = mock.requests[0]!;
     assert.equal(req.method, "GET");
-    assert.equal(req.url, "/spaces/space_abc/cubes");
+    // Every page is read, 100 at a time (see list-cubes-paging.test.ts).
+    assert.equal(req.url, "/spaces/space_abc/cubes?page=1&limit=100");
     assert.equal(req.headers["x-api-key"], "kro_test_key");
   });
 
   it("falls back to the default space id from context", async () => {
     mock.handle((_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ data: [] }));
+      res.end(JSON.stringify({ cubes: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0 } }));
     });
 
     const result = await runTool(
@@ -255,7 +256,7 @@ describe("list_cubes", () => {
     );
 
     assert.equal(result.isError, undefined);
-    assert.equal(mock.requests[0]!.url, "/spaces/space_default/cubes");
+    assert.equal(mock.requests[0]!.url, "/spaces/space_default/cubes?page=1&limit=100");
   });
 
   it("errors when no spaceId is available", async () => {

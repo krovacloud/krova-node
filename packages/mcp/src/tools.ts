@@ -209,14 +209,38 @@ export const TOOLS: ToolDef[] = [
     name: "list_cubes",
     title: "List Cubes",
     description:
-      "List all Cubes (Firecracker microVMs) in a Krova Cloud Space, or only those with given labels. Each Cube shows deleteAt, deleteWhenStopped, idleAction and sandbox, which say whether and when Krova deletes it, with its disk.",
+      "List every Cube (Firecracker microVM) in a Krova Cloud Space, or only those with given labels; it reads all pages for you. Pass page or limit to read just one page and get its pagination (the API returns 10 per page unless limit says otherwise, at most 100). Each Cube shows deleteAt, deleteWhenStopped, idleAction and sandbox, which say whether and when Krova deletes it, with its disk.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: { ...spaceIdField, labels: labelFilterField },
-    handler: (client, args, ctx) =>
-      client.cubes.list(
-        resolveSpaceId(args.spaceId, ctx),
-        args.labels ? { labels: args.labels } : undefined,
-      ),
+    inputSchema: {
+      ...spaceIdField,
+      labels: labelFilterField,
+      page: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Read only this page, counting from 1. Omit page and limit to list every Cube."),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Cubes per page, 1 to 100. Omit page and limit to list every Cube."),
+    },
+    handler: async (client, args, ctx) => {
+      const spaceId = resolveSpaceId(args.spaceId, ctx);
+      const labels = args.labels ? { labels: args.labels } : {};
+      // One page when the caller asked for one, with the pagination to go on from.
+      if (args.page !== undefined || args.limit !== undefined) {
+        return client.cubes.list(spaceId, {
+          ...labels,
+          ...(args.page !== undefined ? { page: args.page } : {}),
+          ...(args.limit !== undefined ? { limit: args.limit } : {}),
+        });
+      }
+      return { cubes: await client.cubes.listAll(spaceId, labels) };
+    },
   }),
   defineTool({
     name: "get_cube",

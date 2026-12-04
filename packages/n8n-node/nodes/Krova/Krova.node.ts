@@ -156,11 +156,29 @@ export class Krova implements INodeType {
 						name: 'List',
 						value: 'list',
 						action: 'List cubes',
-						description: 'List all Cubes in a Space',
+						description:
+							'List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a cubes list and its pagination. With Return All off, one request returns up to Limit Cubes, at most 100.',
 						routing: {
 							request: {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes',
+							},
+							operations: {
+								pagination: {
+									type: 'generic',
+									properties: {
+										// Each response is one item, `{ cubes, pagination }`. Ask for the
+										// next page until the one just read was the last.
+										continue:
+											'={{ ($response.body?.pagination?.page ?? 0) < ($response.body?.pagination?.totalPages ?? 0) }}',
+										request: {
+											qs: {
+												page: '={{ ($response.body?.pagination?.page ?? 0) + 1 }}',
+												limit: 100,
+											},
+										},
+									},
+								},
 							},
 						},
 					},
@@ -251,6 +269,30 @@ export class Krova implements INodeType {
 						operation: ['get', 'delete', 'extend', 'power-off', 'restart', 'setTerminationProtection', 'wake'],
 					},
 				},
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: List fields
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Return All',
+				name: 'returnAll',
+				type: 'boolean',
+				default: true,
+				description: 'Whether to return all results or only up to a given limit',
+				displayOptions: { show: { resource: ['cube'], operation: ['list'] } },
+				routing: { send: { paginate: '={{ $value }}' } },
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				default: 50,
+				typeOptions: { minValue: 1, numberStepSize: 1 },
+				description: 'Max number of results to return',
+				displayOptions: { show: { resource: ['cube'], operation: ['list'], returnAll: [false] } },
+				// The API gives at most 100 Cubes on a page, so a larger Limit is sent as 100.
+				routing: { send: { type: 'query', property: 'limit', value: '={{ Math.min($value, 100) }}' } },
 			},
 
 			// ------------------------------------------------------------------
