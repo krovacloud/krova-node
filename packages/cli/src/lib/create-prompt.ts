@@ -115,7 +115,8 @@ export interface CreateAnswers {
   region?: string;
   vcpu: string;
   ram: string;
-  disk: string;
+  /** Unset when the Cube is created from a snapshot and no size was given: the API uses the source Cube's disk. */
+  disk?: string;
 }
 
 export interface PromptDeps {
@@ -294,7 +295,10 @@ export async function promptCreate(given: CreateGiven, deps: PromptDeps): Promis
   const region = given.region ?? (await askRegion(io, catalog));
   const vcpu = given.vcpu ?? (await askSize(io, "vCPUs", DEFAULT_RESOURCES.vcpu));
   const ram = given.ram ?? (await askSize(io, "RAM in GB", DEFAULT_RESOURCES.ram));
-  const disk = given.disk ?? (await askSize(io, "Disk in GB", DEFAULT_RESOURCES.disk));
+  // From a snapshot the disk is the source Cube's unless a size was given, so it is not asked.
+  const disk =
+    given.disk ??
+    (given.snapshotId ? undefined : await askSize(io, "Disk in GB", DEFAULT_RESOURCES.disk));
   const sshKey = given.sshKey ?? (await askSshKey(io, keyFiles));
   return {
     name,
@@ -304,7 +308,7 @@ export async function promptCreate(given: CreateGiven, deps: PromptDeps): Promis
     ...(region ? { region } : {}),
     vcpu,
     ram,
-    disk,
+    ...(disk !== undefined ? { disk } : {}),
   };
 }
 
@@ -317,7 +321,7 @@ export function summarize(
     a.region ? `region ${a.region}` : "region chosen by Krova",
     `${a.vcpu} vCPU`,
     `${a.ram} GB RAM`,
-    `${a.disk} GB disk`,
+    a.disk === undefined ? "disk from the source Cube" : `${a.disk} GB disk`,
   ];
   return `Create cube "${a.name}" (${parts.join(", ")})`;
 }

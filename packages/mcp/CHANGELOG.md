@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Create from a snapshot and templates. `create_cube` takes `snapshotId` (a snapshot or template) in place of `image`: it sends exactly one of the two and refuses both, or neither, before calling the API, and `diskGb` must be at least what the snapshot needs. `list_templates` (`spaceId?`) lists the Space's templates and is read-only; a template is deleted with its source Cube, so each one names the Cube it came from. Not live yet: these need the krova-cloud change to be deployed, and have not run against the live API.
+- Create from a snapshot and templates. `create_cube` takes `snapshotId` (a snapshot or template) in place of `image`: it sends exactly one of the two and refuses both, or neither, before calling the API, and `diskGb` is optional with a snapshot (it defaults to the source Cube's disk and cannot be smaller) but still required with an image. `list_templates` (`spaceId?`) lists the Space's templates and is read-only; a template is deleted with its source Cube, so each one names the Cube it came from. Not live yet: these need the krova-cloud change to be deployed, and have not run against the live API.
 
 - Sandbox options on `create_cube`: `sandbox`, `deleteAfter` (whole minutes, 5 to 43200, rejected by the schema outside that range), `deleteWhenStopped`, `idleTimeoutMinutes`, `idleAction` and `labels`. The description says a sandbox deletes itself, and the tool keeps `destructiveHint: true`. `idleTimeoutMinutes` is new here, because `idleAction: "delete"` needs it.
 

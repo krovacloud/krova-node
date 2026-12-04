@@ -214,7 +214,6 @@
     "DELETE /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings/{mappingId}": { "sdk": "tcpMappings.delete", "cli": "tcp rm", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/wake": { "sdk": "cubes.wake", "cli": "cubes wake", "fields": {} },
     "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": {} },
-    "DELETE /spaces/{spaceId}/templates/{snapshotId}": { "sdk": "templates.delete", "cli": "templates delete", "fields": {} },
     "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },
     "POST /spaces/{spaceId}/webhooks": {
       "sdk": "webhooks.create",

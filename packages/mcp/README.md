@@ -193,7 +193,7 @@ The backup tools need the **Backups** permissions on the API key's member: View 
 | --- | --- | --- |
 | `name` | string | Human-readable Cube name. |
 | `image` | string? | OS image slug — see `list_images`. `ubuntu-24.04`, `ubuntu-24.04-docker`, `debian-13` or `debian-13-docker`. Send this or `snapshotId`, not both. |
-| `snapshotId` | string? | Create the Cube from this snapshot or template (see `list_snapshots` and `list_templates`) instead of from an image. The Cube takes the snapshot's image, and `diskGb` must be at least what the snapshot needs. Send this or `image`, not both. |
+| `snapshotId` | string? | Create the Cube from this snapshot or template (see `list_snapshots` and `list_templates`) instead of from an image. The Cube takes the snapshot's image, and `diskGb` is optional then: it defaults to the source Cube's disk and cannot be smaller. Send this or `image`, not both. |
 | `region` | string? | Optional region slug — see `list_regions`. Omit to let Krova Cloud auto-select a region with capacity. |
 | `vcpu` | integer | Number of virtual CPUs. Default per-space cap 16 (can be raised for your space). |
 | `ramGb` | integer | RAM in whole GiB. Default per-space cap 32 GB (raisable for your space). |

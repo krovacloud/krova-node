@@ -39,6 +39,23 @@ test("buildCreateBody sends snapshotId in place of image", () => {
   });
 });
 
+test("buildCreateBody from a snapshot without a disk size sends none, so the API uses the source's", () => {
+  const body = buildCreateBody({ name: "web", snapshotId: "snap_1", sshKey: KEY, vcpu: "1", ram: "2" });
+  assert.deepEqual(body, {
+    name: "web",
+    snapshotId: "snap_1",
+    sshPublicKey: KEY,
+    resources: { vcpu: 1, ramGb: 2 },
+  });
+});
+
+test("buildCreateBody from an image still needs a disk size", () => {
+  assert.throws(
+    () => buildCreateBody({ name: "web", image: "ubuntu-24.04", sshKey: KEY, vcpu: "1", ram: "1" }),
+    /--disk is required unless --from-snapshot is given/,
+  );
+});
+
 test("buildCreateBody refuses an image together with a snapshot, and neither of them", () => {
   const base = { name: "web", sshKey: KEY, vcpu: "1", ram: "1", disk: "10" };
   assert.throws(
@@ -75,22 +92,35 @@ const catalog: CatalogSource = {
 };
 const keyFiles: KeyFiles = { home: "/home/ana", readFile: async () => KEY };
 
-test("promptCreate with a snapshot never asks for an image", async () => {
-  const io = scriptedIO(["web", "1", "", "", "", KEY]); // name, region, vcpu, ram, disk, key
+test("promptCreate with a snapshot never asks for an image or a disk size", async () => {
+  const io = scriptedIO(["web", "1", "", "", KEY]); // name, region, vcpu, ram, key
   const answers = await promptCreate(
     { snapshotId: "snap_1" },
     { io, catalog, keyFiles },
   );
   assert.equal(answers.snapshotId, "snap_1");
   assert.equal(answers.image, undefined);
-  assert.ok(!io.asked.some((q) => q.startsWith("Image")));
-  assert.equal(buildCreateBody(answers).snapshotId, "snap_1");
+  assert.equal(answers.disk, undefined);
+  assert.ok(!io.asked.some((q) => q.startsWith("Image") || q.startsWith("Disk")));
+  const body = buildCreateBody(answers);
+  assert.equal(body.snapshotId, "snap_1");
+  assert.deepEqual(body.resources, { vcpu: 1, ramGb: 1 });
+});
+
+test("promptCreate with a snapshot still uses a disk size given as a flag", async () => {
+  const io = scriptedIO(["web", "1", "", "", KEY]);
+  const answers = await promptCreate({ snapshotId: "snap_1", disk: "40" }, { io, catalog, keyFiles });
+  assert.equal(answers.disk, "40");
 });
 
 test("summarize says the Cube comes from the snapshot", () => {
   assert.equal(
     summarize({ name: "web", snapshotId: "snap_1", region: "fra", vcpu: "2", ram: "4", disk: "10" }),
     'Create cube "web" (from snapshot snap_1, region fra, 2 vCPU, 4 GB RAM, 10 GB disk)',
+  );
+  assert.equal(
+    summarize({ name: "web", snapshotId: "snap_1", region: "fra", vcpu: "2", ram: "4" }),
+    'Create cube "web" (from snapshot snap_1, region fra, 2 vCPU, 4 GB RAM, disk from the source Cube)',
   );
 });
 
@@ -135,17 +165,15 @@ before(async () => {
         templates: [
           snapshot(),
           snapshot({ id: "snap_2", name: "second", sourceCubeId: "cube_3", sizeBytes: null }),
-          // A template is deleted with its source Cube, so the API always sets sourceCubeId.
-          // If an older API leaves it out, the column is blank; it never claims the Cube is deleted.
-          { ...snapshot({ id: "snap_3", name: "bare" }), sourceCubeId: undefined },
         ],
       });
     }
-    if (req.method === "DELETE" && url === "/api/v1/spaces/space_1/templates/snap_1") {
+    // There is no templates DELETE route: a template goes through its source Cube's snapshot DELETE.
+    if (req.method === "DELETE" && url === "/api/v1/spaces/space_1/cubes/cube_1/snapshots/snap_1") {
       return json(res, 200, { success: true });
     }
-    if (req.method === "DELETE" && url === "/api/v1/spaces/space_1/templates/snap_x") {
-      return json(res, 404, { error: "Template not found." });
+    if (req.method === "DELETE" && url === "/api/v1/spaces/space_1/cubes/cube_3/snapshots/snap_2") {
+      return json(res, 404, { error: "Snapshot not found." });
     }
     json(res, 404, { error: `no route for ${req.method} ${url}` });
   });
@@ -193,6 +221,18 @@ test("cubes create --from-snapshot posts snapshotId and needs no --image", async
     resources: { vcpu: 1, ramGb: 1, diskGb: 20 },
   });
   assert.match(out, /Created cube cube_2 \(pending\)/);
+});
+
+test("cubes create --from-snapshot without --disk sends no diskGb", async () => {
+  seen.length = 0;
+  await runCreate(["--name", "from-template", "--from-snapshot", "snap_1", "--ssh-key", KEY], noPrompts);
+  const [post] = writes();
+  assert.deepEqual(JSON.parse(post?.body as string), {
+    name: "from-template",
+    snapshotId: "snap_1",
+    sshPublicKey: KEY,
+    resources: { vcpu: 1, ramGb: 1 },
+  });
 });
 
 test("cubes create --from-snapshot with --image is refused before any request", async () => {
@@ -252,29 +292,30 @@ test("templates list shows each template with its source Cube", async () => {
   assert.match(lines[0] as string, /^ID\s+NAME\s+STATUS\s+SIZE \(BYTES\)\s+SOURCE CUBE\s+CREATED$/);
   assert.match(lines[1] as string, /^snap_1\s+base\s+completed\s+2048\s+cube_1\s+2026-12-04T10:00:00\.000Z$/);
   assert.match(lines[2] as string, /^snap_2\s+second\s+completed\s+cube_3\s+2026-12-04T10:00:00\.000Z$/);
-  assert.match(lines[3] as string, /^snap_3\s+bare\s+completed\s+2048\s+2026-12-04T10:00:00\.000Z$/);
   assert.ok(!run.stdout.includes("(deleted)"));
 });
 
 test("templates list --json prints the templates", async () => {
   const run = await runCli(api.baseUrl, ["templates", "list", "--json"]);
-  const list = JSON.parse(run.stdout) as Array<{ id: string; sourceCubeId?: string }>;
+  const list = JSON.parse(run.stdout) as Array<{ id: string; sourceCubeId: string }>;
   assert.deepEqual(
     list.map((t) => [t.id, t.sourceCubeId]),
     [
       ["snap_1", "cube_1"],
       ["snap_2", "cube_3"],
-      ["snap_3", undefined],
     ],
   );
 });
 
-test("templates delete removes the template", async () => {
+test("templates delete finds the template's Cube in the list and deletes through its snapshot route", async () => {
   seen.length = 0;
   const run = await runCli(api.baseUrl, ["templates", "delete", "snap_1", "--yes"]);
   assert.equal(run.code, 0, run.stderr);
+  assert.equal(seen[0]?.method, "GET");
+  assert.equal(seen[0]?.url, "/api/v1/spaces/space_1/templates");
+  assert.equal(writes().length, 1);
   assert.equal(writes()[0]?.method, "DELETE");
-  assert.equal(writes()[0]?.url, "/api/v1/spaces/space_1/templates/snap_1");
+  assert.equal(writes()[0]?.url, "/api/v1/spaces/space_1/cubes/cube_1/snapshots/snap_1");
   assert.match(run.stdout, /Deleted template snap_1/);
 });
 
@@ -283,8 +324,16 @@ test("templates delete --json prints the id and the result", async () => {
   assert.deepEqual(JSON.parse(run.stdout), { id: "snap_1", result: "deleted" });
 });
 
-test("templates delete exits non-zero with the API's message for an unknown template", async () => {
+test("templates delete of an id that is not a template stops before deleting anything", async () => {
+  seen.length = 0;
   const run = await runCli(api.baseUrl, ["templates", "delete", "snap_x", "--yes"]);
   assert.notEqual(run.code, 0);
-  assert.match(run.stderr, /Template not found/);
+  assert.match(run.stderr, /No template snap_x/);
+  assert.equal(writes().length, 0);
+});
+
+test("templates delete exits non-zero with the API's message when the delete is refused", async () => {
+  const run = await runCli(api.baseUrl, ["templates", "delete", "snap_2", "--yes"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /Snapshot not found/);
 });

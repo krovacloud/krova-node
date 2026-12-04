@@ -26,7 +26,7 @@ export function templatesCommand(): Command {
           t.name,
           t.status,
           t.sizeBytes == null ? "" : String(t.sizeBytes),
-          t.sourceCubeId ?? "",
+          t.sourceCubeId,
           t.createdAt,
         ]),
       );
@@ -41,13 +41,22 @@ export function templatesCommand(): Command {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
+      // The API has no templates DELETE: a template is deleted through its source Cube's
+      // snapshot route, so find the template in the list to learn which Cube that is.
+      // Looking it up also means an id that is not a template is never deleted.
+      const template = (await client.templates.list(space)).find((t) => t.id === snapshotId);
+      if (!template) {
+        throw new Error(
+          `No template ${snapshotId} in this Space (see \`krova templates list\`). To delete an ordinary snapshot, use \`krova snapshots rm\`.`,
+        );
+      }
       if (shouldConfirm(opts)) {
         const ok = await confirm(
           `Delete template ${snapshotId}? This is permanent and cannot be undone. [y/N] `,
         );
         if (!ok) return printAborted(rt.json);
       }
-      await client.templates.delete(space, snapshotId);
+      await client.templates.delete(space, template);
       if (rt.json) return printJSON({ id: snapshotId, result: "deleted" });
       process.stdout.write(`Deleted template ${snapshotId}\n`);
     });

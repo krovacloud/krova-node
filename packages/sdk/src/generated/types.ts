@@ -842,13 +842,13 @@ export interface paths {
                         /** @description Region slug from /v1/regions (optional). */
                         region?: string;
                         resources: {
-                            diskGb: number;
+                            diskGb?: number;
                             ramGb: number;
                             vcpu: number;
                         };
                         /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
                         sandbox?: boolean;
-                        /** @description Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create. */
+                        /** @description Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error), and image is optional when snapshotId is given. resources.diskGb is optional too: it defaults to the source Cube's disk and can't be smaller. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create. */
                         snapshotId?: string;
                         /** @description SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com. */
                         sshPublicKey: string;
@@ -2449,7 +2449,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Template list */
+                /** @description Template list, newest first, not paged */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2465,48 +2465,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/spaces/{spaceId}/templates/{snapshotId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a template */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    spaceId: string;
-                    snapshotId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Deleted */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            success: boolean;
-                        };
-                    };
-                };
-                404: components["responses"]["NotFound"];
-            };
-        };
         options?: never;
         head?: never;
         patch?: never;
@@ -3129,16 +3087,19 @@ export interface components {
          */
         Snapshot: {
             /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: date-time */
             createdAt: string;
             cubeId: string;
             id: string;
             /** @description True when the snapshot is a template: a snapshot kept for creating new Cubes from. Retention and automatic pruning never remove a template. */
-            isTemplate?: boolean;
+            isTemplate: boolean;
             kind: string;
             name: string;
             sizeBytes: number | null;
             /** @description The Cube the snapshot was taken from. Always set: a template is deleted together with its source Cube. */
-            sourceCubeId?: string;
+            sourceCubeId: string;
+            spaceId?: string;
             status: string;
         };
         /**

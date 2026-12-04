@@ -1091,6 +1091,11 @@
           "status": "complete"
         },
         "properties": {
+          "completedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -1119,6 +1124,9 @@
             "description": "The Cube the snapshot was taken from. Always set: a template is deleted together with its source Cube.",
             "type": "string"
           },
+          "spaceId": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
           }
@@ -1126,10 +1134,12 @@
         "required": [
           "id",
           "cubeId",
+          "sourceCubeId",
           "name",
           "sizeBytes",
           "status",
           "kind",
+          "isTemplate",
           "createdAt"
         ],
         "type": "object"
@@ -2620,8 +2630,7 @@
                     },
                     "required": [
                       "vcpu",
-                      "ramGb",
-                      "diskGb"
+                      "ramGb"
                     ],
                     "type": "object"
                   },
@@ -2630,7 +2639,7 @@
                     "type": "boolean"
                   },
                   "snapshotId": {
-                    "description": "Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create.",
+                    "description": "Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error), and image is optional when snapshotId is given. resources.diskGb is optional too: it defaults to the source Cube's disk and can't be smaller. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create.",
                     "type": "string"
                   },
                   "sshPublicKey": {
@@ -5273,59 +5282,10 @@
                 }
               }
             },
-            "description": "Template list"
+            "description": "Template list, newest first, not paged"
           }
         },
         "summary": "List the Space's templates",
-        "tags": [
-          "Templates"
-        ]
-      }
-    },
-    "/spaces/{spaceId}/templates/{snapshotId}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "snapshotId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "success"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Deleted"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "summary": "Delete a template",
         "tags": [
           "Templates"
         ]

@@ -152,7 +152,8 @@ export interface CreateBodyInput {
   sshKey: string;
   vcpu: string;
   ram: string;
-  disk: string;
+  /** Disk in GB. Optional with `snapshotId`: the API then uses the source Cube's disk. */
+  disk?: string;
   region?: string;
   userData?: string;
   terminationProtection?: boolean;
@@ -190,6 +191,9 @@ export function buildCreateBody(input: CreateBodyInput): Record<string, unknown>
   if (!input.image && !input.snapshotId) {
     throw new Error("--image is required unless --from-snapshot is given.");
   }
+  if (input.disk === undefined && !input.snapshotId) {
+    throw new Error("--disk is required unless --from-snapshot is given.");
+  }
   const body: Record<string, unknown> = {
     name: input.name,
     ...(input.snapshotId ? { snapshotId: input.snapshotId } : { image: input.image }),
@@ -197,7 +201,8 @@ export function buildCreateBody(input: CreateBodyInput): Record<string, unknown>
     resources: {
       vcpu: posInt("vcpu", input.vcpu),
       ramGb: posInt("ram", input.ram),
-      diskGb: posInt("disk", input.disk),
+      // From a snapshot, no size means "the source Cube's disk"; the API refuses anything smaller.
+      ...(input.disk !== undefined ? { diskGb: posInt("disk", input.disk) } : {}),
     },
   };
   if (input.region) body.region = input.region;
@@ -256,7 +261,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     .option("--ssh-key <key>", "SSH public key written to authorized_keys")
     .option("--vcpu <n>", "number of vCPUs", DEFAULT_RESOURCES.vcpu)
     .option("--ram <gb>", "RAM in GB", DEFAULT_RESOURCES.ram)
-    .option("--disk <gb>", "disk size in GB (with --from-snapshot, at least what the snapshot needs)", DEFAULT_RESOURCES.disk)
+    .option("--disk <gb>", "disk size in GB (with --from-snapshot, defaults to the source Cube's disk and cannot be smaller)", DEFAULT_RESOURCES.disk)
     .option("--region <slug>", "region slug (see `krova regions`)")
     .option("--user-data <script>", "cloud-init script")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
@@ -320,7 +325,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
         sshKey: string;
         vcpu: string;
         ram: string;
-        disk: string;
+        disk?: string;
         region?: string;
       }) =>
         buildCreateBody({
@@ -376,7 +381,12 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
           sshKey: opts.sshKey,
           vcpu: opts.vcpu,
           ram: opts.ram,
-          disk: opts.disk,
+          // From a snapshot the default 10 GB would be refused when the source disk is larger,
+          // so a size that was not typed is left for the API to take from the source Cube.
+          disk:
+            opts.fromSnapshot !== undefined && cmd.getOptionValueSource("disk") === "default"
+              ? undefined
+              : opts.disk,
           region: opts.region,
         });
       }

@@ -7,7 +7,8 @@ import { KrovaClient, KrovaError, type Snapshot } from "../src/index.js";
 // Create from a snapshot and snapshot templates. The krova-cloud routes are not
 // deployed when this is written, so the mock API below stands in for the shapes
 // the rulings fix: `snapshotId` on `POST /cubes`, `PATCH .../snapshots/{id}`
-// with `{ isTemplate }`, `GET /templates` and `DELETE /templates/{id}`.
+// with `{ isTemplate }` returning `{ snapshot }`, and `GET /templates` returning `{ templates }`.
+// A template is deleted with the existing snapshot DELETE; there is no templates DELETE route.
 
 type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void;
 
@@ -54,6 +55,7 @@ function record(status: number, payload: unknown) {
 
 const snapshot: Snapshot = {
   id: "snap_1",
+  spaceId: "space_1",
   cubeId: "cube_1",
   sourceCubeId: "cube_1",
   name: "base",
@@ -62,6 +64,7 @@ const snapshot: Snapshot = {
   kind: "manual",
   isTemplate: true,
   createdAt: "2026-12-04T10:00:00.000Z",
+  completedAt: "2026-12-04T10:05:00.000Z",
 };
 
 test("cubes.create from a snapshot sends snapshotId and no image", async () => {
@@ -71,7 +74,8 @@ test("cubes.create from a snapshot sends snapshotId and no image", async () => {
     {
       name: "from-template",
       snapshotId: "snap_1",
-      resources: { vcpu: 1, ramGb: 1, diskGb: 10 },
+      // diskGb is optional with a snapshot: it defaults to the source Cube's disk.
+      resources: { vcpu: 1, ramGb: 1 },
       sshPublicKey: "ssh-ed25519 AAAA",
     },
     { idempotencyKey: "k-1" },
@@ -82,6 +86,7 @@ test("cubes.create from a snapshot sends snapshotId and no image", async () => {
   const body = JSON.parse(seen.body ?? "");
   assert.equal(body.snapshotId, "snap_1");
   assert.equal("image" in body, false);
+  assert.deepEqual(body.resources, { vcpu: 1, ramGb: 1 });
 });
 
 test("cubes.create refuses image together with snapshotId before sending anything", async () => {
@@ -144,18 +149,49 @@ test("templates.list returns an empty array when there are none", async () => {
   assert.deepEqual(await client().templates.list("space_1"), []);
 });
 
-test("templates.delete DELETEs the template", async () => {
+// There is no templates DELETE route: a template goes through the snapshot DELETE of its source Cube.
+test("templates.delete(spaceId, template) deletes through the source Cube's snapshot route", async () => {
   const seen = record(200, { success: true });
-  const got = await client().templates.delete("space_1", "snap_1");
+  const got = await client().templates.delete("space_1", snapshot);
   assert.equal(seen.method, "DELETE");
-  assert.equal(seen.url, "/api/v1/spaces/space_1/templates/snap_1");
+  assert.equal(seen.url, "/api/v1/spaces/space_1/cubes/cube_1/snapshots/snap_1");
   assert.deepEqual(got, { success: true });
 });
 
+test("templates.delete(spaceId, sourceCubeId, snapshotId) calls the same route", async () => {
+  const seen = record(200, { success: true });
+  await client().templates.delete("space_1", "cube_9", "snap_9");
+  assert.equal(seen.method, "DELETE");
+  assert.equal(seen.url, "/api/v1/spaces/space_1/cubes/cube_9/snapshots/snap_9");
+});
+
 test("templates.delete throws a KrovaError on 404", async () => {
-  record(404, { error: "Template not found." });
+  record(404, { error: "Snapshot not found." });
   await assert.rejects(
-    client().templates.delete("space_1", "snap_x"),
+    client().templates.delete("space_1", "cube_1", "snap_x"),
     (err: unknown) => err instanceof KrovaError && err.status === 404,
   );
+});
+
+test("templates.delete refuses an object that is not a template, sending nothing", async () => {
+  const seen = record(200, { success: true });
+  await assert.rejects(
+    client().templates.delete("space_1", { ...snapshot, isTemplate: false }),
+    (err: unknown) => err instanceof TypeError && /not a template/.test(err.message),
+  );
+  assert.equal(seen.method, undefined);
+});
+
+test("templates.delete refuses a missing Cube or snapshot id, sending nothing", async () => {
+  const seen = record(200, { success: true });
+  await assert.rejects(
+    // @ts-expect-error a bare snapshot id is not enough: the route needs the source Cube too
+    client().templates.delete("space_1", "snap_1"),
+    TypeError,
+  );
+  await assert.rejects(
+    client().templates.delete("space_1", { id: "snap_1", sourceCubeId: "" }),
+    TypeError,
+  );
+  assert.equal(seen.method, undefined);
 });

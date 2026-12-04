@@ -288,7 +288,7 @@ export const TOOLS: ToolDef[] = [
         .max(256)
         .optional()
         .describe(
-          "Create the Cube from this snapshot or template (see list_snapshots and list_templates) instead of from an image. The new Cube takes the snapshot's image, so send this or image, not both. The snapshot must be completed and in this Space, and diskGb must be at least what the snapshot needs.",
+          "Create the Cube from this snapshot or template (see list_snapshots and list_templates) instead of from an image. The new Cube takes the snapshot's image, so send this or image, not both. The snapshot must be completed and in this Space. diskGb is optional then: it defaults to the source Cube's disk and cannot be smaller.",
         ),
       region: z
         .string()
@@ -324,8 +324,9 @@ export const TOOLS: ToolDef[] = [
         .min(5)
         .max(65536)
         .multipleOf(5)
+        .optional()
         .describe(
-          "Disk in GiB — minimum 5, in steps of 5. Default per-space cap is 100 GB (can be raised for your space).",
+          "Disk in GiB — minimum 5, in steps of 5. Default per-space cap is 100 GB (can be raised for your space). Required when creating from an image. With snapshotId it is optional: it defaults to the source Cube's disk and cannot be smaller.",
         ),
       sshPublicKey: z
         .string()
@@ -362,10 +363,18 @@ export const TOOLS: ToolDef[] = [
       if (!args.image && !args.snapshotId) {
         throw new Error("Send an image or a snapshotId to say what to create the Cube from.");
       }
+      // From a snapshot the disk defaults to the source Cube's; from an image it must be given.
+      if (args.diskGb === undefined && !args.snapshotId) {
+        throw new Error("diskGb is required when creating from an image.");
+      }
       return client.cubes.create(resolveSpaceId(args.spaceId, ctx), {
         name: args.name,
         ...(args.snapshotId ? { snapshotId: args.snapshotId } : { image: args.image as string }),
-        resources: { vcpu: args.vcpu, ramGb: args.ramGb, diskGb: args.diskGb },
+        resources: {
+          vcpu: args.vcpu,
+          ramGb: args.ramGb,
+          ...(args.diskGb !== undefined ? { diskGb: args.diskGb } : {}),
+        },
         sshPublicKey: args.sshPublicKey,
         ...(args.region ? { region: args.region } : {}),
         ...(args.userData ? { userData: args.userData } : {}),

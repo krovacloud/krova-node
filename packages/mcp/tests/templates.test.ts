@@ -98,6 +98,36 @@ describe("create_cube from a snapshot", () => {
     });
   });
 
+  it("leaves diskGb out when creating from a snapshot, so the API uses the source Cube's disk", async () => {
+    reset((_req, res) => json(res, 201, { cube: { id: "cube_5", state: "pending" } }));
+    const result = await runTool(
+      findTool("create_cube"),
+      client,
+      { name: "from-template", snapshotId: "snap_1", vcpu: 1, ramGb: 2, sshPublicKey },
+      ctx,
+    );
+    assert.equal(result.isError, undefined, result.content[0]?.text);
+    assert.deepEqual(requests[0]?.body, {
+      name: "from-template",
+      snapshotId: "snap_1",
+      resources: { vcpu: 1, ramGb: 2 },
+      sshPublicKey,
+    });
+  });
+
+  it("still needs diskGb when creating from an image, and says so without calling the API", async () => {
+    reset((_req, res) => json(res, 201, { cube: { id: "cube_6" } }));
+    const result = await runTool(
+      findTool("create_cube"),
+      client,
+      { name: "plain", image: "ubuntu-24.04", vcpu: 1, ramGb: 1, sshPublicKey },
+      ctx,
+    );
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? "", /diskGb is required when creating from an image/);
+    assert.equal(requests.length, 0);
+  });
+
   it("still sends image for an ordinary create", async () => {
     reset((_req, res) => json(res, 201, { cube: { id: "cube_3", state: "pending" } }));
     await runTool(
@@ -145,8 +175,7 @@ describe("create_cube from a snapshot", () => {
   it("relays the API's refusal, such as a disk that is too small", async () => {
     reset((_req, res) =>
       json(res, 400, { error: "resources.diskGb must be at least 20 for this snapshot." }),
-    );
-    const result = await runTool(
+    );    const result = await runTool(
       findTool("create_cube"),
       client,
       { name: "x", snapshotId: "snap_1", vcpu: 1, ramGb: 1, diskGb: 10, sshPublicKey },

@@ -21,6 +21,7 @@ export {
   type Cube,
   type CubeSshInfo,
   DEFAULT_BASE_URL,
+  type DeleteTemplate,
   type Domain,
   type Image,
   KrovaClient,
@@ -33,6 +34,7 @@ export {
   type Snapshot,
   type Space,
   type TcpMapping,
+  type TemplateRef,
   type UpdateCubeInput,
   type UpdateDomainInput,
 } from "./client.js";

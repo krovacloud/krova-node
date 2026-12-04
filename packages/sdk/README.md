@@ -268,10 +268,11 @@ const templates = await krova.templates.list("space_123");
 const fromTemplate = await krova.cubes.create("space_123", {
   name: "worker-2",
   snapshotId: snap.id, // instead of `image` (both throws a TypeError): the Cube takes the snapshot's image
-  resources: { vcpu: 1, ramGb: 1, diskGb: 10 }, // diskGb at least what the snapshot needs
+  resources: { vcpu: 1, ramGb: 1 }, // diskGb is optional here: it defaults to the source Cube's disk, never smaller
   sshPublicKey: "ssh-ed25519 AAAA...",
 });
-await krova.templates.delete("space_123", snap.id);
+// No templates DELETE route: this calls the snapshot DELETE of the template's source Cube.
+await krova.templates.delete("space_123", templates[0]); // or (space, sourceCubeId, snapshotId)
 // A template belongs to the Cube it was made from and goes when that Cube is deleted.
 
 // TCP port mappings (expose a Cube port on the host)
