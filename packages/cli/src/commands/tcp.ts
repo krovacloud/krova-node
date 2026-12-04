@@ -11,6 +11,9 @@ import {
 } from "../lib/safety.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
 
+/** The longest label the API takes for a mapping. */
+const MAX_TCP_LABEL_LENGTH = 100;
+
 /** `krova tcp` — manage a Cube's TCP port mappings. */
 export function tcpCommand(): Command {
   const cmd = new Command("tcp").description("manage a Cube's TCP port mappings");
@@ -68,8 +71,15 @@ export function tcpCommand(): Command {
     )
     .option("-y, --yes", "skip the confirmation prompt when the port would be open to the whole internet")
     .option("--no-udp", "don't forward UDP on this port (UDP is forwarded by default alongside TCP)")
+    .option("--label <text>", "a label for the mapping (up to 100 characters)")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("expose a Cube TCP port on the host, optionally IP-restricted")
     .action(async (cubeRef: string, opts, c: Command) => {
+      // Checked before any request.
+      const label = opts.label as string | undefined;
+      if (label !== undefined && [...label].length > MAX_TCP_LABEL_LENGTH) {
+        throw new Error(`--label must be at most ${MAX_TCP_LABEL_LENGTH} characters`);
+      }
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
@@ -105,11 +115,17 @@ export function tcpCommand(): Command {
       // `true`, but sending that explicitly is fine — sending `false` on mere
       // silence would not be). Only `--no-udp` sets `opts.udp` to `false`, and
       // only then do we send the field at all.
-      const mapping = await client.tcpMappings.create(space, id, {
-        cubePort,
-        ...(whitelist.length ? { whitelistedIps: whitelist } : {}),
-        ...(opts.udp === false ? { udpEnabled: false } : {}),
-      });
+      const mapping = await client.tcpMappings.create(
+        space,
+        id,
+        {
+          cubePort,
+          ...(whitelist.length ? { whitelistedIps: whitelist } : {}),
+          ...(opts.udp === false ? { udpEnabled: false } : {}),
+          ...(label !== undefined ? { label } : {}),
+        },
+        opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+      );
       if (rt.json) return printJSON(mapping);
       // Say where to reach it, not just which port was picked — the point of
       // adding a mapping is to connect to it. Falls back to the bare port if

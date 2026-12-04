@@ -465,7 +465,7 @@ function sshPortCmd(): Command {
       if (!Number.isInteger(cubePort) || cubePort < 1 || cubePort > 65535) {
         throw new Error("--port must be an integer between 1 and 65535");
       }
-      await client.cubes.update(space, id, { cubePort } as never);
+      await client.cubes.setSshPort(space, id, cubePort);
       if (rt.json) return printJSON({ id, cubePort });
       // Be explicit about WHICH side changed. The host port is assigned by
       // Krova and is not affected by this call, so pointing this at a port
@@ -842,6 +842,7 @@ function resizeCmd(): Command {
     .option("--ram <gb>", "new RAM in whole GB (1 GB steps)")
     .option("--disk <gb>", "new disk in GB (disk can only grow)")
     .option("-y, --yes", "skip the confirmation prompt")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description(
       "change a Cube's vCPU, RAM and/or disk; the API says whether it is applied live or restarts the Cube",
     )
@@ -874,7 +875,12 @@ function resizeCmd(): Command {
 
       let result: Awaited<ReturnType<typeof client.cubes.resize>>;
       try {
-        result = await client.cubes.resize(space, id, resources);
+        result = await client.cubes.resize(
+          space,
+          id,
+          resources,
+          opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+        );
       } catch (err) {
         // The host, not the request, is out of room: retrying the same size
         // will not help, so say what will.

@@ -28,7 +28,7 @@ test("cubes exposes rename and resize with their flags", () => {
   const resize = cubes.commands.find((c) => c.name() === "resize");
   assert.ok(resize, "cubes must expose `resize`");
   assert.equal(resize.registeredArguments.length, 1, "<cube>");
-  assert.deepEqual(resize.options.map((o) => o.long).sort(), ["--disk", "--ram", "--vcpu", "--yes"]);
+  assert.deepEqual(resize.options.map((o) => o.long).sort(), ["--disk", "--idempotency-key", "--ram", "--vcpu", "--yes"]);
 });
 
 test("`resize --ram` help says whole GB, not fractions", () => {

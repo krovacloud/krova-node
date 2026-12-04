@@ -37,13 +37,19 @@ export function snapshotsCommand(): Command {
     .command("create")
     .argument("<cube>", "cube name or ID")
     .option("--name <name>", "a name for the snapshot")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("create a snapshot of a Cube's disk")
     .action(async (cubeRef: string, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      const snap = await client.snapshots.create(space, id, opts.name ? { name: opts.name } : {});
+      const snap = await client.snapshots.create(
+        space,
+        id,
+        opts.name ? { name: opts.name } : {},
+        opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+      );
       if (rt.json) return printJSON(snap);
       process.stdout.write(`Created snapshot ${snap.id} (${snap.status})\n`);
     });
