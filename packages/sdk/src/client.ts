@@ -546,8 +546,13 @@ export class KrovaClient {
      * customer-initiated deletion. The flag is per-Cube; power-off, wake,
      * restart, snapshot, and restore remain allowed regardless.
      *
+     * Pass `snapshotId` instead of `image` to create the Cube from a snapshot
+     * or a template: it takes the snapshot's image, so sending both is a `400`.
+     * The snapshot must be completed and in this Space, and `resources.diskGb`
+     * must be at least the disk the snapshot needs.
+     *
      * @param spaceId Target Space id.
-     * @param body Cube spec — `{ name, image, resources, sshPublicKey, terminationProtection?, ... }`.
+     * @param body Cube spec — `{ name, image, resources, sshPublicKey, terminationProtection?, ... }`, or `{ name, snapshotId, resources, sshPublicKey, ... }`.
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
     create: async (
@@ -1092,6 +1097,60 @@ export class KrovaClient {
       const { data, error, response } = await this.raw.DELETE(
         "/spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}",
         { params: { path: { spaceId, cubeId, snapshotId } } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      return data;
+    },
+
+    /**
+     * Turn a snapshot into a template (`true`) or back into an ordinary snapshot
+     * (`false`). Returns the updated {@link Snapshot}.
+     *
+     * A template is a snapshot you can create Cubes from: pass its id as
+     * `snapshotId` to {@link KrovaClient.cubes.create}. Retention and automatic
+     * snapshot pruning never remove a template. It is listed by
+     * {@link KrovaClient.templates.list}, also after its source Cube is deleted.
+     */
+    setTemplate: async (
+      spaceId: string,
+      cubeId: string,
+      snapshotId: string,
+      isTemplate: boolean,
+    ): Promise<Snapshot> => {
+      const { data, error, response } = await this.raw.PATCH(
+        "/spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}",
+        { params: { path: { spaceId, cubeId, snapshotId } }, body: { isTemplate } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (!data?.snapshot)
+        throw krovaErrorFrom(response, { error: "Set template response had no `snapshot`." });
+      return data.snapshot;
+    },
+  };
+
+  // ---------------------------------------------------------------------------
+  // Templates (snapshots that Cubes can be created from)
+  // ---------------------------------------------------------------------------
+
+  readonly templates = {
+    /**
+     * List the Space's templates, including those whose source Cube has been
+     * deleted (`sourceCubeId` is `null` for those). Use
+     * {@link KrovaClient.snapshots.setTemplate} to make one.
+     */
+    list: async (spaceId: string): Promise<Snapshot[]> => {
+      const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/templates", {
+        params: { path: { spaceId } },
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      return data?.templates ?? [];
+    },
+
+    /** Delete a template. */
+    delete: async (spaceId: string, snapshotId: string) => {
+      const { data, error, response } = await this.raw.DELETE(
+        "/spaces/{spaceId}/templates/{snapshotId}",
+        { params: { path: { spaceId, snapshotId } } },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       return data;

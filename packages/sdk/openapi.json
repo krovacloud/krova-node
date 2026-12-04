@@ -938,6 +938,10 @@
           "id": {
             "type": "string"
           },
+          "isTemplate": {
+            "description": "True when the snapshot is a template: Cubes can be created from it, retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted.",
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
           },
@@ -947,6 +951,11 @@
           "sizeBytes": {
             "nullable": true,
             "type": "integer"
+          },
+          "sourceCubeId": {
+            "description": "The Cube the snapshot was taken from, or null when that Cube has been deleted (only a template outlives its Cube).",
+            "nullable": true,
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -959,7 +968,9 @@
           "sizeBytes",
           "status",
           "kind",
-          "createdAt"
+          "createdAt",
+          "isTemplate",
+          "sourceCubeId"
         ],
         "type": "object"
       },
@@ -2232,6 +2243,7 @@
                     "type": "integer"
                   },
                   "image": {
+                    "description": "OS image slug. Required unless snapshotId is sent; sending both is a 400.",
                     "type": "string"
                   },
                   "labels": {
@@ -2272,6 +2284,10 @@
                     "description": "Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction \"delete\" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction \"delete\". A response shows true when the Cube will delete itself in any of those ways.",
                     "type": "boolean"
                   },
+                  "snapshotId": {
+                    "description": "Create the Cube from this snapshot instead of from an image. The new Cube takes the snapshot's image, so send either snapshotId or image, never both (400). The snapshot must be completed and in this space, and resources.diskGb must be at least the disk the snapshot needs. Needs the same permission as a create, plus access to the snapshot's source Cube while it exists. A template is a snapshot, so a template's id works here.",
+                    "type": "string"
+                  },
                   "sshPublicKey": {
                     "description": "SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com.",
                     "type": "string"
@@ -2288,7 +2304,6 @@
                 },
                 "required": [
                   "name",
-                  "image",
                   "resources",
                   "sshPublicKey"
                 ],
@@ -4332,6 +4347,83 @@
         "tags": [
           "Snapshots"
         ]
+      },
+      "patch": {
+        "description": "Turn a snapshot into a template, or back into an ordinary snapshot. A template is a snapshot you can create Cubes from; retention and automatic snapshot pruning never remove it, and it stays after its source Cube is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshotId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "isTemplate": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "isTemplate"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "snapshot": {
+                      "$ref": "#/components/schemas/Snapshot"
+                    }
+                  },
+                  "required": [
+                    "snapshot"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated snapshot"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Mark or unmark a snapshot as a template",
+        "tags": [
+          "Snapshots"
+        ]
       }
     },
     "/spaces/{spaceId}/cubes/{cubeId}/ssh": {
@@ -4725,6 +4817,98 @@
         "summary": "Start a stopped Cube",
         "tags": [
           "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/templates": {
+      "get": {
+        "description": "The space's templates, including those whose source Cube has been deleted. Create a Cube from one by sending its id as snapshotId to POST /spaces/{spaceId}/cubes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "templates": {
+                      "items": {
+                        "$ref": "#/components/schemas/Snapshot"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "templates"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Template list"
+          }
+        },
+        "summary": "List the space's templates",
+        "tags": [
+          "Snapshots"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/templates/{snapshotId}": {
+      "delete": {
+        "description": "Delete a template.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshotId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Deleted"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Delete a template",
+        "tags": [
+          "Snapshots"
         ]
       }
     },
