@@ -1,13 +1,16 @@
 import { statSync } from "node:fs";
 
+import { KrovaError } from "@krovacloud/sdk";
 import { Command } from "commander";
 
 import {
   assertHardwareImportable,
   DEFAULT_IMPORT_WAIT_TIMEOUT_S,
+  type ImportState,
   imageNotListedWarning,
   printable,
   readCubeManifest,
+  resolveFinishOutcome,
   retryComplete,
   uploadParts,
   waitForImport,
@@ -182,6 +185,14 @@ export function importCubeCmd(): Command {
       progress.stop();
       if (interrupted) return parkUntilExit();
 
+      // One look at the import, for the 409 check after `complete` and for the --wait polling.
+      const readImport = async (): Promise<ImportState> => {
+        const res = await client.imports.get(space, importId);
+        const imp = res?.import;
+        if (!imp?.id) throw new Error("the API's answer for the import had no `import`");
+        return { id: imp.id, status: imp.status ?? "unknown", cubeId: imp.cubeId ?? null, error: imp.error ?? null };
+      };
+
       // 3. Finish: the API assembles the parts, creates the Cube and queues the provisioning. When it refuses before
       // claiming the import (a 400 for the body, the size or the image, a 403 for verification or an abuse notice, a 429
       // for the mutation rate limit), the import stays `uploading`; a refusal after the claim (a 400 for a size or
@@ -191,7 +202,7 @@ export function importCubeCmd(): Command {
       // again, three tries in all (the client's own retries are off, so these are the only ones), and the server clears
       // the imports that are never completed.
       const completeClient = makeClient(rt.res, { maxRetries: 0 });
-      let done: Awaited<ReturnType<typeof client.imports.complete>>;
+      let done: { cubeId?: string | null; status?: string | null } | undefined;
       try {
         done = await retryComplete(() =>
           completeClient.imports.complete(space, importId, {
@@ -200,10 +211,34 @@ export function importCubeCmd(): Command {
           }),
         );
       } catch (err) {
-        if (err instanceof Error) {
-          err.message += `\nImport ${importId} was not finished, and the CLI will not run the finish step again. To import the file, start a new \`krova cubes import\`. The CLI did not cancel import ${importId}; the server clears an import that is never completed.`;
+        // The finish step can have worked even though it did not end well: an edge timeout (502, 524) cuts off the
+        // answer after the API did the work, and the retry then meets 409 because the import is no longer `uploading`.
+        // So when it ends in a 409, in 429 or 5xx on every try, or in a connection error, ask the import what really
+        // happened before saying anything about starting over. Any other answer (a 400, 403, 422) is a plain refusal.
+        const unsure = !(err instanceof KrovaError) || err.status === 409 || err.status === 429 || err.status >= 500;
+        if (unsure) {
+          const ended =
+            err instanceof KrovaError
+              ? err.status === 409
+                ? "409 (the import is no longer uploading)"
+                : `HTTP ${err.status}`
+              : `a connection error (${err instanceof Error ? err.message : String(err)})`;
+          const outcome = await resolveFinishOutcome(importId, ended, readImport);
+          if (outcome.kind === "stop") {
+            if (err instanceof Error) {
+              err.message += `\n${outcome.message}`;
+              throw err;
+            }
+            throw new Error(outcome.message);
+          }
+          process.stderr.write(`The finish step of import ${importId} ended with ${ended}, but the import is ${outcome.status}: going on with it.\n`);
+          done = { cubeId: outcome.cubeId, status: outcome.status };
+        } else {
+          if (err instanceof Error) {
+            err.message += `\nImport ${importId} was not finished, and the CLI will not run the finish step again. To import the file, start a new \`krova cubes import\`. The CLI did not cancel import ${importId}; the server clears an import that is never completed.`;
+          }
+          throw err;
         }
-        throw err;
       }
       const cubeId = done?.cubeId;
       if (!cubeId) throw new Error("the API's answer to the import had no cubeId");
@@ -219,12 +254,7 @@ export function importCubeCmd(): Command {
       const importProgress = startWaitProgress(importId, "complete", rt.json);
       try {
         await waitForImport({
-          get: async () => {
-            const res = await client.imports.get(space, importId);
-            const imp = res?.import;
-            if (!imp?.id) throw new Error("the API's answer for the import had no `import`");
-            return { id: imp.id, status: imp.status ?? "unknown", cubeId: imp.cubeId ?? null, error: imp.error ?? null };
-          },
+          get: readImport,
           timeoutS,
           onPoll: importProgress.update,
         });

@@ -21,9 +21,9 @@ const nodeType = new Krova();
 const desc = nodeType.description;
 
 /** n8n's routing for these saved parameters: the merged request, and the router that built it. */
-function build(saved) {
-	const parameters = NodeHelpers.getNodeParameters(desc.properties, saved, true, false, { typeVersion: 1 }, desc);
-	const node = { id: '1', name: 'Krova', type: 'n8n-nodes-krova.krova', typeVersion: 1, position: [0, 0], parameters };
+function build(saved, typeVersion = 2) {
+	const parameters = NodeHelpers.getNodeParameters(desc.properties, saved, true, false, { typeVersion }, desc);
+	const node = { id: '1', name: 'Krova', type: 'n8n-nodes-krova.krova', typeVersion, position: [0, 0], parameters };
 	const workflow = new Workflow({
 		id: 't',
 		nodes: [node],
@@ -44,7 +44,7 @@ function build(saved) {
 		const value = parameters[property.name];
 		routing.mergeOptions(
 			request,
-			routing.getRequestOptionsFromParameters(single, property, 0, 0, '', { $value: value, $version: 1 }),
+			routing.getRequestOptionsFromParameters(single, property, 0, 0, '', { $value: value, $version: typeVersion }),
 		);
 	}
 	return { request, routing, single };
@@ -67,8 +67,8 @@ function fakeApi(total) {
 }
 
 /** Run the request the way n8n does: its own pagination loop, with the HTTP call replaced. */
-async function run(saved, total) {
-	const { request, routing, single } = build(saved);
+async function run(saved, total, typeVersion = 2) {
+	const { request, routing, single } = build(saved, typeVersion);
 	const api = fakeApi(total);
 	routing.rawRoutingRequest = async (_fns, data) => api.respond(data.options.qs ?? {});
 	const items = await routing.makeRequest(request, single, 0, 0, undefined, request.requestOperations, undefined);
@@ -126,8 +126,13 @@ test('List still GETs the Space cubes path', () => {
 });
 
 test('Return All and Limit show only on Cube List, and Limit only when Return All is off', () => {
-	const prop = (name, resource) =>
-		desc.properties.find((p) => p.name === name && p.displayOptions?.show?.resource?.includes(resource));
+	// A property is shown for the node version when its `@version` condition, if any, holds.
+	const shownFor = (p, version) => {
+		const cond = p.displayOptions?.show?.['@version'];
+		return !cond || NodeHelpers.checkConditions(cond, [version]);
+	};
+	const prop = (name, resource, version = 2) =>
+		desc.properties.find((p) => p.name === name && p.displayOptions?.show?.resource?.includes(resource) && shownFor(p, version));
 	const returnAll = prop('returnAll', 'cube');
 	assert.ok(returnAll, 'Cube has a Return All');
 	assert.deepEqual(returnAll.displayOptions.show.operation, ['list']);
@@ -136,6 +141,46 @@ test('Return All and Limit show only on Cube List, and Limit only when Return Al
 	assert.ok(limit, 'Cube List has a Limit');
 	assert.deepEqual(limit.displayOptions.show.operation, ['list']);
 	assert.deepEqual(limit.displayOptions.show.returnAll, [false]);
+	assert.equal(limit.default, 50);
 	// The Webhook List Deliveries Limit is a different field and stays as it was.
 	assert.deepEqual(prop('limit', 'webhook').displayOptions.show.operation, ['listDeliveries']);
+});
+
+// Workflows saved before Return All existed store no value for it. They must
+// behave as they did then (one request, the API's first page), so the node is
+// versioned: a node saved at version 1 defaults Return All to off, a new node
+// (version 2) defaults it to on.
+
+test('The node has versions 1 and 2, and new nodes are version 2', () => {
+	assert.deepEqual(desc.version, [1, 2]);
+	assert.equal(desc.defaultVersion, 2);
+});
+
+test('A version 1 List saved before Return All existed makes one request for the first page, as before', async () => {
+	const { api, items } = await run(LIST, 250, 1);
+	assert.deepEqual(api.seen, [{ limit: 10 }]);
+	assert.equal(cubesIn(items).length, 10);
+	assert.equal(items.length, 1);
+});
+
+test('A version 1 List saved before Return All existed is not split into one item per page in a big Space', async () => {
+	const { items } = await run(LIST, 250, 1);
+	assert.equal(items.length, 1);
+	assert.equal(cubesIn(items)[0].id, 'cube_1');
+});
+
+test('A version 1 List that stored Return All on still reads every page', async () => {
+	const { api, items } = await run({ ...LIST, returnAll: true }, 250, 1);
+	assert.equal(cubesIn(items).length, 250);
+	assert.equal(api.seen.length, 3);
+});
+
+test('A version 1 List that stored Return All off and a Limit keeps that Limit', async () => {
+	const { api } = await run({ ...LIST, returnAll: false, limit: 5 }, 250, 1);
+	assert.deepEqual(api.seen, [{ limit: 5 }]);
+});
+
+test('A version 2 List with nothing saved reads every page', async () => {
+	const { api } = await run(LIST, 250, 2);
+	assert.equal(api.seen.length, 3);
 });

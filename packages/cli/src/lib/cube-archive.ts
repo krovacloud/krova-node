@@ -365,6 +365,50 @@ export interface ImportState {
   error: string | null;
 }
 
+/** What to do when the finish step ended without a clear success: go on as if it had succeeded, or stop with this message. */
+export type FinishOutcome = { kind: "continue"; cubeId: string; status: string } | { kind: "stop"; message: string };
+
+/**
+ * The API claims the import and then assembles the parts before it answers `complete`, so an edge timeout
+ * (502, 524) or a dropped connection can cut off the answer to a finish step that worked. The retry then gets 409
+ * ("Import is not in uploading state"), or every try ends in 5xx, or the connection fails. None of that proves the
+ * import failed. `ended` says how the finish step ended (for the message), and the import is asked for its real
+ * status: provisioning or complete means it went through, failed or expired is reported with the server's reason,
+ * and anything else is reported as it is. Starting a new import is only ever advised for an import that has
+ * ended, never for one that is progressing or whose status is unknown, since that would make a second Cube and
+ * bill twice.
+ */
+export async function resolveFinishOutcome(importId: string, ended: string, get: () => Promise<ImportState>): Promise<FinishOutcome> {
+  let state: ImportState;
+  try {
+    state = await get();
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return {
+      kind: "stop",
+      message: `The finish step of import ${importId} ended with ${ended}, which can also mean the import went through, and its status could not be read (${reason}). Do not start a new import yet: look at it with \`krova imports get ${importId}\` first.`,
+    };
+  }
+  const id = state.id || importId;
+  if (state.status === "provisioning" || state.status === "complete") {
+    if (state.cubeId) return { kind: "continue", cubeId: state.cubeId, status: state.status };
+    return {
+      kind: "stop",
+      message: `Import ${id} is ${state.status}, but the API gave no Cube ID for it yet. Do not start a new import: look at it with \`krova imports get ${id}\`.`,
+    };
+  }
+  if (state.status === "failed") {
+    return { kind: "stop", message: `import ${id} failed: ${state.error ?? "no reason given"}. To import the file, start a new \`krova cubes import\`.` };
+  }
+  if (state.status === "expired") {
+    return { kind: "stop", message: `import ${id} expired${state.error ? `: ${state.error}` : ""}. To import the file, start a new \`krova cubes import\`.` };
+  }
+  return {
+    kind: "stop",
+    message: `Import ${id} is ${state.status}: the finish step ended with ${ended}. Do not start a new import while it is in progress: follow it with \`krova imports get ${id}\`.`,
+  };
+}
+
 export interface WaitForImportOptions {
   /** One look at the import. */
   get: () => Promise<ImportState>;

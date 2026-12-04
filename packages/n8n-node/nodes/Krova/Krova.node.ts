@@ -16,7 +16,12 @@ export class Krova implements INodeType {
 		name: 'krova',
 		icon: 'file:krova.svg',
 		group: ['transform'],
-		version: 1,
+		// Version 2 added Return All to Cube List, on by default. A workflow saved at
+		// version 1 stores no Return All, and keeps the one request it always made:
+		// the version 1 copies of Return All and Limit below default to the old
+		// behavior. New nodes are version 2.
+		version: [1, 2],
+		defaultVersion: 2,
 		subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
 		description: 'Provision and manage Krova Cloud Cubes and read the platform catalog',
 		defaults: {
@@ -274,13 +279,47 @@ export class Krova implements INodeType {
 			// ------------------------------------------------------------------
 			//         Cube: List fields
 			// ------------------------------------------------------------------
+			// Return All and Limit are declared twice, once for node version 1 and once
+			// for version 2, because n8n has no per-version default. The two copies of a
+			// name never show together, so n8n picks the one for the node's version.
+			// Version 1 (a workflow saved before Return All existed) defaults Return All
+			// to off and Limit to 10, the API's own page size: one request, the first 10
+			// Cubes, exactly what that node returned before.
+			{
+				displayName: 'Return All',
+				name: 'returnAll',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to return all results or only up to a given limit',
+				displayOptions: { show: { '@version': [1], resource: ['cube'], operation: ['list'] } },
+				routing: { send: { paginate: '={{ $value }}' } },
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				// The linter wants 50 on every Limit. This one is 10 on purpose: it is the
+				// API's page size, so a node saved before Return All existed returns the same
+				// 10 Cubes it always did.
+				// eslint-disable-next-line n8n-nodes-base/node-param-default-wrong-for-limit
+				default: 10,
+				typeOptions: { minValue: 1, numberStepSize: 1 },
+				description: 'Max number of results to return',
+				displayOptions: {
+					show: { '@version': [1], resource: ['cube'], operation: ['list'], returnAll: [false] },
+				},
+				// The API gives at most 100 Cubes on a page, so a larger Limit is sent as 100.
+				routing: { send: { type: 'query', property: 'limit', value: '={{ Math.min($value, 100) }}' } },
+			},
 			{
 				displayName: 'Return All',
 				name: 'returnAll',
 				type: 'boolean',
 				default: true,
 				description: 'Whether to return all results or only up to a given limit',
-				displayOptions: { show: { resource: ['cube'], operation: ['list'] } },
+				displayOptions: {
+					show: { '@version': [{ _cnd: { gte: 2 } }], resource: ['cube'], operation: ['list'] },
+				},
 				routing: { send: { paginate: '={{ $value }}' } },
 			},
 			{
@@ -290,7 +329,9 @@ export class Krova implements INodeType {
 				default: 50,
 				typeOptions: { minValue: 1, numberStepSize: 1 },
 				description: 'Max number of results to return',
-				displayOptions: { show: { resource: ['cube'], operation: ['list'], returnAll: [false] } },
+				displayOptions: {
+					show: { '@version': [{ _cnd: { gte: 2 } }], resource: ['cube'], operation: ['list'], returnAll: [false] },
+				},
 				// The API gives at most 100 Cubes on a page, so a larger Limit is sent as 100.
 				routing: { send: { type: 'query', property: 'limit', value: '={{ Math.min($value, 100) }}' } },
 			},

@@ -178,6 +178,9 @@ let calls: { method?: string; url?: string; body: unknown }[];
 let uploaded: Map<number, Buffer>;
 let importStatuses: string[];
 let importError: string | null;
+/** The cubeId GET .../imports/{id} reports, and the HTTP status it answers with (any non-200 has no import in it). */
+let importCubeId: string | null;
+let importGetHttp: number;
 let failPart: number | undefined;
 let omitEtag: boolean;
 /** What POST .../complete answers with, one status per call (the last one repeats), and what DELETE .../imports/{id} answers with. */
@@ -235,6 +238,8 @@ before(async () => {
     }
     if (req.method === "POST" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1/complete") {
       const status = completeStatuses.length > 1 ? (completeStatuses.shift() as number) : (completeStatuses[0] ?? 200);
+      // 0 stands for a dropped connection: the request arrived and no answer ever comes back.
+      if (status === 0) return void req.socket.destroy();
       if (status !== 200) {
         res.writeHead(status, { "content-type": "application/json", ...(completeRetryAfter ? { "retry-after": completeRetryAfter } : {}) });
         return res.end(JSON.stringify({ error: status === 400 ? "config.imageId must be one of: ubuntu-24.04" : `complete says ${status}` }));
@@ -242,9 +247,10 @@ before(async () => {
       return json(res, 200, { importId: "imp_1", cubeId: "cube_new", status: "provisioning" });
     }
     if (req.method === "GET" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1") {
+      if (importGetHttp !== 200) return json(res, importGetHttp, { error: `get says ${importGetHttp}` });
       const status = importStatuses.length > 1 ? (importStatuses.shift() as string) : (importStatuses[0] ?? "complete");
       return json(res, 200, {
-        import: { id: "imp_1", name: "web-backup", status, cubeId: "cube_new", error: importError, createdAt: "2026-12-04T12:00:00.000Z", updatedAt: "2026-12-04T12:00:01.000Z", completedAt: null },
+        import: { id: "imp_1", name: "web-backup", status, cubeId: importCubeId, error: importError, createdAt: "2026-12-04T12:00:00.000Z", updatedAt: "2026-12-04T12:00:01.000Z", completedAt: null },
       });
     }
     if (req.method === "DELETE" && path === "/api/v1/spaces/space_1/cubes/imports/imp_1") {
@@ -266,6 +272,8 @@ const reset = () => {
   uploaded = new Map();
   importStatuses = ["complete"];
   importError = null;
+  importCubeId = "cube_new";
+  importGetHttp = 200;
   failPart = undefined;
   omitEtag = false;
   completeStatuses = [200];
@@ -560,12 +568,196 @@ test("`cubes import` gives up after three tries of complete, with the import id,
   reset();
   completeStatuses = [502];
   completeRetryAfter = "0";
+  importStatuses = ["failed"];
+  importError = "CompleteMultipartUpload failed: boom";
   const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
   assert.equal(run.code, 1);
   assert.equal(completes(), 3, "three tries in total, not three per layer");
   assert.match(run.stderr, /complete says 502/);
   assert.match(run.stderr, /import imp_1/);
   assert.equal(cancels(), 0);
+});
+
+// ── Three 5xx answers, or a dropped connection: the import may have worked ──
+// An edge timeout can cut off every try of a finish step that went through, so the CLI reads the import before it
+// says anything, the same as for a 409. Starting over is advised only for an import that failed or expired.
+
+test("`cubes import` treats three 502s as success when the import is provisioning", async () => {
+  reset();
+  completeStatuses = [502];
+  completeRetryAfter = "0";
+  importStatuses = ["provisioning"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY, "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), { importId: "imp_1", cubeId: "cube_new", status: "provisioning" });
+  assert.equal(completes(), 3);
+  assert.equal(gets(), 1);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/);
+  assert.equal(cancels(), 0);
+});
+
+test("`cubes import` reports three 502s without advice to start over when the import is still uploading", async () => {
+  reset();
+  completeStatuses = [502];
+  completeRetryAfter = "0";
+  importStatuses = ["uploading"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.equal(completes(), 3);
+  assert.match(run.stderr, /complete says 502/);
+  assert.match(run.stderr, /Import imp_1 is uploading/);
+  assert.match(run.stderr, /krova imports get imp_1/);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
+  assert.equal(cancels(), 0);
+});
+
+test("`cubes import` reports three 502s with the server's reason, and advises a new import, when the import failed", async () => {
+  reset();
+  completeStatuses = [502];
+  completeRetryAfter = "0";
+  importStatuses = ["expired"];
+  importError = "Upload window elapsed";
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /import imp_1 expired: Upload window elapsed/);
+  assert.match(run.stderr, /To import the file, start a new `krova cubes import`/);
+});
+
+test("`cubes import` reads the import after a dropped connection, and continues when it is provisioning", async () => {
+  reset();
+  completeStatuses = [0];
+  importStatuses = ["provisioning"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY, "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).cubeId, "cube_new");
+  assert.equal(completes(), 1, "a dropped connection is not retried");
+  assert.equal(gets(), 1);
+});
+
+test("`cubes import` reports a dropped connection without advice to start over when the import is finalizing", async () => {
+  reset();
+  completeStatuses = [0];
+  importStatuses = ["finalizing"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /Import imp_1 is finalizing/);
+  assert.match(run.stderr, /krova imports get imp_1/);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
+});
+
+test("`cubes import` does not read the import after a 400 from complete", async () => {
+  reset();
+  completeStatuses = [400];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.equal(gets(), 0);
+});
+
+// ── A 409 from complete: the import may have worked ─────────────────────────
+// The API claims the import, then assembles the parts before it answers. When an edge timeout (502, 524) cuts that
+// answer off, the retry meets a claimed import and gets 409 "Import is not in uploading state" even though the
+// import went through. The CLI asks the import for its real status instead of telling the user to start over, which
+// would make a second Cube and bill twice.
+
+const gets = () => requested().filter((r) => r === "GET /api/v1/spaces/space_1/cubes/imports/imp_1").length;
+
+for (const status of ["provisioning", "complete"]) {
+  test(`\`cubes import\` treats a 409 after a 502 as success when the import is ${status}`, async () => {
+    reset();
+    completeStatuses = [502, 409];
+    completeRetryAfter = "0";
+    importStatuses = [status];
+    const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY, "--json"]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), { importId: "imp_1", cubeId: "cube_new", status });
+    assert.equal(completes(), 2, "a 409 is not retried");
+    assert.equal(gets(), 1);
+    assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
+    assert.equal(cancels(), 0);
+  });
+}
+
+test("`cubes import` without --wait prints the Cube and how to follow it after a 409 on a provisioning import", async () => {
+  reset();
+  completeStatuses = [409];
+  importStatuses = ["provisioning"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /Import imp_1 started: cube cube_new is provisioning/);
+  assert.match(run.stdout, /krova imports get imp_1/);
+});
+
+test("`cubes import --wait` goes on to wait for the import and the Cube after a 409 on a provisioning import", async () => {
+  reset();
+  completeStatuses = [502, 409];
+  completeRetryAfter = "0";
+  importStatuses = ["provisioning", "complete"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY, "--wait", "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "complete");
+  assert.equal(JSON.parse(run.stdout).cubeId, "cube_new");
+  assert.ok(requested().includes("GET /api/v1/spaces/space_1/cubes/cube_new"), "the Cube is waited for");
+  assert.equal(completes(), 2);
+});
+
+test("`cubes import` reports a failed import after a 409 with the server's error, and does not tell the user to keep waiting", async () => {
+  reset();
+  completeStatuses = [502, 409];
+  completeRetryAfter = "0";
+  importStatuses = ["failed"];
+  importError = "CompleteMultipartUpload failed: boom";
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /import imp_1 failed: CompleteMultipartUpload failed: boom/);
+  assert.doesNotMatch(run.stderr, /may have finished|still running|is provisioning/);
+  assert.equal(completes(), 2);
+  assert.equal(cancels(), 0);
+});
+
+test("`cubes import` reports an expired import after a 409", async () => {
+  reset();
+  completeStatuses = [409];
+  importStatuses = ["expired"];
+  importError = "Upload window elapsed";
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /import imp_1 expired: Upload window elapsed/);
+});
+
+test("`cubes import` never says to start a new import when a 409 leaves the import still finalizing", async () => {
+  reset();
+  completeStatuses = [502, 409];
+  completeRetryAfter = "0";
+  importStatuses = ["finalizing"];
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /Import imp_1 is finalizing/);
+  assert.match(run.stderr, /krova imports get imp_1/);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
+  assert.equal(cancels(), 0);
+});
+
+test("`cubes import` never says to start a new import when a 409 cannot be checked", async () => {
+  reset();
+  completeStatuses = [409];
+  importGetHttp = 500;
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /Import is not in uploading state|complete says 409/);
+  assert.match(run.stderr, /import imp_1/);
+  assert.match(run.stderr, /krova imports get imp_1/);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
+});
+
+test("`cubes import` stops with the import id when a provisioning import has no Cube yet", async () => {
+  reset();
+  completeStatuses = [409];
+  importStatuses = ["provisioning"];
+  importCubeId = null;
+  const run = await runCli(api.baseUrl, ["cubes", "import", writeCubeFile(SIZE), "--ssh-key", KEY]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /Import imp_1 is provisioning/);
+  assert.doesNotMatch(run.stderr, /(?<!not )start a new/, "no advice to start a new import");
 });
 
 // ── Ctrl-C during the upload ────────────────────────────────────────────────
