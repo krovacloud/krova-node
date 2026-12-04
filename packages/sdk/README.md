@@ -534,8 +534,9 @@ const { exitCode } = await shell2.processes.wait(id);
 
 | Method | Returns |
 | --- | --- |
-| `start(command, { name?, cwd?, env? })` | `{ id, pid }`. `id` is made by the SDK (`p` and 12 hex digits). A string command is run by `sh -c`; `cwd` and `env` are quoted as for `run` |
-| `list()` | every process on the Cube, oldest first: `{ id, name, pid, running, exitCode, startedAt }` |
+| `start(command, { name?, cwd?, env?, onExit?, waitForPort? })` | `{ id, pid }`. `id` is made by the SDK (`p` and 12 hex digits). A string command is run by `sh -c`; `cwd` and `env` are quoted as for `run`. `onExit` and `waitForPort` are below |
+| `waitForPort(port, { host?, timeoutMs? })` | resolves once something listens on the port inside the Cube; see "Wait until a port is up" |
+| `list()` | every process on the Cube, oldest first: `{ id, name, pid, running, exitCode, startedAt, hook? }` |
 | `get(id)` | one process, as in `list` |
 | `logs(id, { stream?, offset?, limitBytes?, follow? })` | without `follow`, `{ text, offset }` for what is there now (`stream` is `"out"`, the default, or `"err"`). With `follow: true`, an async iterable of `{ text, offset }` that ends once the process has exited and its output is read. `offset` is a byte offset, and the one in each chunk is where to resume |
 | `wait(id, { timeoutMs? })` | the final process info once it has ended. Rejects with `WaitTimeoutError` after `timeoutMs`; the process keeps running |
@@ -546,6 +547,28 @@ const { exitCode } = await shell2.processes.wait(id);
 - Every id must be `p` and 12 lowercase hex digits (what `start` returns), checked before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`. A `~/.krova/proc` or process directory that is a symbolic link is refused.
 - The command runs with the Cube's own umask. It ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job), so stop it with `TERM` or `KILL`.
 - The Cube needs `setsid` (util-linux and busybox have it) and a POSIX `sh`. A Cube restart ends its processes; their files stay until you `remove` them.
+
+#### Exit webhook
+
+`start(command, { onExit: { url, secret? } })` makes the process tell you when it ends. After the wrapper on the Cube has written `exit`, it sends one HTTPS `POST` of this JSON to `url` (`http://` is accepted only for `localhost` and `127.0.0.1`; no credentials in the URL; a redirect is never followed):
+
+```json
+{ "type": "process.exited", "processId": "p1a2b3c4d5e6f", "name": "build", "exitCode": 143, "signal": "TERM",
+  "startedAt": "2026-12-04T10:00:00Z", "exitedAt": "2026-12-04T10:05:00Z", "cubeHostname": "my-cube" }
+```
+
+The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited`, `X-Krova-Delivery: dlv_<processId>` and, when you gave a `secret`, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`. That is the scheme Krova's own webhooks use, so verify it with `@krovacloud/webhook` on the raw body: `verifyKrovaWebhook({ payload: rawBody, signature: headers["x-krova-signature"], secret })`.
+
+- `signal` is the signal name without `SIG` when `exitCode` is above 128 and names one, else `null`; a program that itself exits with 143 reads as `TERM`, as in a shell. `startedAt` and `exitedAt` are to the second.
+- Delivery uses `curl`, else `wget` (GNU, so redirects can be refused), else `python3`, on the Cube. It tries up to 3 times, 1 s and then 5 s apart, with a 10 s timeout each, and then gives up. Each attempt is a line in `~/.krova/proc/<id>/hook.log`: `attempt=1 tool=curl status=500 at=2026-12-04T10:00:00Z` (`status=none` when nothing answered), then a last line `result=delivered` or `result=gave-up`. `get` and `list` show it as `hook: { delivered, status, attempts }`, only for a process started with `onExit`.
+- The secret travels to the Cube on the SSH channel's standard input and sits in a 0600 file in the 0700 process directory until delivery is over. It is never on a command line, so `ps` never shows it. The signature is computed on the Cube in plain `sh` (with `sha256sum`, else `openssl`, else `python3` for the hash, and `od`).
+- `remove` refuses while the webhook is still being delivered. A `KILL` of the process group also kills the wrapper that sends the webhook, so no webhook follows a `KILL`; `TERM` does produce one.
+
+#### Wait until a port is up
+
+`start(command, { waitForPort: { port, host?, timeoutMs? } })` returns only once something listens on the port inside the Cube, and `processes.waitForPort(port, { host?, timeoutMs? })` does the same for a process started elsewhere. One remote script reads `/proc/net/tcp` and `/proc/net/tcp6` for a LISTEN socket every 250 ms, so a long wait is still one SSH command and needs no extra package. `port` is 1 to 65535, `host` is an IPv4 address, `"localhost"`, `"::1"`, or `"0.0.0.0"` and `"::"` for any (default `"127.0.0.1"`; a socket bound to every address counts for any host), and `timeoutMs` defaults to 60000.
+
+It rejects with `PortWaitTimeoutError` when the time runs out (`reason: "timeout"`) or when the process ends first (`reason: "process-exited"`, with its `exitCode` and the last 4 KB of its `stderr`); the error also has `port`, `host`, `timeoutMs` and, from `start`, `processId`. The process is not killed: with `start` the error's `processId` is how you reach it.
 
 ## Configuration
 

@@ -98,6 +98,51 @@ export class WaitTimeoutError extends SshError {
   }
 }
 
+/**
+ * Nothing listened on the port in time (`reason` is `"timeout"`), or the process ended before
+ * anything did (`reason` is `"process-exited"`, with its `exitCode` and the last 4 KB of its
+ * `stderr`). Thrown by `processes.waitForPort` and by `processes.start` with `waitForPort`.
+ * The process is left as it was: when `start` throws this, `processId` says which one it is.
+ */
+export class PortWaitTimeoutError extends SshError {
+  readonly reason: "timeout" | "process-exited";
+  readonly port: number;
+  readonly host: string;
+  readonly timeoutMs: number;
+  /** The process that was waited for; set when the wait came from `start`. */
+  readonly processId: string | undefined;
+  /** `process-exited` only: its exit status, `null` when none was recorded (killed with `KILL`). */
+  readonly exitCode: number | null | undefined;
+  /** `process-exited` only: the last 4 KB (4096 bytes) of its stderr. */
+  readonly stderr: string | undefined;
+  constructor(init: {
+    reason: "timeout" | "process-exited";
+    port: number;
+    host: string;
+    timeoutMs: number;
+    processId?: string;
+    exitCode?: number | null;
+    stderr?: string;
+  }) {
+    const where = `${init.host}:${init.port}`;
+    super(
+      init.reason === "timeout"
+        ? `Nothing listened on ${where} within ${init.timeoutMs} ms.`
+        : init.exitCode === null || init.exitCode === undefined
+          ? `The process ended without an exit code before ${where} was listening.`
+          : `The process exited with code ${init.exitCode} before ${where} was listening.`,
+    );
+    this.name = "PortWaitTimeoutError";
+    this.reason = init.reason;
+    this.port = init.port;
+    this.host = init.host;
+    this.timeoutMs = init.timeoutMs;
+    this.processId = init.processId;
+    this.exitCode = init.exitCode;
+    this.stderr = init.stderr;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Quoting
 // ---------------------------------------------------------------------------
@@ -686,6 +731,102 @@ function assertProcessName(name: string): void {
   }
 }
 
+// Checks `onExit` before anything is sent. Returns the URL as the platform's URL parser writes it
+// (so odd spellings are normalized) and the secret.
+function parseExitHook(hook: ProcessExitHook): { url: string; secret: string | undefined } {
+  const bad = (why: string): never => {
+    throw new TypeError(`Invalid onExit: ${why}`);
+  };
+  if (typeof hook !== "object" || hook === null) bad("it must be { url, secret? }.");
+  const { url, secret } = hook;
+  // No space, control character or DEL anywhere, so the URL is one clean argument for curl and friends.
+  const unclean = (s: string) => [...s].some((c) => c.charCodeAt(0) <= 0x20 || c === "\x7f");
+  if (typeof url !== "string" || url === "" || url.length > 2048 || unclean(url)) {
+    bad("url must be a URL of at most 2048 characters with no spaces or control characters.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return bad("url is not a valid URL.");
+  }
+  if (parsed.username !== "" || parsed.password !== "") bad("url must not contain credentials.");
+  const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+    bad("url must be https:// (http:// is accepted only for localhost and 127.0.0.1).");
+  }
+  if (secret !== undefined) {
+    if (
+      typeof secret !== "string" ||
+      secret === "" ||
+      secret.length > 1024 ||
+      secret.includes("\0")
+    ) {
+      bad("secret must be a non-empty string of at most 1024 characters with no NUL.");
+    }
+  }
+  return { url: parsed.href, secret };
+}
+
+interface PortWait {
+  port: number;
+  host: string;
+  timeoutMs: number;
+  /** Local addresses that count, as /proc/net/tcp and tcp6 print them (hex), or `*` for any. */
+  addresses: string[];
+}
+
+const PORT_POLL_MS = 250;
+const DEFAULT_PORT_WAIT_MS = 60_000;
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+
+// The address of a listening socket as /proc/net/tcp prints it: the 32-bit word in host (little-endian) order.
+function ipv4Hex(host: string): string {
+  return host
+    .split(".")
+    .reverse()
+    .map((octet) => Number(octet).toString(16).toUpperCase().padStart(2, "0"))
+    .join("");
+}
+
+function parsePortWait(port: number, options: WaitForPortOptions): PortWait {
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new TypeError(
+      `Invalid port ${JSON.stringify(port)}: use a whole number from 1 to 65535.`,
+    );
+  }
+  const host = options.host ?? "127.0.0.1";
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PORT_WAIT_MS;
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new TypeError("timeoutMs must be a positive number.");
+  }
+  const wild4 = "00000000";
+  const wild6 = "00000000000000000000000000000000";
+  let addresses: string[];
+  if (host === "0.0.0.0" || host === "::") {
+    addresses = ["*"];
+  } else if (host === "localhost") {
+    const lo = ipv4Hex("127.0.0.1");
+    addresses = [
+      lo,
+      wild4,
+      `0000000000000000FFFF0000${lo}`,
+      "00000000000000000000000001000000",
+      wild6,
+    ];
+  } else if (host === "::1") {
+    addresses = ["00000000000000000000000001000000", wild6];
+  } else if (typeof host === "string" && IPV4.test(host)) {
+    const hex = ipv4Hex(host);
+    addresses = [hex, wild4, `0000000000000000FFFF0000${hex}`, wild6];
+  } else {
+    throw new TypeError(
+      `Invalid host ${JSON.stringify(host)}: use an IPv4 address, "localhost", "::1", "0.0.0.0" or "::".`,
+    );
+  }
+  return { port, host, timeoutMs, addresses };
+}
+
 // `kill -s NAME` on the Cube: any signal the Cube's kill knows, by name. Never a number, never an option.
 function remoteSignalName(signal: string): string {
   const name = typeof signal === "string" ? signal.toUpperCase().replace(/^SIG/, "") : "";
@@ -697,6 +838,13 @@ function remoteSignalName(signal: string): string {
   return name;
 }
 
+// Tag for the remote shell scripts below: the text is taken raw, so a backslash reaches the Cube as
+// written and needs no doubling, and `@{` stands for `${` (a template literal would read `${` as its own).
+// A script written with this tag takes no interpolations.
+function sh(strings: TemplateStringsArray): string {
+  return (strings.raw[0] ?? "").replaceAll("@{", "${");
+}
+
 // Where each process keeps its files, and the shell functions every remote script shares.
 // The scripts below take every value from their argument list ($1, $2, ...) and never
 // splice one in, so the SDK quotes each argument once, with shellQuote, and a name or a
@@ -704,7 +852,7 @@ function remoteSignalName(signal: string): string {
 //
 // ⛔ `alive` also checks the process's command line for its own directory, so a pid that
 // the kernel handed to something else after a Cube restart does not read as "running".
-const LIB = `
+const LIB = sh`
 [ -n "$HOME" ] || { echo "HOME is not set on this Cube." >&2; exit 2; }
 root="$HOME/.krova/proc"
 [ ! -L "$root" ] || { echo "$root is a symbolic link; refusing to use it." >&2; exit 2; }
@@ -734,7 +882,23 @@ show() {
   elif [ ! -e "$d/pid" ] && starting "$d"; then state=starting; at="$d"
   else state=gone
   fi
-  printf '%s|%s|%s|%s|%s|%s\\n' "$1" "$pid" "$state" "$code" "$(stat -c %Y "$at" 2>/dev/null)" "$(cat "$d/name" 2>/dev/null)"
+  # The exit webhook's state, from hook.log: "1|attempts|last status or none|delivered", or "0|0|none|0" without one.
+  hk="0|0|none|0"
+  if [ -f "$d/hook.log" ]; then
+    hn=0; hst=none; hok=0
+    while IFS= read -r hl; do
+      case "$hl" in
+        attempt=*)
+          hn=$((hn + 1))
+          hs=@{hl#*status=}
+          hs=@{hs%% *}
+          hst=$hs
+          case "$hs" in 2??) hok=1;; esac;;
+      esac
+    done < "$d/hook.log"
+    hk="1|$hn|$hst|$hok"
+  fi
+  printf '%s|%s|%s|%s|%s|%s|%s\n' "$1" "$pid" "$state" "$code" "$(stat -c %Y "$at" 2>/dev/null)" "$hk" "$(cat "$d/name" 2>/dev/null)"
 }
 `;
 
@@ -753,7 +917,12 @@ const EXIT_RUNNING = 7;
 //
 // The script's own files are private (umask 077), but the command must not inherit that: the
 // caller's umask is saved first and put back in the wrapper just before the command runs.
-const START = `
+//
+// The exit webhook ($4 the URL, $5 the delivery script, the secret on stdin) is optional. With a
+// URL, the script is saved as `hook.sh`, `hook.log` is created empty (its presence says "this process
+// has a hook"), and the secret is read from stdin into `hook` (0600), so it is never on a command line.
+// After the wrapper has written `exit`, it runs `hook.sh`, which sends the POST and logs each attempt.
+const START = sh`
 command -v setsid >/dev/null 2>&1 || { echo "setsid is not installed on this Cube, so a process cannot outlive the SSH connection." >&2; exit 3; }
 old=$(umask)
 umask 077
@@ -763,6 +932,12 @@ mkdir -m 700 "$d" 2>/dev/null || { echo "A process with this id already exists."
 printf '%s' "$2" > "$d/name"
 : > "$d/out"
 : > "$d/err"
+if [ -n "$4" ]; then
+  printf '%s' "$5" > "$d/hook.sh"
+  : > "$d/hook.log"
+  cat > "$d/hook"
+  [ -s "$d/hook" ] || rm -f "$d/hook"
+fi
 setsid nohup sh -c '
 trap : TERM INT
 echo $$ > "$0/pid.tmp" && mv "$0/pid.tmp" "$0/pid"
@@ -770,8 +945,9 @@ umask "$2" 2>/dev/null
 sh -c "$1"
 code=$?
 echo $code > "$0/exit.tmp" && mv "$0/exit.tmp" "$0/exit"
+if [ -f "$0/hook.sh" ]; then sh "$0/hook.sh" "$0" "$3" < /dev/null > /dev/null 2>&1; fi
 exit $code
-' "$d" "$3" "$old" > "$d/out" 2> "$d/err" < /dev/null &
+' "$d" "$3" "$old" "$4" > "$d/out" 2> "$d/err" < /dev/null &
 n=0
 while [ ! -s "$d/pid" ] && [ "$n" -lt 100 ]; do
   sleep 0.1 2>/dev/null || sleep 1
@@ -822,8 +998,13 @@ echo sent
 const REMOVE = `
 procdir "$1"
 [ -d "$d" ] || exit ${EXIT_NOT_FOUND}
-if [ ! -f "$d/exit" ]; then
-  pid=$(cat "$d/pid" 2>/dev/null)
+pid=$(cat "$d/pid" 2>/dev/null)
+if [ -f "$d/exit" ]; then
+  # The wrapper stays alive while it delivers the exit webhook, and its files must stay until it is done.
+  if [ -f "$d/hook.sh" ]; then
+    case "$pid" in ''|*[!0-9]*) ;; *) alive "$pid" "$1" && exit ${EXIT_RUNNING};; esac
+  fi
+else
   case "$pid" in
     ''|*[!0-9]*) [ ! -e "$d/pid" ] && starting "$d" && exit ${EXIT_RUNNING};;
     *) alive "$pid" "$1" && exit ${EXIT_RUNNING};;
@@ -831,6 +1012,221 @@ if [ ! -f "$d/exit" ]; then
 fi
 rm -rf -- "$d"
 `;
+
+// The exit webhook, run by the wrapper after it has written `exit`: `sh hook.sh <process dir> <url>`.
+// It builds the `process.exited` JSON, signs it when `hook` (the secret) exists, and POSTs it with
+// curl, else wget, else python3, up to 3 times (1 s, then 5 s apart), 10 s each, never following a
+// redirect. Every attempt is one line in hook.log, `attempt=N tool=T status=S at=TIME` (S is the HTTP
+// status, or `none`), and the last line is `result=delivered` or `result=gave-up`.
+//
+// ⛔ The signature is the one Krova's own webhooks carry, so `@krovacloud/webhook` verifies it:
+// `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, where v1 = HMAC_SHA256(secret, "<t>.<raw body>").
+// The HMAC is computed here in plain sh from sha256 (sha256sum, else openssl, else python3), od and
+// printf, because every ready-made HMAC tool takes the key on its command line and the secret must
+// never be visible in `ps`. The secret is read from the `hook` file, never from an argument, and the
+// file is deleted when delivery is over.
+const HOOK_SH = sh`
+set -f
+d="$1"
+url="$2"
+umask 077
+log="$d/hook.log"
+body="$d/hook.body"
+signed="$d/hook.signed"
+trap 'rm -f "$body" "$signed" "$d/hook"' EXIT
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
+esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+
+case "$url" in
+  https://*) ;;
+  http://localhost|http://localhost[:/]*|http://127.0.0.1|http://127.0.0.1[:/]*) ;;
+  *) echo "result=gave-up reason=url-not-allowed" >> "$log"; exit 0;;
+esac
+
+sha256hex() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 -r
+  elif command -v python3 >/dev/null 2>&1; then python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
+  else return 1
+  fi | { read -r h _; echo "$h"; }
+}
+unhex() {
+  s="$1"
+  while [ -n "$s" ]; do
+    r=@{s#??}
+    b=@{s%"$r"}
+    printf "\\$(printf %03o $((0x$b)))"
+    s=$r
+  done
+}
+keyhex() {
+  if [ "$(stat -c %s "$d/hook")" -gt 64 ]; then
+    h=$(sha256hex < "$d/hook") || return 1
+    s=$h; out=""
+    while [ -n "$s" ]; do r=@{s#??}; out="$out @{s%"$r"}"; s=$r; done
+    printf '%s' "$out"
+  else
+    od -An -v -tx1 < "$d/hook"
+  fi
+}
+pad() {
+  n=0
+  for b in $kh; do
+    printf "\\$(printf %03o $((0x$b ^ $1)))"
+    n=$((n + 1))
+  done
+  while [ "$n" -lt 64 ]; do
+    printf "\\$(printf %03o $1)"
+    n=$((n + 1))
+  done
+}
+hmac() {
+  inner=$({ pad 54; cat "$1"; } | sha256hex) || return 1
+  { pad 92; unhex "$inner"; } | sha256hex
+}
+
+pid_=@{d##*/}
+code=$(cat "$d/exit" 2>/dev/null)
+sig=null
+case "$code" in
+  ''|*[!0-9]*) code=null;;
+  *)
+    if [ "$code" -gt 128 ]; then
+      s=$(kill -l $((code - 128)) 2>/dev/null)
+      s=@{s#SIG}
+      case "$s" in ''|*[!A-Z0-9]*) ;; *) sig="\"$s\"";; esac
+    fi;;
+esac
+started=$(iso "$(stat -c %Y "$d/pid" 2>/dev/null)")
+if [ -n "$started" ]; then started="\"$started\""; else started=null; fi
+exited=$(iso "$(stat -c %Y "$d/exit" 2>/dev/null)")
+[ -n "$exited" ] || exited=$(now)
+host=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null)
+name=$(cat "$d/name" 2>/dev/null)
+printf '{"type":"process.exited","processId":"%s","name":"%s","exitCode":%s,"signal":%s,"startedAt":%s,"exitedAt":"%s","cubeHostname":"%s"}' "$pid_" "$(esc "$name")" "$code" "$sig" "$started" "$exited" "$(esc "$host")" > "$body"
+
+sigheader=""
+if [ -s "$d/hook" ]; then
+  ts=$(date +%s)
+  { printf '%s.' "$ts"; cat "$body"; } > "$signed"
+  kh=$(keyhex) || kh=""
+  mac=""
+  [ -n "$kh" ] && mac=$(hmac "$signed")
+  case "$mac" in
+    *[!0-9a-f]*|'') echo "result=gave-up reason=cannot-sign" >> "$log"; exit 0;;
+  esac
+  [ "@{#mac}" -eq 64 ] || { echo "result=gave-up reason=cannot-sign" >> "$log"; exit 0; }
+  sigheader="t=$ts,v1=$mac"
+fi
+
+delivery="dlv_$pid_"
+tool=""
+if command -v curl >/dev/null 2>&1; then tool=curl
+elif command -v wget >/dev/null 2>&1 && case "$(wget --help 2>&1)" in *max-redirect*) true;; *) false;; esac; then tool=wget
+elif command -v python3 >/dev/null 2>&1; then tool=python3
+fi
+if [ -z "$tool" ]; then echo "result=gave-up reason=no-http-tool" >> "$log"; exit 0; fi
+
+n=0
+for pause in 0 1 5; do
+  [ "$pause" -gt 0 ] && sleep "$pause"
+  n=$((n + 1))
+  s=""
+  case "$tool" in
+    curl)
+      set -- -H "Content-Type: application/json" -H "X-Krova-Event: process.exited" -H "X-Krova-Delivery: $delivery" -H "User-Agent: krova-process-hook/1"
+      [ -n "$sigheader" ] && set -- "$@" -H "X-Krova-Signature: $sigheader"
+      s=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 --max-redirs 0 --proto "=http,https" --data-binary "@$body" "$@" "$url" 2>/dev/null);;
+    wget)
+      set -- --header="Content-Type: application/json" --header="X-Krova-Event: process.exited" --header="X-Krova-Delivery: $delivery" --header="User-Agent: krova-process-hook/1"
+      [ -n "$sigheader" ] && set -- "$@" --header="X-Krova-Signature: $sigheader"
+      out=$(wget -nv -S -O /dev/null --timeout=10 --tries=1 --max-redirect=0 --post-file="$body" "$@" "$url" 2>&1)
+      prev=""
+      for w in $out; do
+        case "$prev" in HTTP/*) s=$w;; esac
+        prev=$w
+      done;;
+    python3)
+      s=$(python3 -c '
+import sys, urllib.request, urllib.error
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+url, body, delivery, sig = sys.argv[1:5]
+req = urllib.request.Request(url, data=open(body, "rb").read(), method="POST")
+req.add_header("Content-Type", "application/json")
+req.add_header("X-Krova-Event", "process.exited")
+req.add_header("X-Krova-Delivery", delivery)
+req.add_header("User-Agent", "krova-process-hook/1")
+if sig:
+    req.add_header("X-Krova-Signature", sig)
+try:
+    print(urllib.request.build_opener(NoRedirect).open(req, timeout=10).status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+except Exception:
+    print("none")
+' "$url" "$body" "$delivery" "$sigheader" 2>/dev/null);;
+  esac
+  case "$s" in [1-5][0-9][0-9]) ;; *) s=none;; esac
+  echo "attempt=$n tool=$tool status=$s at=$(now)" >> "$log"
+  case "$s" in 2??) echo "result=delivered" >> "$log"; exit 0;; esac
+done
+echo "result=gave-up" >> "$log"
+`;
+
+// Waits for a LISTEN socket on a TCP port, in one remote command (no SSH round trip per poll).
+// $1 the port as 4 upper-case hex digits, $2 the local addresses that count (hex, as /proc/net/tcp and
+// tcp6 print them, or `*` for any), $3 how many 250 ms polls to make, $4 optional process id to watch.
+// It reads /proc/net/tcp and /proc/net/tcp6 for state 0A (LISTEN), so it needs no extra package.
+// Exit 0: listening. 10: gave up. 11: the process ended first (prints its exit code, then up to the
+// last 4096 bytes of its stderr). The port is checked before the process, so a launcher that exits
+// while the server it started keeps the port still counts as success.
+const WAIT_PORT = sh`
+check() {
+  for f in /proc/net/tcp /proc/net/tcp6; do
+    [ -r "$f" ] || continue
+    while read -r sl local rem st rest; do
+      [ "$st" = "0A" ] || continue
+      case "$local" in *:"$1") ;; *) continue;; esac
+      a=@{local%:*}
+      for want in $2; do
+        if [ "$want" = "*" ] || [ "$a" = "$want" ]; then return 0; fi
+      done
+    done < "$f"
+  done
+  return 1
+}
+n=0
+while :; do
+  if check "$1" "$2"; then exit 0; fi
+  if [ -n "$4" ]; then
+    pd="$root/$4"
+    gone=0
+    ecode=""
+    if [ -f "$pd/exit" ]; then
+      gone=1
+      ecode=$(cat "$pd/exit" 2>/dev/null)
+    else
+      ppid=$(cat "$pd/pid" 2>/dev/null)
+      case "$ppid" in ''|*[!0-9]*) ;; *) alive "$ppid" "$4" || gone=1;; esac
+    fi
+    if [ "$gone" = 1 ]; then
+      printf '%s\n' "$ecode"
+      tail -c 4096 "$pd/err" 2>/dev/null
+      exit 11
+    fi
+  fi
+  [ "$n" -ge "$3" ] && exit 10
+  n=$((n + 1))
+  sleep 0.25 2>/dev/null || sleep 1
+done
+`;
+
+const EXIT_PORT_TIMEOUT = 10;
+const EXIT_PORT_PROCESS_ENDED = 11;
 
 const SCRIPT_TIMEOUT_MS = 30_000;
 // A `wait` poll near its deadline still gets this long, so a short timeout cannot fail a poll
@@ -855,6 +1251,79 @@ export interface StartProcessOptions {
   cwd?: string;
   /** Environment variables for the command; names are validated, values quoted. */
   env?: Record<string, string>;
+  /**
+   * When the process ends (it exits, or a signal such as `TERM` stops it), the Cube POSTs a
+   * {@link ProcessExitedEvent} to `onExit.url`. `KILL` of the whole group also kills the wrapper
+   * that sends it, so no webhook comes after a `KILL`. See {@link ProcessExitHook}.
+   */
+  onExit?: ProcessExitHook;
+  /**
+   * Return from `start` only once something listens on this port inside the Cube. Rejects with
+   * {@link PortWaitTimeoutError} if the timeout passes or the process exits first; the process is
+   * not killed (the error carries its `processId`). See {@link StartPortWait}.
+   */
+  waitForPort?: StartPortWait;
+}
+
+/** Where, and how signed, to send the `process.exited` webhook. */
+export interface ProcessExitHook {
+  /**
+   * `https://` only; `http://` is accepted for `localhost` and `127.0.0.1` (for tests). No
+   * credentials in the URL. Never follows a redirect: a 3xx counts as a failed attempt.
+   */
+  url: string;
+  /**
+   * When given, the request is signed exactly as Krova's own webhooks are, so the receiver checks
+   * it with `@krovacloud/webhook`: header `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, with
+   * v1 = HMAC-SHA256(secret, "<t>.<raw body>"). It is sent to the Cube over the SSH channel's
+   * standard input, kept in a 0600 file in the 0700 process directory until delivery is over, and
+   * never put on a command line. Without it the request is not signed.
+   */
+  secret?: string;
+}
+
+/** The JSON body of the `process.exited` webhook. The headers are `X-Krova-Event: process.exited`, `X-Krova-Delivery: dlv_<processId>`, and (with a secret) `X-Krova-Signature`. */
+export interface ProcessExitedEvent {
+  type: "process.exited";
+  processId: string;
+  name: string;
+  /** The exit status, as in {@link ProcessInfo.exitCode}: 143 after `TERM`. */
+  exitCode: number | null;
+  /** The signal name without `SIG` (`"TERM"`) when `exitCode` is above 128 and names a signal, else `null`. */
+  signal: string | null;
+  /** ISO 8601 UTC, to the second (the `pid` file's modification time). */
+  startedAt: string | null;
+  /** ISO 8601 UTC, to the second (the `exit` file's modification time). */
+  exitedAt: string;
+  /** The Cube's `hostname`. */
+  cubeHostname: string;
+}
+
+/** The state of a process's exit webhook, read from its `hook.log`. */
+export interface ProcessHookState {
+  /** True once an attempt got a 2xx answer. */
+  delivered: boolean;
+  /** The HTTP status of the last attempt, `null` when there was none or it got no answer. */
+  status: number | null;
+  /** Attempts made so far, at most 3. */
+  attempts: number;
+}
+
+/** What to wait for in {@link StartProcessOptions.waitForPort}. */
+export interface StartPortWait extends WaitForPortOptions {
+  /** 1 to 65535. */
+  port: number;
+}
+
+export interface WaitForPortOptions {
+  /**
+   * Which address the port must be reachable on: an IPv4 address, `"localhost"`, `"::1"`, or
+   * `"0.0.0.0"` / `"::"` for any. A socket listening on every address counts for any host.
+   * Default `"127.0.0.1"`.
+   */
+  host?: string;
+  /** Give up after about this many milliseconds. Default 60000. */
+  timeoutMs?: number;
 }
 
 export interface ProcessInfo {
@@ -871,6 +1340,8 @@ export interface ProcessInfo {
   exitCode: number | null;
   /** When it started, as an ISO 8601 UTC time. */
   startedAt: string;
+  /** The exit webhook's state; only set for a process started with `onExit` (one whose `hook.log` exists). */
+  hook?: ProcessHookState;
 }
 
 export interface LogsOptions {
@@ -903,17 +1374,17 @@ function completeUtf8Length(bytes: Buffer): number {
 function parseInfo(line: string): ProcessInfo | undefined {
   const parts: string[] = [];
   let rest = line;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 9; i++) {
     const cut = rest.indexOf("|");
     if (cut < 0) return undefined;
     parts.push(rest.slice(0, cut));
     rest = rest.slice(cut + 1);
   }
-  const [id, pid, state, code, started] = parts;
+  const [id, pid, state, code, started, hasHook, attempts, status, ok] = parts;
   if (id === undefined || !PROCESS_ID.test(id)) return undefined;
   const exit = state === "done" && /^\d+$/.test(code ?? "") ? Number(code) : null;
   const seconds = /^\d+$/.test(started ?? "") ? Number(started) : Number.NaN;
-  return {
+  const info: ProcessInfo = {
     id,
     name: rest,
     pid: /^\d+$/.test(pid ?? "") ? Number(pid) : null,
@@ -922,6 +1393,14 @@ function parseInfo(line: string): ProcessInfo | undefined {
     exitCode: exit,
     startedAt: Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : "",
   };
+  if (hasHook === "1") {
+    info.hook = {
+      delivered: ok === "1",
+      status: /^\d+$/.test(status ?? "") ? Number(status) : null,
+      attempts: /^\d+$/.test(attempts ?? "") ? Number(attempts) : 0,
+    };
+  }
+  return info;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -947,11 +1426,15 @@ export class CubeProcesses {
     body: string,
     args: string[],
     id?: string,
-    timeoutMs = SCRIPT_TIMEOUT_MS,
+    extra: { timeoutMs?: number; stdin?: string; accept?: number[] } = {},
   ): Promise<RawResult> {
     const line = buildCommand(["sh", "-c", `${LIB}${body}`, "sh", ...args]);
-    const raw = await this.#exec(line, { timeoutMs });
+    const raw = await this.#exec(line, {
+      timeoutMs: extra.timeoutMs ?? SCRIPT_TIMEOUT_MS,
+      ...(extra.stdin !== undefined ? { stdin: extra.stdin } : {}),
+    });
     if (raw.exitCode === 0) return raw;
+    if (raw.exitCode !== null && extra.accept?.includes(raw.exitCode)) return raw;
     if (raw.exitCode === EXIT_NOT_FOUND && id !== undefined) throw new ProcessNotFoundError(id);
     if (raw.exitCode === EXIT_RUNNING && id !== undefined) throw new ProcessRunningError(id);
     const said = raw.stderr.toString("utf8").trim();
@@ -960,7 +1443,7 @@ export class CubeProcesses {
 
   async #status(id: string, timeoutMs?: number): Promise<ProcessInfo> {
     assertProcessId(id);
-    const raw = await this.#script(STATUS, [id], id, timeoutMs);
+    const raw = await this.#script(STATUS, [id], id, timeoutMs === undefined ? {} : { timeoutMs });
     const info = parseInfo(raw.stdout.toString("utf8").trim());
     if (!info) throw new SshError("The Cube answered with something that is not a process record.");
     return info;
@@ -969,7 +1452,8 @@ export class CubeProcesses {
   /**
    * Run a command that keeps running after this connection closes. `command`, `cwd` and `env`
    * work as for {@link CubeShell.run}, except that a string command is run by `sh -c` rather than the login shell. Returns
-   * once the process has a pid. Output goes to files, not to you: read it with `logs`.
+   * once the process has a pid (or, with `waitForPort`, once the port is up). Output goes to
+   * files, not to you: read it with `logs`. `onExit` sends a webhook when it ends.
    */
   async start(
     command: string | readonly string[],
@@ -978,13 +1462,85 @@ export class CubeProcesses {
     const name = options.name ?? "";
     assertProcessName(name);
     const line = buildCommand(command, { cwd: options.cwd, env: options.env });
+    // Everything is checked before anything is sent, so a bad option never starts a process.
+    const hook = options.onExit === undefined ? undefined : parseExitHook(options.onExit);
+    const wait =
+      options.waitForPort === undefined
+        ? undefined
+        : parsePortWait(options.waitForPort.port, options.waitForPort);
     const id = `p${randomBytes(6).toString("hex")}`;
-    const raw = await this.#script(START, [id, name, line], id);
+    // The secret goes over the channel's standard input, never as an argument.
+    const raw = await this.#script(
+      START,
+      [id, name, line, hook?.url ?? "", hook ? HOOK_SH : ""],
+      id,
+      hook?.secret === undefined ? {} : { stdin: hook.secret },
+    );
     const pid = Number.parseInt(raw.stdout.toString("utf8").trim(), 10);
     if (!Number.isInteger(pid) || pid <= 0) {
       throw new SshError("The Cube did not report a pid for the new process.");
     }
+    if (wait) await this.#waitForPort(wait, id);
     return { id, pid };
+  }
+
+  /**
+   * Resolve once something listens on `port` inside the Cube, for a process started elsewhere
+   * (or by another SDK). One remote script polls `/proc/net/tcp` and `/proc/net/tcp6` every 250 ms
+   * for a LISTEN socket, so it costs one SSH command however long it waits. Rejects with
+   * {@link PortWaitTimeoutError} after about `timeoutMs` (default 60000).
+   */
+  async waitForPort(port: number, options: WaitForPortOptions = {}): Promise<void> {
+    await this.#waitForPort(parsePortWait(port, options));
+  }
+
+  async #waitForPort(wait: PortWait, processId?: string): Promise<void> {
+    const { port, host, timeoutMs } = wait;
+    if (processId !== undefined) assertProcessId(processId);
+    const polls = Math.ceil(timeoutMs / PORT_POLL_MS);
+    let raw: RawResult;
+    try {
+      raw = await this.#script(
+        WAIT_PORT,
+        [
+          port.toString(16).toUpperCase().padStart(4, "0"),
+          wait.addresses.join(" "),
+          String(polls),
+          processId ?? "",
+        ],
+        undefined,
+        {
+          // The script ends itself after `polls` polls; the extra time only covers a slow Cube.
+          timeoutMs: timeoutMs + 15_000,
+          accept: [EXIT_PORT_TIMEOUT, EXIT_PORT_PROCESS_ENDED],
+        },
+      );
+    } catch (err) {
+      if (err instanceof RunTimeoutError) {
+        throw new PortWaitTimeoutError({ reason: "timeout", port, host, timeoutMs, processId });
+      }
+      throw err;
+    }
+    if (raw.exitCode === 0) return;
+    if (raw.exitCode === EXIT_PORT_PROCESS_ENDED) {
+      const cut = raw.stdout.indexOf(0x0a);
+      const codeText = (cut < 0 ? raw.stdout : raw.stdout.subarray(0, cut)).toString("utf8").trim();
+      let tail = cut < 0 ? Buffer.alloc(0) : raw.stdout.subarray(cut + 1);
+      // `tail -c` can start in the middle of a character: drop the stray continuation bytes.
+      let skip = 0;
+      while (skip < tail.length && skip < 3 && ((tail[skip] as number) & 0xc0) === 0x80) skip++;
+      tail = tail.subarray(skip);
+      throw new PortWaitTimeoutError({
+        reason: "process-exited",
+        port,
+        host,
+        timeoutMs,
+        processId,
+        exitCode: /^\d+$/.test(codeText) ? Number(codeText) : null,
+        stderr: tail.toString("utf8"),
+      });
+    }
+    throw new PortWaitTimeoutError({ reason: "timeout", port, host, timeoutMs, processId });
   }
 
   /** Every process on the Cube, running or finished, oldest first. */

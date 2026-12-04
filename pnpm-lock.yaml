@@ -310,6 +310,9 @@ importers:
         specifier: ^1.17.0
         version: 1.17.0
     devDependencies:
+      '@krovacloud/webhook':
+        specifier: workspace:*
+        version: link:../webhook
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11

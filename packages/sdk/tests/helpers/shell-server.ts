@@ -63,6 +63,15 @@ const TOOLS = [
   "wc",
   "stat",
   "tr",
+  // For the exit webhook: an HTTP client (any one of the three), a sha256, od, and the host name.
+  "curl",
+  "wget",
+  "python3",
+  "sha256sum",
+  "openssl",
+  "od",
+  "sed",
+  "hostname",
 ];
 
 function findOnPath(name: string): string | undefined {
