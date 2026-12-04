@@ -250,12 +250,12 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     assert.equal(await shell.processes.kill(id), false);
   });
 
-  test("kill with KILL leaves no exit code", async () => {
+  test("kill with KILL records exit code 137, as a shell reports it", async () => {
     const { id } = await shell.processes.start("sleep 30");
     assert.equal(await shell.processes.kill(id, "KILL"), true);
     const info = await shell.processes.wait(id, { timeoutMs: 10_000 });
     assert.equal(info.running, false);
-    assert.equal(info.exitCode, null);
+    assert.equal(info.exitCode, 137);
   });
 
   test("kill takes a SIG prefix and refuses a bad signal before sending anything", async () => {

@@ -1,0 +1,4 @@
+attempt=1 tool=curl status=- at=1796406334
+attempt=2 tool=curl status=- at=1796406335
+attempt=3 tool=curl status=- at=1796406340
+gave_up at=1796406340

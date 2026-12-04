@@ -71,6 +71,8 @@ const TOOLS = [
   "openssl",
   "od",
   "sed",
+  "cut",
+  "uname",
   "hostname",
 ];
 

@@ -247,6 +247,11 @@ describe("wait for a port", { skip: hasSetsid ? false : "needs setsid (Linux)" }
       "1.2.3",
       "1.2.3.256",
       "::ffff",
+      // Only an IPv4 address or localhost, as in krova-python.
+      "::1",
+      "::",
+      "0:0:0:0:0:0:0:1",
+      "[::1]",
     ]) {
       await assert.rejects(shell.processes.waitForPort(80, { host }), TypeError, host);
     }
@@ -260,9 +265,9 @@ describe("wait for a port", { skip: hasSetsid ? false : "needs setsid (Linux)" }
     assert.equal(server.commands.length, count);
   });
 
-  test("localhost, IPv4 and a wildcard are accepted as hosts", async () => {
+  test("localhost and IPv4 addresses are accepted as hosts", async () => {
     const port = await freePort();
-    for (const host of ["localhost", "127.0.0.1", "0.0.0.0", "::1", "::"]) {
+    for (const host of ["localhost", "127.0.0.1", "0.0.0.0", "10.1.2.3"]) {
       await assert.rejects(
         shell.processes.waitForPort(port, { host, timeoutMs: 300 }),
         PortWaitTimeoutError,
