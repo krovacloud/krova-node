@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
@@ -16,7 +16,13 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { verifyKrovaWebhook } from "@krovacloud/webhook";
-import { HOOK_BACKOFF, HOOK_SENDER, HOOK_SENDER_SHA256 } from "../src/process-hook-sender.js";
+import {
+  COMMAND_PRELUDE,
+  COMMAND_PRELUDE_SHA256,
+  HOOK_BACKOFF,
+  HOOK_SENDER,
+  HOOK_SENDER_SHA256,
+} from "../src/process-hook-sender.js";
 import { type CubeShell, type ProcessExitedEvent, ProcessRunningError } from "../src/ssh.js";
 import { type HookReceiver, startReceiver, waitUntil } from "./helpers/hook-receiver.js";
 import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
@@ -29,6 +35,7 @@ const hasSetsid = ["/usr/bin/setsid", "/bin/setsid", "/usr/local/bin/setsid"].so
   existsSync(p),
 );
 
+const hasPython = spawnSync("python3", ["--version"]).status === 0;
 const procDir = (server: ShellServer, id: string) => join(server.home, ".krova", "proc", id);
 const SECRET = "whsec_test_9f2c1d7a4b6e";
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
@@ -44,6 +51,13 @@ describe("process exit webhook sender", () => {
       "5ef1931fb8fa904af26964ad00d4335ce25a0363dc92107c44786cc7d70f0e4b",
     );
     assert.equal(HOOK_BACKOFF, "1 5 25");
+    // The two lines put in front of the user's command, also shared with krova-python.
+    const prelude = createHash("sha256").update(Buffer.from(COMMAND_PRELUDE, "utf8")).digest("hex");
+    assert.equal(prelude, COMMAND_PRELUDE_SHA256);
+    assert.equal(
+      COMMAND_PRELUDE,
+      'trap : USR1 USR2 ALRM PIPE ABRT FPE ILL SEGV\ntrap "exit \\$?" TERM INT',
+    );
     assert.ok(!HOOK_SENDER.includes("@{"), "an unconverted @{ is left in the script");
   });
 });
@@ -268,6 +282,130 @@ describe("process exit webhook", { skip: hasSetsid ? false : "needs setsid (Linu
       assert.equal(eventOf(rx).exitCode, code, sig);
       assert.equal(eventOf(rx).signal, sig, sig);
     }
+  });
+
+  // A real program that handles signals, started as `python3 <script>`. dash does not exec the inner
+  // `sh -c`, so a shell sits between the wrapper and the program, and a signal sent to the group used
+  // to kill that shell: the process read as ended while the program kept running (orphaned).
+  const pyTest = hasPython ? test : test.skip;
+  const handler = (name: string, body: string) => {
+    const script = join(server.home, `${name}.py`);
+    const state = join(server.home, name);
+    writeFileSync(
+      script,
+      [
+        "import os, signal, sys, time",
+        "state, gate = sys.argv[1], sys.argv[2]",
+        "def note(text):",
+        '    with open(state + ".log", "a") as f:',
+        '        f.write(text + "\\n")',
+        body,
+        'open(state + ".pid", "w").write(str(os.getpid()))',
+        "while not os.path.exists(gate):",
+        "    time.sleep(0.05)",
+        'note("done")',
+        "",
+      ].join("\n"),
+    );
+    const gate = `${state}.gate`;
+    return {
+      command: ["python3", script, state, gate],
+      gate,
+      log: () => (existsSync(`${state}.log`) ? readFileSync(`${state}.log`, "utf8") : ""),
+      pid: () => Number(readFileSync(`${state}.pid`, "utf8")),
+      ready: () => waitUntil(() => existsSync(`${state}.pid`) || undefined, "the program to start"),
+    };
+  };
+  // Running, not gone and not a zombie (a killed orphan stays a zombie where PID 1 does not reap).
+  const alive = (pid: number) => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+    } catch {
+      return false;
+    }
+  };
+
+  pyTest(
+    "a program that handles USR1 is not orphaned: it keeps being tracked and signaled",
+    async () => {
+      const rx = await fresh();
+      const prog = handler("usr1", 'signal.signal(signal.SIGUSR1, lambda *a: note("usr1"))');
+      const { id } = await shell.processes.start(prog.command, { onExit: { url: rx.url } });
+      await prog.ready();
+      assert.equal(await shell.processes.kill(id, "USR1"), true);
+      await waitUntil(() => prog.log().includes("usr1") || undefined, "the handler to run");
+      await new Promise((r) => setTimeout(r, 500));
+      const info = await shell.processes.get(id);
+      assert.equal(info.running, true, "the process reads as ended while its program still runs");
+      assert.equal(info.exitCode, null);
+      assert.equal(alive(prog.pid()), true);
+      assert.equal(rx.requests.length, 0);
+      await assert.rejects(shell.processes.remove(id), ProcessRunningError);
+      // Signaled again, it handles it again: the program is still the one receiving signals.
+      assert.equal(await shell.processes.kill(id, "USR1"), true);
+      await waitUntil(() => prog.log().split("usr1").length > 2 || undefined, "a second USR1");
+      writeFileSync(prog.gate, "");
+      await delivered(id);
+      assert.equal(eventOf(rx).exitCode, 0);
+      assert.equal(eventOf(rx).signal, "USR1");
+    },
+  );
+
+  pyTest("a program that handles TERM gracefully is tracked until it has finished", async () => {
+    const rx = await fresh();
+    const prog = handler(
+      "term",
+      [
+        "def graceful(*a):",
+        '    note("term")',
+        "    time.sleep(1)",
+        '    note("cleaned up")',
+        "    sys.exit(0)",
+        "signal.signal(signal.SIGTERM, graceful)",
+      ].join("\n"),
+    );
+    const { id } = await shell.processes.start(prog.command, { onExit: { url: rx.url } });
+    await prog.ready();
+    assert.equal(await shell.processes.kill(id, "TERM"), true);
+    await waitUntil(() => prog.log().includes("term") || undefined, "the handler to run");
+    // The clean-up takes a second; until it ends, the process is still running and no webhook is sent.
+    const mid = await shell.processes.get(id);
+    assert.equal(mid.running, true, "reads as ended while the program is still cleaning up");
+    assert.equal(rx.requests.length, 0);
+    await delivered(id);
+    assert.match(prog.log(), /cleaned up/);
+    assert.equal(alive(prog.pid()), false);
+    assert.equal(eventOf(rx).exitCode, 0);
+    assert.equal(eventOf(rx).signal, "TERM");
+  });
+
+  pyTest("a program that ignores TERM stays running, and KILL then ends it with 137", async () => {
+    const rx = await fresh();
+    const prog = handler("ign", "signal.signal(signal.SIGTERM, signal.SIG_IGN)");
+    const { id } = await shell.processes.start(prog.command, { onExit: { url: rx.url } });
+    await prog.ready();
+    assert.equal(await shell.processes.kill(id, "TERM"), true);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal((await shell.processes.get(id)).running, true);
+    assert.equal(alive(prog.pid()), true);
+    assert.equal(await shell.processes.kill(id, "KILL"), true);
+    await delivered(id);
+    assert.equal(eventOf(rx).exitCode, 137);
+    assert.equal(eventOf(rx).signal, "KILL");
+    assert.equal(alive(prog.pid()), false);
+  });
+
+  test("TERM still stops a shell command that loops on its own, with exit code 143", async () => {
+    const rx = await fresh();
+    const { id } = await shell.processes.start("while :; do sleep 0.1; done", {
+      onExit: { url: rx.url },
+    });
+    assert.equal(await shell.processes.kill(id, "TERM"), true);
+    const info = await shell.processes.wait(id, { timeoutMs: 10_000 });
+    assert.equal(info.exitCode, 143);
+    await delivered(id);
+    assert.equal(eventOf(rx).signal, "TERM");
   });
 
   test("a signal the command handles leaves it running: no exit, no webhook, remove refuses", async () => {

@@ -27,7 +27,7 @@ import { PassThrough, type Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import ssh2, { type ClientChannel, type SFTPWrapper, type Client as SshClient } from "ssh2";
 import type { CubeSshInfo } from "./client.js";
-import { HOOK_BACKOFF, HOOK_SENDER, sh } from "./process-hook-sender.js";
+import { COMMAND_PRELUDE, HOOK_BACKOFF, HOOK_SENDER, sh } from "./process-hook-sender.js";
 
 // ssh2 is CommonJS; Node's named-export detection only finds some of its exports, so take them off the default.
 const { Client } = ssh2;
@@ -960,16 +960,18 @@ if [ "$4" != 0 ]; then
   : > "$d/hook.log"
   if [ "$4" = 2 ]; then cat > "$d/hook"; fi
 fi
+pre='${COMMAND_PRELUDE}'
 setsid nohup sh -c '
 trap : TERM INT USR1 USR2 ALRM PIPE ABRT FPE ILL SEGV
 echo $$ > "$0/pid.tmp" && mv "$0/pid.tmp" "$0/pid"
 umask "$2" 2>/dev/null
-sh -c "$1"
+sh -c "$5
+$1"
 code=$?
 echo $code > "$0/exit.tmp" && mv "$0/exit.tmp" "$0/exit"
 if [ -f "$0/hook.log" ]; then sh -c "$3" krova-hook "$0" "$4" < /dev/null > /dev/null 2>&1; fi
 exit $code
-' "$d" "$3" "$old" "$5" "$6" > "$d/out" 2> "$d/err" < /dev/null &
+' "$d" "$3" "$old" "$5" "$6" "$pre" > "$d/out" 2> "$d/err" < /dev/null &
 n=0
 while [ ! -s "$d/pid" ] && [ "$n" -lt 100 ]; do
   sleep 0.1 2>/dev/null || sleep 1

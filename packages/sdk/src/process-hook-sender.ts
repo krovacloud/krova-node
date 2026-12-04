@@ -218,6 +218,29 @@ done
 finish
 `;
 
+/**
+ * The two lines the wrapper puts in front of the user's command, so the shell that runs it (`sh -c`;
+ * dash does not exec it, so it sits between the wrapper and the program) does not die from a signal
+ * that is meant for the program. `sh -c "$PRELUDE\n$command"`.
+ *
+ * The signals the wrapper traps for itself (USR1 USR2 ALRM PIPE ABRT FPE ILL SEGV) get a no-op trap in
+ * that shell too, so it stays until the program is done and reports the program's real status, while
+ * the program receives the signal as usual (a trapped signal is reset to its default in children, and a
+ * program that installs its own handler keeps it). TERM and INT make it `exit $?` instead, which runs
+ * once the program it is waiting for has ended: a shell loop is still stopped by TERM, a program that
+ * handles TERM gracefully is waited for and its own exit status is reported, and one that ignores TERM
+ * keeps running and keeps being tracked. `\$?` is escaped so that it is read when the trap runs.
+ *
+ * ⛔ Shared with krova-python (SHA-256 {@link COMMAND_PRELUDE_SHA256}): put these exact lines in front of
+ * the command in its wrapper too.
+ */
+export const COMMAND_PRELUDE = sh`trap : USR1 USR2 ALRM PIPE ABRT FPE ILL SEGV
+trap "exit \$?" TERM INT`;
+
+/** SHA-256 of {@link COMMAND_PRELUDE}, hex. */
+export const COMMAND_PRELUDE_SHA256 =
+  "513ce65bad1c2082868bab7705e335b1f1d3c8c4db7c5ec6b3382497369a4b0c";
+
 /** The backoff the sender takes as its second argument: seconds to wait after a failed attempt (the third is never used). */
 export const HOOK_BACKOFF = "1 5 25";
 

@@ -545,7 +545,7 @@ const { exitCode } = await shell2.processes.wait(id);
 
 - `exitCode` above 128 is a signal, as in a shell: `143` is `TERM`, `137` is `KILL`. It is `null` while the process runs, and also when it was killed from outside `processes.kill` so hard that nothing could write one (a `kill -9` over plain SSH, or a Cube restart).
 - Every id must be `p` and 12 lowercase hex digits (what `start` returns), checked before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`. A `~/.krova/proc` or process directory that is a symbolic link is refused.
-- The command runs with the Cube's own umask. It ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job), so stop it with `TERM` or `KILL`.
+- The command runs with the Cube's own umask. It ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job), so stop it with `TERM` or `KILL`. The shell that runs the command stays until the program has ended and reports the program's own status, so a program that handles `USR1` or `TERM` keeps being tracked (it is not reported as ended while it is still running or cleaning up), and one that ignores `TERM` stays running until `KILL`.
 - The Cube needs `setsid` (util-linux and busybox have it) and a POSIX `sh`. A Cube restart ends its processes; their files stay until you `remove` them.
 
 #### Exit webhook
