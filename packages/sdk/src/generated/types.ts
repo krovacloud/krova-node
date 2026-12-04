@@ -728,6 +728,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Page number, starting at 1. */
+                    page?: number;
+                    /** @description Cubes per page. */
+                    limit?: number;
                     /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A Cube is returned only if it matches every term exactly. */
                     label?: string[];
                 };

@@ -310,6 +310,9 @@ function checkExtend(
   return null;
 }
 
+// The most Cubes the API returns on one page; `cubes.listAll` asks for this many.
+const LIST_ALL_PAGE_SIZE = 100;
+
 // One `label=key=value` term per pair, the shape the list endpoint's `label`
 // query parameter takes. openapi-fetch repeats the parameter for an array.
 function labelTerms(labels: Record<string, string> | undefined): string[] {
@@ -470,7 +473,11 @@ export class KrovaClient {
 
   readonly cubes = {
     /**
-     * List Cubes in a Space, with pagination metadata.
+     * List ONE page of the Cubes in a Space, with pagination metadata.
+     *
+     * ⛔ The API returns 10 Cubes per page unless you ask for more, so this is
+     * not "every Cube". Read `pagination.totalPages`, pass `page` (from 1) and
+     * `limit` (1 to 100), or use {@link KrovaClient.cubes.listAll} to get them all.
      *
      * Pass `labels` to filter: a Cube is returned only if it has every pair,
      * exactly (AND, at most 10 pairs). Each pair is sent as its own
@@ -479,15 +486,48 @@ export class KrovaClient {
      * `503` while it is still applying the update that adds labels; it never
      * returns an unfiltered list in either case.
      */
-    list: async (spaceId: string, opts?: { labels?: Record<string, string> }) => {
+    list: async (
+      spaceId: string,
+      opts?: { labels?: Record<string, string>; page?: number; limit?: number },
+    ) => {
       const label = labelTerms(opts?.labels);
+      const query = {
+        ...(label.length > 0 ? { label } : {}),
+        ...(opts?.page !== undefined ? { page: opts.page } : {}),
+        ...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+      };
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/cubes", {
-        params: { path: { spaceId }, ...(label.length > 0 ? { query: { label } } : {}) },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (data === undefined)
         throw krovaErrorFrom(response, { error: "List Cubes response was empty." });
       return data;
+    },
+
+    /**
+     * Every Cube in a Space, across all pages. Returns a plain array.
+     *
+     * It asks for 100 Cubes a page and stops at the response's
+     * `pagination.totalPages`, so a Space with 250 Cubes takes three requests.
+     * `labels` filters as in {@link KrovaClient.cubes.list} and is sent on every
+     * page. If a page fails the call throws; it never returns a partial list.
+     * A Cube created or deleted while the walk runs can be missed or seen twice.
+     */
+    listAll: async (
+      spaceId: string,
+      opts?: { labels?: Record<string, string> },
+    ): Promise<Cube[]> => {
+      const all: Cube[] = [];
+      for (let page = 1; ; page++) {
+        const { cubes, pagination } = await this.cubes.list(spaceId, {
+          ...(opts?.labels ? { labels: opts.labels } : {}),
+          page,
+          limit: LIST_ALL_PAGE_SIZE,
+        });
+        all.push(...cubes);
+        if (cubes.length === 0 || page >= pagination.totalPages) return all;
+      }
     },
 
     /**
