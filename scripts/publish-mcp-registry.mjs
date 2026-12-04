@@ -100,8 +100,15 @@ const readNpm = () => {
   }
 };
 
-const ATTEMPTS = 12;
-const WAIT_MS = 5000;
+// ⛔ The wait is about 10 minutes, not 60 seconds.
+//
+// On 2026-12-04 npm took longer than a minute to serve 0.4.4 and again for 0.4.5, this step failed, the whole CI run went red and the job was re-run by hand, and both times npm caught up within a few minutes. A normal run passes on the first read, so a long ceiling costs nothing.
+//
+// The CI job sets no `timeout-minutes` (the 360-minute default applies), so it cannot cut the wait short. If one is ever added it must stay above MAX_WAIT_MS plus the rest of the job.
+const WAIT_MS = 10_000;
+const MAX_WAIT_MS = 600_000;
+// One read before each wait, plus a final read after the last wait.
+const ATTEMPTS = MAX_WAIT_MS / WAIT_MS + 1;
 let manifest = null;
 let latest = null;
 
@@ -113,13 +120,14 @@ for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
   if (attempt === ATTEMPTS) {
     die(
       `npm still serves ${latest ?? "nothing"} for ${identifier} after ` +
-        `${(ATTEMPTS * WAIT_MS) / 1000}s, but package.json says ${localVersion}. ` +
+        `${MAX_WAIT_MS / 1000}s, but package.json says ${localVersion}. ` +
         `Publishing now would advertise a version older than npm's. Re-run once ` +
         `npm has caught up.`
     );
   }
   console.log(
-    `▸ npm serves ${latest ?? "nothing"}, waiting for >= ${localVersion} (${attempt}/${ATTEMPTS})`
+    `▸ npm serves ${latest ?? "nothing"}, waiting for >= ${localVersion} ` +
+      `(waited ${((attempt - 1) * WAIT_MS) / 1000}s of ${MAX_WAIT_MS / 1000}s)`
   );
   execSync(`sleep ${WAIT_MS / 1000}`);
 }

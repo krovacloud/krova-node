@@ -40,7 +40,10 @@ const run = ({ committed, local = "0.4.0", npmLatest = NPM_LATEST, mcpName = REA
 
     const npmJson = JSON.stringify({ "dist-tags": { latest: npmLatest }, version: npmLatest, mcpName });
     shim(join(root, "bin"), "npm", `printf '%s' '${npmJson}'`);
-    shim(join(root, "bin"), "sleep", "exit 0");
+    // Fake `sleep` returns at once and records the seconds it was asked for, so
+    // tests stay fast and can still pin how long the script would really wait.
+    const sleeps = join(root, "sleeps.log");
+    shim(join(root, "bin"), "sleep", `echo "$1" >> "${sleeps}"`);
     const calls = join(root, "publisher-calls.log");
     shim(join(root, "bin"), "mcp-publisher", `echo "$PWD $*" >> "${calls}"`);
 
@@ -53,6 +56,7 @@ const run = ({ committed, local = "0.4.0", npmLatest = NPM_LATEST, mcpName = REA
       output: `${res.stdout}${res.stderr}`,
       after: JSON.parse(readFileSync(serverPath, "utf8")),
       publisherCalls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+      sleeps: existsSync(sleeps) ? readFileSync(sleeps, "utf8").trim().split("\n").map(Number) : [],
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -84,6 +88,25 @@ test("refuses to publish when npm is older than package.json (read-after-write l
   assert.match(r.output, /older than npm's/);
   assert.equal(r.after.version, "0.0.1", "server.json untouched");
   assert.deepEqual(r.publisherCalls, []);
+});
+
+// npm took more than a minute to serve a fresh version on 2026-12-04 (0.4.4 and
+// 0.4.5), and the old 60 s wait failed the whole CI run both times.
+test("waits about 10 minutes for npm to catch up before refusing", () => {
+  const r = run({ committed: "0.0.1", local: "9.9.10" });
+  assert.equal(r.status, 1, r.output);
+  assert.equal(
+    r.sleeps.reduce((a, b) => a + b, 0),
+    600,
+    `slept ${r.sleeps.length} times: ${r.sleeps.join(",")}`
+  );
+  assert.match(r.output, /after 600s/);
+});
+
+test("stops waiting as soon as npm serves the new version", () => {
+  const r = run({ committed: "0.0.1", local: "9.9.9" });
+  assert.equal(r.status, 0, r.output);
+  assert.deepEqual(r.sleeps, [], "no wait when the first read is already current");
 });
 
 test("refuses to publish when the npm tarball's mcpName does not match server.json", () => {
