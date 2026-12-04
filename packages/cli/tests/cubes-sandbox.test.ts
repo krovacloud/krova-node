@@ -297,7 +297,7 @@ test("create warns when the server did not report the Cube as deleting itself", 
 /** A server with one Cube, `current` being what GET returns and `patched` what PATCH returns. */
 function extendServer(current: Record<string, unknown>, patched?: Record<string, unknown>, patchStatus = 200) {
   handler = (req, res) => {
-    if (req.method === "GET" && req.url?.endsWith("/cubes")) {
+    if (req.method === "GET" && req.url?.split("?")[0]?.endsWith("/cubes")) {
       return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: {} });
     }
     if (req.method === "GET") return json(res, 200, { cube: cube("cube_1", "web", current) });
@@ -374,7 +374,7 @@ test("power-off says that deleteWhenStopped deletes the Cube, and `cubes get` sh
 
   handler = (req, res) => {
     const c = cube("cube_1", "web", { ...SANDBOX_FIELDS, deleteWhenStopped: true });
-    if (req.url?.endsWith("/cubes")) return json(res, 200, { cubes: [c], pagination: {} });
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, { cubes: [c], pagination: {} });
     json(res, 200, { cube: c });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -396,11 +396,11 @@ test("`krova ls --label` repeats the label query parameter, and `cubes list` tak
   }
 });
 
-test("`krova ls` with no --label sends no query, and a bad --label sends nothing", async () => {
+test("`krova ls` with no --label sends no label filter, and a bad --label sends nothing", async () => {
   handler = (_req, res) => json(res, 200, { cubes: [], pagination: {} });
   const all = await runCli(["ls"]);
   assert.equal(all.code, 0, all.stderr);
-  assert.equal(requests[0]?.url, "/api/v1/spaces/space_1/cubes");
+  assert.equal(requests[0]?.url, "/api/v1/spaces/space_1/cubes?page=1&limit=100");
 
   const bad = await runCli(["ls", "--label", "team"]);
   assert.notEqual(bad.code, 0);
@@ -411,7 +411,7 @@ test("`krova ls` with no --label sends no query, and a bad --label sends nothing
 test("`krova cubes get` shows the deadline and labels", async () => {
   handler = (req, res) => {
     const c = cube("cube_1", "web", { ...SANDBOX_FIELDS, labels: { team: "ml", env: "ci" } });
-    if (req.url?.endsWith("/cubes")) return json(res, 200, { cubes: [c], pagination: {} });
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, { cubes: [c], pagination: {} });
     json(res, 200, { cube: c });
   };
   const run = await runCli(["cubes", "get", "web"]);

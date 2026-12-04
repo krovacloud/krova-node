@@ -526,7 +526,9 @@ export class KrovaClient {
           limit: LIST_ALL_PAGE_SIZE,
         });
         all.push(...cubes);
-        if (cubes.length === 0 || page >= pagination.totalPages) return all;
+        // A response that does not say how many pages there are is the last one.
+        const totalPages: unknown = pagination?.totalPages;
+        if (cubes.length === 0 || typeof totalPages !== "number" || page >= totalPages) return all;
       }
     },
 

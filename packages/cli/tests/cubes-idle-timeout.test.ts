@@ -215,7 +215,7 @@ test("`krova cubes update --idle-timeout 45` PATCHes exactly { idleTimeoutMinute
   const run = await runCli(["cubes", "update", "web", "--idle-timeout", "45"]);
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_1/cubes",
+    "GET /api/v1/spaces/space_1/cubes?page=1&limit=100",
     "PATCH /api/v1/spaces/space_1/cubes/cube_1",
   ]);
   assert.deepEqual(patched, { idleTimeoutMinutes: 45 });
@@ -300,7 +300,7 @@ test("`krova cubes update --idle-timeout off` succeeds when the server omits the
 
 test("`krova cubes get` shows the idle timeout and last activity", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: 30, lastActiveAt: "2026-11-16T10:00:00.000Z" }) });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -311,7 +311,7 @@ test("`krova cubes get` shows the idle timeout and last activity", async () => {
 
 test("`krova cubes get` says off for a null timeout and dashes for a null last activity", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: null, lastActiveAt: null }) });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -322,7 +322,7 @@ test("`krova cubes get` says off for a null timeout and dashes for a null last a
 
 test("`krova cubes get` shows dashes when an older server sends neither field", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web") });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -333,7 +333,7 @@ test("`krova cubes get` shows dashes when an older server sends neither field", 
 
 test("`krova cubes get --json` passes both fields through", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: 30, lastActiveAt: "2026-11-16T10:00:00.000Z" }) });
   };
   const run = await runCli(["cubes", "get", "web", "--json"]);

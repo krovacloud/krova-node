@@ -44,7 +44,7 @@ function listCmd(): Command {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const { cubes } = await client.cubes.list(space, labels ? { labels } : undefined);
+      const cubes = await client.cubes.listAll(space, labels ? { labels } : undefined);
       if (rt.json) return printJSON(cubes);
       printTable(
         ["ID", "NAME", "STATE", "VCPU", "RAM(GB)", "DISK(GB)", "IMAGE", "IPV4", "PROTECTED"],

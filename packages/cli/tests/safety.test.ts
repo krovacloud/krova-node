@@ -109,7 +109,7 @@ function handle(req: IncomingMessage, res: ServerResponse, body: string): void {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(payload));
   };
-  if (req.method === "GET" && req.url?.endsWith("/cubes")) {
+  if (req.method === "GET" && req.url?.split("?")[0]?.endsWith("/cubes")) {
     return send(200, { cubes: [{ id: "cube_1", name: "web" }] });
   }
   if (req.method === "GET" && req.url?.endsWith("/snapshots")) {

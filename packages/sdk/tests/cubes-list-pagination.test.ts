@@ -138,6 +138,24 @@ test("cubes.listAll sends the label filter on every page", async () => {
   for (const q of queries) assert.deepEqual(q.getAll("label"), ["env=ci", "team=a"]);
 });
 
+test("cubes.listAll stops after one page when the response has no totalPages", async () => {
+  let calls = 0;
+  handler = (_req, res) => {
+    calls += 1;
+    // A server that does not say how many pages there are must not make the walk spin.
+    if (calls > 3) return json(res, 500, { error: "asked for page 4" });
+    json(res, 200, { cubes: [{ id: "cube_1" }], pagination: {} });
+  };
+
+  const cubes = await client().cubes.listAll("space_1");
+
+  assert.deepEqual(
+    cubes.map((c) => c.id),
+    ["cube_1"],
+  );
+  assert.equal(calls, 1);
+});
+
 test("cubes.listAll throws KrovaError when a later page fails, not a partial list", async () => {
   let calls = 0;
   handler = (req, res) => {

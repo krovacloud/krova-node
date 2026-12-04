@@ -147,7 +147,7 @@ test("`krova cubes rename` resolves the name and PATCHes the new one", async () 
   const run = await runCli(["cubes", "rename", "web", "web-1"]);
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_1/cubes",
+    "GET /api/v1/spaces/space_1/cubes?page=1&limit=100",
     "PATCH /api/v1/spaces/space_1/cubes/cube_1",
   ]);
   assert.deepEqual(patched, { name: "web-1" });
@@ -214,7 +214,7 @@ test("`krova cubes resize` live: posts only the flags given and says no restart"
   assert.equal(run.code, 0, run.stderr);
   // No terminal here, so no confirmation read of the Cube: list, then the POST.
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_1/cubes",
+    "GET /api/v1/spaces/space_1/cubes?page=1&limit=100",
     "POST /api/v1/spaces/space_1/cubes/cube_1/resize",
   ]);
   assert.deepEqual(posted, { resources: { ramGb: 4, diskGb: 40 } });
