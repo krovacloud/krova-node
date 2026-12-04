@@ -10,7 +10,7 @@ import {
   imageNotListedWarning,
   printable,
   readCubeManifest,
-  resolveCompleteConflict,
+  resolveFinishOutcome,
   retryComplete,
   uploadParts,
   waitForImport,
@@ -211,15 +211,27 @@ export function importCubeCmd(): Command {
           }),
         );
       } catch (err) {
-        // A 409 means the import is no longer `uploading`. After an edge timeout (502, 524) on a finish step that had
-        // worked, the retry meets exactly that, so ask the import what happened before saying anything about starting over.
-        if (err instanceof KrovaError && err.status === 409) {
-          const outcome = await resolveCompleteConflict(importId, readImport);
+        // The finish step can have worked even though it did not end well: an edge timeout (502, 524) cuts off the
+        // answer after the API did the work, and the retry then meets 409 because the import is no longer `uploading`.
+        // So when it ends in a 409, in 429 or 5xx on every try, or in a connection error, ask the import what really
+        // happened before saying anything about starting over. Any other answer (a 400, 403, 422) is a plain refusal.
+        const unsure = !(err instanceof KrovaError) || err.status === 409 || err.status === 429 || err.status >= 500;
+        if (unsure) {
+          const ended =
+            err instanceof KrovaError
+              ? err.status === 409
+                ? "409 (the import is no longer uploading)"
+                : `HTTP ${err.status}`
+              : `a connection error (${err instanceof Error ? err.message : String(err)})`;
+          const outcome = await resolveFinishOutcome(importId, ended, readImport);
           if (outcome.kind === "stop") {
-            err.message += `\n${outcome.message}`;
-            throw err;
+            if (err instanceof Error) {
+              err.message += `\n${outcome.message}`;
+              throw err;
+            }
+            throw new Error(outcome.message);
           }
-          process.stderr.write(`The API answered the finish step of import ${importId} with 409, but the import is ${outcome.status}: going on with it.\n`);
+          process.stderr.write(`The finish step of import ${importId} ended with ${ended}, but the import is ${outcome.status}: going on with it.\n`);
           done = { cubeId: outcome.cubeId, status: outcome.status };
         } else {
           if (err instanceof Error) {

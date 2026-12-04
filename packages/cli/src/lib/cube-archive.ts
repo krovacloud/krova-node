@@ -365,19 +365,20 @@ export interface ImportState {
   error: string | null;
 }
 
-/** What to do after the API answered the finish step with 409: go on as if it had succeeded, or stop with this message. */
-export type CompleteConflict = { kind: "continue"; cubeId: string; status: string } | { kind: "stop"; message: string };
+/** What to do when the finish step ended without a clear success: go on as if it had succeeded, or stop with this message. */
+export type FinishOutcome = { kind: "continue"; cubeId: string; status: string } | { kind: "stop"; message: string };
 
 /**
- * The API answers `complete` with 409 ("Import is not in uploading state") when the import is no longer
- * uploading. That is also what a retry gets after an edge timeout (502, 524) cut off the answer to a `complete`
- * that had worked: the API had claimed the import and was still assembling the parts. So a 409 is not proof the
- * import failed. Ask the import for its real status: provisioning or complete means it went through, failed or
- * expired is reported with the server's reason, and anything else is reported as it is. Starting a new import is
- * only ever advised for an import that has ended, never for one that is progressing or whose status is unknown,
- * since that would make a second Cube and bill twice.
+ * The API claims the import and then assembles the parts before it answers `complete`, so an edge timeout
+ * (502, 524) or a dropped connection can cut off the answer to a finish step that worked. The retry then gets 409
+ * ("Import is not in uploading state"), or every try ends in 5xx, or the connection fails. None of that proves the
+ * import failed. `ended` says how the finish step ended (for the message), and the import is asked for its real
+ * status: provisioning or complete means it went through, failed or expired is reported with the server's reason,
+ * and anything else is reported as it is. Starting a new import is only ever advised for an import that has
+ * ended, never for one that is progressing or whose status is unknown, since that would make a second Cube and
+ * bill twice.
  */
-export async function resolveCompleteConflict(importId: string, get: () => Promise<ImportState>): Promise<CompleteConflict> {
+export async function resolveFinishOutcome(importId: string, ended: string, get: () => Promise<ImportState>): Promise<FinishOutcome> {
   let state: ImportState;
   try {
     state = await get();
@@ -385,7 +386,7 @@ export async function resolveCompleteConflict(importId: string, get: () => Promi
     const reason = err instanceof Error ? err.message : String(err);
     return {
       kind: "stop",
-      message: `The API refused the finish step of import ${importId} with 409, which can also mean the import went through, and its status could not be read (${reason}). Do not start a new import yet: look at it with \`krova imports get ${importId}\` first.`,
+      message: `The finish step of import ${importId} ended with ${ended}, which can also mean the import went through, and its status could not be read (${reason}). Do not start a new import yet: look at it with \`krova imports get ${importId}\` first.`,
     };
   }
   const id = state.id || importId;
@@ -404,7 +405,7 @@ export async function resolveCompleteConflict(importId: string, get: () => Promi
   }
   return {
     kind: "stop",
-    message: `Import ${id} is ${state.status}: the API refused the finish step with 409 because the import was no longer uploading. Do not start a new import while it is in progress: follow it with \`krova imports get ${id}\`.`,
+    message: `Import ${id} is ${state.status}: the finish step ended with ${ended}. Do not start a new import while it is in progress: follow it with \`krova imports get ${id}\`.`,
   };
 }
 
