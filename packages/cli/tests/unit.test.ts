@@ -311,7 +311,7 @@ test("domains exposes set-origin so an attached domain can be switched to HTTPS"
   // before anyone noticed has to be fixable without detaching and re-adding it.
   const domains = domainsCommand();
   const names = domains.commands.map((c) => c.name()).sort();
-  assert.deepEqual(names, ["add", "list", "records", "rm", "set-origin", "set-proxy-protocol"]);
+  assert.deepEqual(names, ["add", "list", "records", "rm", "set-origin", "set-proxy-protocol", "update"]);
 
   // `records` exists because attaching a domain does nothing until its DNS
   // records are published, and for a wildcard two of the three were not
