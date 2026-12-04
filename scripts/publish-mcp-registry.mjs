@@ -20,6 +20,13 @@
 // Deriving the version at publish time makes that class of drift impossible:
 // there is no stored number to go stale.
 //
+// The `version` fields in the committed `server.json` are therefore PLACEHOLDERS.
+// They are overwritten in the CI workspace on every run and never committed back
+// (main is protected, and `release.mjs` never commits its package.json bumps
+// either), so the repo copy is expected to lag npm. Do not "fix" it by hand and
+// do not add a step that commits it. `scripts/publish-mcp-registry.test.mjs`
+// pins this behavior.
+//
 // Usage:
 //   node scripts/publish-mcp-registry.mjs [--dry-run]
 //
@@ -206,8 +213,10 @@ try {
   );
 }
 
+// Deliberately no "commit the server.json change" advice: the version in the
+// repo is a placeholder (see the header), and main is protected, so CI cannot
+// push such a commit anyway.
 console.log(
   `\n✓ published ${server.name} ${latest}\n` +
-    `  verify: curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=${server.name}"\n` +
-    `  ⚠️ commit the server.json version change so the repo matches what is live.`
+    `  verify: curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=${server.name}"`
 );

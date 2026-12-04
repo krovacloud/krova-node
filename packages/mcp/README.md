@@ -287,3 +287,5 @@ latest, CI never commits the bump back, and `server.json` is not in the
 package's `files` list so it does not ship in the tarball either. Publishing a
 stale version fails silently — the registry checks only that the version exists
 on npm with the `mcpName` marker, not that it is the latest.
+
+The `version` fields in `server.json` are placeholders. Every run overwrites them in the CI workspace with npm's latest and nothing commits that back, because `main` is protected and `release.mjs` never commits its own version bumps either (the committed `packages/mcp/package.json` version lags npm for the same reason). The repo copy therefore lags the live version after each release, and that is expected. Do not edit it by hand to chase the registry. The behavior is pinned by `scripts/publish-mcp-registry.test.mjs`.
