@@ -547,7 +547,8 @@ export class KrovaClient {
      * restart, snapshot, and restore remain allowed regardless.
      *
      * Pass `snapshotId` instead of `image` to create the Cube from a snapshot
-     * or a template: it takes the snapshot's image, so sending both is a `400`.
+     * or a template: it takes the snapshot's image, so sending both throws a
+     * `TypeError` before anything is sent (the API would answer `400`).
      * The snapshot must be completed and in this Space, and `resources.diskGb`
      * must be at least the disk the snapshot needs.
      *
@@ -560,6 +561,11 @@ export class KrovaClient {
       body: CreateCubeInput,
       opts?: { idempotencyKey?: string },
     ): Promise<Cube> => {
+      if (body.image !== undefined && body.snapshotId !== undefined) {
+        throw new TypeError(
+          "Send either image or snapshotId, not both: a Cube made from a snapshot takes the snapshot's image.",
+        );
+      }
       assertNotNonFinite("deleteAfter", body.deleteAfter);
       assertNotNonFinite("idleTimeoutMinutes", body.idleTimeoutMinutes);
       const { data, error, response } = await this.raw.POST("/spaces/{spaceId}/cubes", {
@@ -1134,8 +1140,8 @@ export class KrovaClient {
 
   readonly templates = {
     /**
-     * List the Space's templates, including any whose source Cube is gone
-     * (`sourceCubeId` is `null` for those). Use
+     * List the Space's templates. A template is tied to the Cube it was made
+     * from and is deleted with it, so each one has a `sourceCubeId`. Use
      * {@link KrovaClient.snapshots.setTemplate} to make one.
      */
     list: async (spaceId: string): Promise<Snapshot[]> => {

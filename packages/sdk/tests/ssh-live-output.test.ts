@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { type CubeShell, SshError } from "../src/ssh.js";
+import type { CubeShell } from "../src/ssh.js";
 import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
 
 // Live output: `run` callbacks and `spawn`, against a real /bin/sh behind an
@@ -168,11 +168,36 @@ test("spawn: kill refuses a signal name that is not an SSH signal", async () => 
   await proc.wait();
 });
 
-test("spawn: kill after closeStdin says so instead of doing nothing", async () => {
+test("spawn: kill still sends the signal after closeStdin", async () => {
+  const before = server.signals.length;
   const proc = await shell.spawn("sleep 30");
   proc.closeStdin();
-  assert.throws(() => proc.kill("TERM"), SshError);
-  // The sleep ends when the server closes the connection at the end of this file.
+  proc.kill("TERM");
+  const done = await proc.wait();
+  assert.equal(done.exitCode, null);
+  assert.equal(done.signal, "SIGTERM");
+  assert.deepEqual(server.signals.slice(before), ["TERM"]);
+});
+
+test("spawn: kill after the command has ended does nothing", async () => {
+  const before = server.signals.length;
+  const proc = await shell.spawn("true");
+  await proc.wait();
+  proc.kill("TERM");
+  assert.deepEqual(server.signals.slice(before), []);
+});
+
+// The command writes more than the stream buffers hold to stderr, and the test reads stderr only
+// after stdout has ended and the command has finished. Nothing may be lost or cut short.
+test("spawn: all of stderr arrives when it is read only after stdout ends", {
+  timeout: 20_000,
+}, async () => {
+  const total = 300_000;
+  const proc = await shell.spawn(`head -c ${total} /dev/zero >&2; echo done`);
+  assert.equal(await readAll(proc.stdout), "done\n");
+  await proc.wait();
+  const err = await readAll(proc.stderr);
+  assert.equal(err.length, total);
 });
 
 test("spawn: a bad env name is refused before anything is sent", async () => {

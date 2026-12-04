@@ -61,6 +61,8 @@ const TOOLS = [
   "touch",
   "ls",
   "wc",
+  "stat",
+  "tr",
 ];
 
 function findOnPath(name: string): string | undefined {
@@ -128,6 +130,12 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
             // already gone
           }
         };
+        // ssh2's server refuses every channel request once the client has sent end-of-file.
+        // OpenSSH sshd does not (checked against sshd 9.2: a `signal` after EOF is delivered),
+        // and `spawn().kill()` after `closeStdin()` depends on that, so behave like sshd here.
+        session.on("eof", () => {
+          (session as unknown as { _ending: boolean })._ending = false;
+        });
         session.on("signal", (acceptSignal, _reject, info) => {
           acceptSignal?.();
           signals.push(info.name);

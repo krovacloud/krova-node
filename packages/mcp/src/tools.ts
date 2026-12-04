@@ -681,7 +681,7 @@ export const TOOLS: ToolDef[] = [
     name: "list_templates",
     title: "List Templates",
     description:
-      "List the Space's templates: snapshots kept to create new Cubes from. Pass a template's id as snapshotId to create_cube to create a Cube from it. Includes any template whose source Cube is gone (sourceCubeId is then null).",
+      "List the Space's templates: snapshots kept to create new Cubes from. Pass a template's id as snapshotId to create_cube to create a Cube from it. A template is deleted with its source Cube, so each one lists the Cube it came from (sourceCubeId).",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField },
     handler: (client, args, ctx) => client.templates.list(resolveSpaceId(args.spaceId, ctx)),

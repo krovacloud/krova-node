@@ -267,11 +267,12 @@ await krova.snapshots.setTemplate("space_123", "cube_123", snap.id, true); // fa
 const templates = await krova.templates.list("space_123");
 const fromTemplate = await krova.cubes.create("space_123", {
   name: "worker-2",
-  snapshotId: snap.id, // instead of `image`: the Cube takes the snapshot's image
+  snapshotId: snap.id, // instead of `image` (both throws a TypeError): the Cube takes the snapshot's image
   resources: { vcpu: 1, ramGb: 1, diskGb: 10 }, // diskGb at least what the snapshot needs
   sshPublicKey: "ssh-ed25519 AAAA...",
 });
 await krova.templates.delete("space_123", snap.id);
+// A template belongs to the Cube it was made from and goes when that Cube is deleted.
 
 // TCP port mappings (expose a Cube port on the host)
 const mapping = await krova.tcpMappings.create("space_123", "cube_123", {
@@ -509,7 +510,7 @@ const { exitCode, signal } = await proc.wait();
 ```
 
 - `stdout` and `stderr` are Node `Readable` streams of bytes. `write(data)` and `closeStdin()` feed stdin. `wait()` resolves with `{ exitCode, signal? }` when the command has exited.
-- `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. The SSH library cannot signal after stdin is closed, so `kill` throws after `closeStdin()`.
+- `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. `kill` works after `closeStdin()` too, and does nothing once the command has ended.
 - A spawned command lives as long as the connection. For work that must outlive it, use `shell.processes`.
 
 ### Background processes
@@ -541,7 +542,8 @@ const { exitCode } = await shell2.processes.wait(id);
 | `remove(id)` | deletes a finished process's directory and logs. Throws `ProcessRunningError` while it runs |
 
 - `exitCode` above 128 is a signal, as in a shell: `143` is `TERM`. It is `null` while the process runs, and also after `KILL` or a Cube restart, which leave no time to write one.
-- Every id is checked against `[a-z0-9][a-z0-9-]{0,62}` before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`.
+- Every id must be `p` and 12 lowercase hex digits (what `start` returns), checked before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`. A `~/.krova/proc` or process directory that is a symbolic link is refused.
+- The command runs with the Cube's own umask. It ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job), so stop it with `TERM` or `KILL`.
 - The Cube needs `setsid` (util-linux and busybox have it) and a POSIX `sh`. A Cube restart ends its processes; their files stay until you `remove` them.
 
 ## Configuration

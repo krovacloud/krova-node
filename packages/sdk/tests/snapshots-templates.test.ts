@@ -84,6 +84,21 @@ test("cubes.create from a snapshot sends snapshotId and no image", async () => {
   assert.equal("image" in body, false);
 });
 
+test("cubes.create refuses image together with snapshotId before sending anything", async () => {
+  const seen = record(201, { cube: { id: "cube_2" } });
+  await assert.rejects(
+    client().cubes.create("space_1", {
+      name: "both",
+      image: "ubuntu-24.04",
+      snapshotId: "snap_1",
+      resources: { vcpu: 1, ramGb: 1, diskGb: 10 },
+      sshPublicKey: "ssh-ed25519 AAAA",
+    }),
+    (err: unknown) => err instanceof TypeError && /image.*snapshotId/.test(err.message),
+  );
+  assert.equal(seen.method, undefined);
+});
+
 test("snapshots.setTemplate PATCHes { isTemplate } and returns the snapshot", async () => {
   const seen = record(200, { snapshot });
   const got = await client().snapshots.setTemplate("space_1", "cube_1", "snap_1", true);
@@ -114,13 +129,6 @@ test("snapshots.setTemplate throws when the response has no snapshot", async () 
     client().snapshots.setTemplate("space_1", "cube_1", "snap_1", true),
     (err: unknown) => err instanceof KrovaError && /no `snapshot`/.test(err.message),
   );
-});
-
-test("a template whose source Cube is gone has sourceCubeId null", async () => {
-  record(200, { templates: [{ ...snapshot, sourceCubeId: null }] });
-  const [template] = await client().templates.list("space_1");
-  assert.equal(template?.sourceCubeId, null);
-  assert.equal(template?.isTemplate, true);
 });
 
 test("templates.list GETs the space's templates", async () => {

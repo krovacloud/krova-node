@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
   assertProcessId,
+  CubeProcesses,
   type CubeShell,
   ProcessNotFoundError,
   ProcessRunningError,
+  RunTimeoutError,
   SshError,
   WaitTimeoutError,
 } from "../src/ssh.js";
@@ -21,6 +35,8 @@ const hasSetsid = ["/usr/bin/setsid", "/bin/setsid", "/usr/local/bin/setsid"].so
 
 const procDir = (server: ShellServer, id: string) => join(server.home, ".krova", "proc", id);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// A well-formed id that no test ever starts.
+const MISSING_ID = "p000000000000";
 
 describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () => {
   let server: ShellServer;
@@ -44,7 +60,7 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     const { id, pid } = await shell.processes.start("echo hello; echo oops >&2", {
       name: "greeter",
     });
-    assert.match(id, /^[a-z0-9][a-z0-9-]*$/);
+    assert.match(id, /^p[0-9a-f]{12}$/);
     assert.ok(Number.isInteger(pid) && pid > 0);
     await shell.processes.wait(id, { timeoutMs: 10_000 });
     const dir = procDir(server, id);
@@ -116,7 +132,7 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     assert.equal(got.running, true);
     const ids = (await shell.processes.list()).map((p) => p.id);
     assert.ok(ids.indexOf(a.id) < ids.indexOf(b.id), "the older process is listed first");
-    await assert.rejects(shell.processes.get("no-such-process"), ProcessNotFoundError);
+    await assert.rejects(shell.processes.get(MISSING_ID), ProcessNotFoundError);
     await assert.rejects(shell.processes.get("../x"), TypeError);
     await shell.processes.kill(a.id, "KILL");
     await shell.processes.kill(b.id, "KILL");
@@ -266,16 +282,24 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
   });
 
   test("an unknown id is ProcessNotFoundError for logs, wait, kill and remove", async () => {
-    const id = "no-such-process";
+    const id = MISSING_ID;
     await assert.rejects(shell.processes.logs(id), ProcessNotFoundError);
     await assert.rejects(shell.processes.wait(id), ProcessNotFoundError);
     await assert.rejects(shell.processes.kill(id), ProcessNotFoundError);
     await assert.rejects(shell.processes.remove(id), ProcessNotFoundError);
   });
 
-  test("an id that is not [a-z0-9-] is refused before any command is sent", async () => {
+  test("an id that is not p plus 12 hex digits is refused before any command is sent", async () => {
     const count = server.commands.length;
     const bad = [
+      "abc-123",
+      "0",
+      "no-such-process",
+      "p0123456789a",
+      "p0123456789abc",
+      "p0123456789ag",
+      "P0123456789ab",
+      "q0123456789ab",
       "",
       "../x",
       "a/b",
@@ -298,8 +322,8 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
       await assert.rejects(shell.processes.remove(id), TypeError, JSON.stringify(id));
     }
     assert.equal(server.commands.length, count);
-    assertProcessId("abc-123");
-    assertProcessId("0");
+    assertProcessId("p0123456789ab");
+    assertProcessId(MISSING_ID);
   });
 
   test("logs with follow refuses a bad id when the generator starts", async () => {
@@ -348,6 +372,139 @@ describe("processes", { skip: hasSetsid ? false : "needs setsid (Linux)" }, () =
     const a = await shell.processes.start("true");
     const b = await shell.processes.start("true");
     assert.notEqual(a.id, b.id);
+  });
+
+  test("the command runs with the Cube's own umask, not the private one the wrapper uses", async () => {
+    const expected = (await shell.run("umask")).stdout.trim();
+    const { id } = await shell.processes.start("umask");
+    await shell.processes.wait(id, { timeoutMs: 10_000 });
+    assert.equal((await shell.processes.logs(id)).text.trim(), expected);
+    // Files the command creates get the mode its owner would normally get.
+    const file = join(server.home, "made-by-command");
+    const second = await shell.processes.start(`touch '${file}'`);
+    await shell.processes.wait(second.id, { timeoutMs: 10_000 });
+    assert.equal(statSync(file).mode & 0o777, 0o666 & ~Number.parseInt(expected, 8));
+  });
+
+  // Source-shape check: a TERM that arrives between the pid being written and the trap being
+  // set would kill the wrapper before it can record an exit status. The pid is the signal
+  // that the process is ready, so the trap must come first. A real race cannot be reproduced on demand.
+  test("the wrapper sets its TERM trap before it publishes its pid", async () => {
+    const before = server.commands.length;
+    const { id } = await shell.processes.start("true");
+    await shell.processes.wait(id, { timeoutMs: 10_000 });
+    const startLine = server.commands.slice(before).find((c) => c.includes("pid.tmp")) ?? "";
+    assert.ok(startLine.includes("trap"), "the start script sets a trap");
+    assert.ok(startLine.indexOf("trap") < startLine.indexOf("pid.tmp"));
+  });
+
+  test("a process directory with no pid file yet reads as starting, not as ended, and is not removed", async () => {
+    const id = "p0000000000a1";
+    const dir = procDir(server, id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, "name"), "booting");
+    const got = await shell.processes.get(id);
+    assert.equal(got.running, true);
+    assert.equal(got.pid, null);
+    assert.equal(got.exitCode, null);
+    assert.equal(got.name, "booting");
+    assert.equal((await shell.processes.list()).find((p) => p.id === id)?.running, true);
+    await assert.rejects(shell.processes.remove(id), ProcessRunningError);
+    assert.ok(existsSync(dir));
+
+    // One that never got a pid and has sat there for minutes is stale: it reads as ended and can go.
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    utimesSync(dir, old, old);
+    assert.equal((await shell.processes.get(id)).running, false);
+    await shell.processes.remove(id);
+    assert.equal(existsSync(dir), false);
+  });
+
+  // Without nohup the wrapper never starts, so no pid ever appears and the start script gives up after ten seconds.
+  test("a failed start leaves no directory behind", { timeout: 30_000 }, async () => {
+    const fresh = await startShellServer({ withoutTools: ["nohup"] });
+    try {
+      const s = await fresh.connect();
+      await assert.rejects(s.processes.start("true"), SshError);
+      const root = join(fresh.home, ".krova", "proc");
+      assert.deepEqual(existsSync(root) ? readdirSync(root) : [], []);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  test("a process directory that is a symlink is refused, and left out of list", async () => {
+    const target = mkdtempSync(join(tmpdir(), "krova-sdk-link-target-"));
+    try {
+      const id = "p0000000000b2";
+      writeFileSync(join(target, "pid"), "1");
+      writeFileSync(join(target, "exit"), "0");
+      writeFileSync(join(target, "out"), "secret");
+      symlinkSync(target, procDir(server, id));
+      for (const call of [
+        () => shell.processes.get(id),
+        () => shell.processes.logs(id),
+        () => shell.processes.kill(id),
+        () => shell.processes.remove(id),
+      ]) {
+        await assert.rejects(
+          call(),
+          (err: unknown) => err instanceof SshError && /symbolic link/.test(err.message),
+        );
+      }
+      assert.equal(
+        (await shell.processes.list()).some((p) => p.id === id),
+        false,
+      );
+      // Nothing was removed through the link.
+      assert.ok(existsSync(join(target, "out")));
+    } finally {
+      rmSync(procDir(server, "p0000000000b2"), { force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  test("a ~/.krova/proc that is a symlink is refused and nothing is written through it", async () => {
+    const fresh = await startShellServer();
+    const target = mkdtempSync(join(tmpdir(), "krova-sdk-link-root-"));
+    try {
+      mkdirSync(join(fresh.home, ".krova"));
+      symlinkSync(target, join(fresh.home, ".krova", "proc"));
+      const s = await fresh.connect();
+      await assert.rejects(
+        s.processes.start("true"),
+        (err: unknown) => err instanceof SshError && /symbolic link/.test(err.message),
+      );
+      await assert.rejects(s.processes.list(), SshError);
+      assert.deepEqual(readdirSync(target), []);
+    } finally {
+      await fresh.close();
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+});
+
+// `wait` polls with one short script after another. Each script has its own timeout, and
+// that must not let a wait run past the timeout it was given.
+describe("processes.wait deadline", () => {
+  test("a poll that hangs does not push wait past its timeout", { timeout: 8_000 }, async () => {
+    const polls: number[] = [];
+    const hanging = new CubeProcesses((_line, options) => {
+      polls.push(options.timeoutMs ?? 0);
+      return new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new RunTimeoutError(options.timeoutMs ?? 0)), options.timeoutMs);
+      });
+    });
+    const started = Date.now();
+    await assert.rejects(
+      hanging.wait(MISSING_ID, { timeoutMs: 400 }),
+      (err: unknown) => err instanceof WaitTimeoutError && err.timeoutMs === 400,
+    );
+    assert.ok(Date.now() - started < 4_000, `took ${Date.now() - started} ms`);
+    assert.ok(
+      polls.every((ms) => ms < 30_000),
+      `each poll is shorter than the script timeout: ${polls}`,
+    );
   });
 });
 

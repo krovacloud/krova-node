@@ -1116,8 +1116,7 @@
             "type": "integer"
           },
           "sourceCubeId": {
-            "description": "The Cube the snapshot was taken from, or null when that Cube no longer exists.",
-            "nullable": true,
+            "description": "The Cube the snapshot was taken from. Always set: a template is deleted together with its source Cube.",
             "type": "string"
           },
           "status": {
@@ -2631,7 +2630,7 @@
                     "type": "boolean"
                   },
                   "snapshotId": {
-                    "description": "Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube while it exists. Idempotency-Key works as on a normal create.",
+                    "description": "Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error). resources.diskGb must be at least what the snapshot needs. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create.",
                     "type": "string"
                   },
                   "sshPublicKey": {
@@ -5274,7 +5273,7 @@
                 }
               }
             },
-            "description": "Template list, including templates whose source Cube is gone"
+            "description": "Template list"
           }
         },
         "summary": "List the Space's templates",

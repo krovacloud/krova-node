@@ -132,7 +132,13 @@ before(async () => {
     }
     if (req.method === "GET" && url === "/api/v1/spaces/space_1/templates") {
       return json(res, 200, {
-        templates: [snapshot(), snapshot({ id: "snap_2", name: "orphan", sourceCubeId: null, sizeBytes: null })],
+        templates: [
+          snapshot(),
+          snapshot({ id: "snap_2", name: "second", sourceCubeId: "cube_3", sizeBytes: null }),
+          // A template is deleted with its source Cube, so the API always sets sourceCubeId.
+          // If an older API leaves it out, the column is blank; it never claims the Cube is deleted.
+          { ...snapshot({ id: "snap_3", name: "bare" }), sourceCubeId: undefined },
+        ],
       });
     }
     if (req.method === "DELETE" && url === "/api/v1/spaces/space_1/templates/snap_1") {
@@ -239,19 +245,28 @@ test("snapshots template --json prints the snapshot", async () => {
   assert.equal(JSON.parse(run.stdout).isTemplate, true);
 });
 
-test("templates list shows each template and marks one whose Cube is gone", async () => {
+test("templates list shows each template with its source Cube", async () => {
   const run = await runCli(api.baseUrl, ["templates", "list"]);
   assert.equal(run.code, 0, run.stderr);
   const lines = run.stdout.trimEnd().split("\n");
   assert.match(lines[0] as string, /^ID\s+NAME\s+STATUS\s+SIZE \(BYTES\)\s+SOURCE CUBE\s+CREATED$/);
   assert.match(lines[1] as string, /^snap_1\s+base\s+completed\s+2048\s+cube_1\s+2026-12-04T10:00:00\.000Z$/);
-  assert.match(lines[2] as string, /^snap_2\s+orphan\s+completed\s+\(deleted\)\s+2026-12-04T10:00:00\.000Z$/);
+  assert.match(lines[2] as string, /^snap_2\s+second\s+completed\s+cube_3\s+2026-12-04T10:00:00\.000Z$/);
+  assert.match(lines[3] as string, /^snap_3\s+bare\s+completed\s+2048\s+2026-12-04T10:00:00\.000Z$/);
+  assert.ok(!run.stdout.includes("(deleted)"));
 });
 
 test("templates list --json prints the templates", async () => {
   const run = await runCli(api.baseUrl, ["templates", "list", "--json"]);
-  const list = JSON.parse(run.stdout) as Array<{ id: string; sourceCubeId: string | null }>;
-  assert.deepEqual(list.map((t) => [t.id, t.sourceCubeId]), [["snap_1", "cube_1"], ["snap_2", null]]);
+  const list = JSON.parse(run.stdout) as Array<{ id: string; sourceCubeId?: string }>;
+  assert.deepEqual(
+    list.map((t) => [t.id, t.sourceCubeId]),
+    [
+      ["snap_1", "cube_1"],
+      ["snap_2", "cube_3"],
+      ["snap_3", undefined],
+    ],
+  );
 });
 
 test("templates delete removes the template", async () => {

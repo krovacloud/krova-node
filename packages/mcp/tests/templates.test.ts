@@ -163,6 +163,9 @@ describe("list_templates", () => {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.notEqual(tool.annotations.destructiveHint, true);
     assert.match(tool.description, /snapshotId/);
+    // A template goes with its source Cube, so the description must not promise orphans.
+    assert.doesNotMatch(tool.description, /is gone|sourceCubeId is then null|source Cube is gone/);
+    assert.match(tool.description, /deleted with its source Cube/);
   });
 
   it("reads the default Space's templates", async () => {
@@ -170,7 +173,7 @@ describe("list_templates", () => {
       json(res, 200, {
         templates: [
           { id: "snap_1", name: "base", sourceCubeId: "cube_1", isTemplate: true },
-          { id: "snap_2", name: "orphan", sourceCubeId: null, isTemplate: true },
+          { id: "snap_2", name: "second", sourceCubeId: "cube_2", isTemplate: true },
         ],
       }),
     );

@@ -26,7 +26,7 @@ export function templatesCommand(): Command {
           t.name,
           t.status,
           t.sizeBytes == null ? "" : String(t.sizeBytes),
-          t.sourceCubeId ?? "(deleted)",
+          t.sourceCubeId ?? "",
           t.createdAt,
         ]),
       );

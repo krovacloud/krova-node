@@ -6,7 +6,7 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ### Added
 
-- Create from a snapshot and templates. `krova cubes create --from-snapshot <id>` creates the Cube from a snapshot or template instead of an image: the Cube takes the snapshot's image, so `--image` is not needed and is refused alongside it, and a terminal session skips the image question. `--disk` must be at least what the snapshot needs. `krova snapshots template <cube> <snapshot-id>` marks a snapshot as a template (`--off` clears the mark), `krova templates list` shows the Space's templates with their source Cube (`(deleted)` when it is gone), and `krova templates delete <snapshot-id>` deletes one (it asks first in a terminal; `-y` skips the prompt). Not live yet: these need the krova-cloud change to be deployed, and have not run against the live API.
+- Create from a snapshot and templates. `krova cubes create --from-snapshot <id>` creates the Cube from a snapshot or template instead of an image: the Cube takes the snapshot's image, so `--image` is not needed and is refused alongside it, and a terminal session skips the image question. `--disk` must be at least what the snapshot needs. `krova snapshots template <cube> <snapshot-id>` marks a snapshot as a template (`--off` clears the mark), `krova templates list` shows the Space's templates with their source Cube (a template is deleted with its source Cube, so every row has one), and `krova templates delete <snapshot-id>` deletes one (it asks first in a terminal; `-y` skips the prompt). Not live yet: these need the krova-cloud change to be deployed, and have not run against the live API.
 
 ### Fixed
 
