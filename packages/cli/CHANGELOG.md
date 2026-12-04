@@ -2,7 +2,15 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
-## Unreleased
+## 0.8.1 (2026-12-04)
+
+### Fixed
+
+- `krova domains add --help` and `krova domains update --help` and the README gave 60 seconds as the default for `--response-header-timeout`. The API's default is 300 seconds. The range, 10 to 3600, is unchanged.
+
+- When the finish step of `krova cubes import` is refused, the error no longer says the import "stays open". That holds only when the API refuses before it claims the import (a 400 for the body, the size or the image, a 403 for verification or an abuse notice, a 429 for the mutation rate limit). After the claim (a 400 for a size or `--disk` mismatch, a 403 for the plan, a 429 for the create rate, a 422 for the credit, a 502 or 503 for the storage) the API marks the import failed. The message now says the CLI does not run the finish step again, so you start a new `krova cubes import`, and that the server clears an import that is never completed. The CLI still does not cancel the import. The same correction is made in the README.
+
+## 0.8.0 (2026-12-04)
 
 ### Added
 

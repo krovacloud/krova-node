@@ -3307,7 +3307,7 @@
                     "type": "object"
                   },
                   "responseHeaderTimeoutSecs": {
-                    "description": "Seconds the app may take to send response headers (streaming unaffected). Default 60.",
+                    "description": "Seconds the app may take to send response headers (streaming unaffected). Default 300.",
                     "maximum": 3600,
                     "minimum": 10,
                     "type": "integer"
@@ -3622,7 +3622,7 @@
                     "type": "object"
                   },
                   "responseHeaderTimeoutSecs": {
-                    "description": "Seconds the app may take to send response headers (streaming unaffected). Default 60.",
+                    "description": "Seconds the app may take to send response headers (streaming unaffected). Default 300.",
                     "maximum": 3600,
                     "minimum": 10,
                     "type": "integer"

@@ -5,9 +5,15 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
-## Unreleased
+## 0.6.1 (2026-12-04)
 
-The sections below are grouped by the release that first shipped each change, taken from the `@krovacloud/sdk@<version>` git tags. Versions up to 0.5.5 are published to npm.
+### Documentation
+
+- The generated types describe the domain `responseHeaderTimeoutSecs` default as 300 seconds, not 60, to match the live OpenAPI spec. Only the doc comment changed; no type, method or runtime behavior did.
+
+## 0.6.0 (2026-12-04)
+
+The sections below are grouped by the release that first shipped each change, taken from the `@krovacloud/sdk@<version>` git tags. Version 0.6.0 is published to npm.
 
 ### Added
 
