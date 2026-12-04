@@ -4,13 +4,13 @@ import { normalizeBaseUrl } from "./base-url.js";
 import type { Resolved } from "./config.js";
 
 /** Build the SDK client, or throw the same message the Go CLI used. */
-export function makeClient(res: Resolved): KrovaClient {
+export function makeClient(res: Resolved, extra: { maxRetries?: number } = {}): KrovaClient {
   if (!res.apiKey) {
     throw new Error(
       "no API key found: run `krova auth login`, set KROVA_API_KEY, or pass --api-key"
     );
   }
-  return new KrovaClient({ apiKey: res.apiKey, baseUrl: res.baseUrl });
+  return new KrovaClient({ apiKey: res.apiKey, baseUrl: res.baseUrl, ...extra });
 }
 
 /** Raw JSON request for endpoints the SDK doesn't cover:

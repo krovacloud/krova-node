@@ -1,8 +1,6 @@
 import { createServer } from "node:http";
 import * as readline from "node:readline";
 
-import type { components } from "@krovacloud/sdk";
-import { krovaErrorFrom } from "@krovacloud/sdk";
 import { verifyKrovaWebhookOrThrow } from "@krovacloud/webhook";
 import { Command } from "commander";
 
@@ -48,13 +46,6 @@ export function parseListenAddr(addr: string): { host: string; port: number } {
 export function webhooksCommand(): Command {
   const wh = new Command("webhooks").description("developer tools for Krova Cloud webhooks");
 
-  // A webhook endpoint as the API returns it. The list endpoint omits
-  // `description`; POST and GET /:id include it. Keep it optional so a single
-  // type covers both shapes without inventing fields the server didn't send.
-  type Webhook = components["schemas"]["Webhook"] & { description?: string | null };
-  type WebhookWithSecret = Webhook & { secret: string };
-  type WebhookDelivery = components["schemas"]["WebhookDelivery"];
-
   /** Read a y/N line from stdin. Empty / non-y answers count as "no". */
   function confirm(question: string): Promise<boolean> {
     return new Promise((resolve) => {
@@ -73,12 +64,7 @@ export function webhooksCommand(): Command {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const { data, error, response } = await client.raw.GET(
-        "/spaces/{spaceId}/webhooks",
-        { params: { path: { spaceId: space } } },
-      );
-      if (!response.ok) throw krovaErrorFrom(response, error);
-      const { webhooks } = data as unknown as { webhooks: Webhook[] };
+      const webhooks = await client.webhooks.list(space);
       if (rt.json) return printJSON(webhooks);
       printTable(
         ["ID", "URL", "DESCRIPTION", "EVENTS", "ENABLED", "CREATED AT"],
@@ -113,17 +99,14 @@ export function webhooksCommand(): Command {
       if (events.length === 0) {
         throw new Error("--events must list at least one event (e.g. cube.running).");
       }
-      const body: { url: string; events: string[]; description?: string } = {
+      // The SDK types `events` as the enum of known names. The CLI forwards
+      // whatever the user typed and lets the server reject an unknown one.
+      const body: Parameters<typeof client.webhooks.create>[1] = {
         url: String(opts.url),
-        events,
+        events: events as Parameters<typeof client.webhooks.create>[1]["events"],
       };
       if (opts.description) body.description = String(opts.description);
-      const { data, error, response } = await client.raw.POST(
-        "/spaces/{spaceId}/webhooks",
-        { params: { path: { spaceId: space } }, body: body as never },
-      );
-      if (!response.ok) throw krovaErrorFrom(response, error);
-      const created = (data as unknown as { webhook: WebhookWithSecret }).webhook;
+      const created = await client.webhooks.create(space, body);
       if (rt.json) {
         // Emit the full { webhook, secret } shape so callers don't have to
         // guess which field carries the secret. After this point, the CLI
@@ -145,12 +128,7 @@ export function webhooksCommand(): Command {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const { data, error, response } = await client.raw.GET(
-        "/spaces/{spaceId}/webhooks/{endpointId}",
-        { params: { path: { spaceId: space, endpointId } } },
-      );
-      if (!response.ok) throw krovaErrorFrom(response, error);
-      const { webhook } = data as unknown as { webhook: Webhook };
+      const webhook = await client.webhooks.get(space, endpointId);
       if (rt.json) return printJSON(webhook);
       const rows: Array<[string, string]> = [
         ["ID", webhook.id],
@@ -184,11 +162,7 @@ export function webhooksCommand(): Command {
           return;
         }
       }
-      const { error, response } = await client.raw.DELETE(
-        "/spaces/{spaceId}/webhooks/{endpointId}",
-        { params: { path: { spaceId: space, endpointId } } },
-      );
-      if (!response.ok) throw krovaErrorFrom(response, error);
+      await client.webhooks.delete(space, endpointId);
       if (rt.json) return printJSON({ id: endpointId, result: "deleted" });
       process.stdout.write(`Deleted webhook ${endpointId}\n`);
     });
@@ -206,12 +180,7 @@ export function webhooksCommand(): Command {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new Error("--limit must be an integer between 1 and 100.");
       }
-      const { data, error, response } = await client.raw.GET(
-        "/spaces/{spaceId}/webhooks/{endpointId}/deliveries",
-        { params: { path: { spaceId: space, endpointId }, query: { limit } } },
-      );
-      if (!response.ok) throw krovaErrorFrom(response, error);
-      const { deliveries } = data as unknown as { deliveries: WebhookDelivery[] };
+      const deliveries = await client.webhooks.deliveries(space, endpointId, { limit });
       if (rt.json) return printJSON(deliveries);
       printTable(
         ["ID", "EVENT", "STATUS", "ATTEMPTS", "LAST ATTEMPT", "RESPONSE", "CREATED AT"],

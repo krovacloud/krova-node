@@ -62,7 +62,8 @@ krova cubes create \
   --ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 # More create options: --region <slug> (see `krova regions`), --user-data <script>
 # (cloud-init), --idempotency-key <key> (retries are safe for 24 hours),
-# --termination-protection, --idle-timeout <minutes>, --wait
+# --termination-protection, --idle-timeout <minutes>, --wait, and the sandbox
+# options below (--sandbox, --delete-after, --delete-when-stopped, ...)
 krova cubes wait <cube>              # block until the Cube is running (--state, --timeout <seconds>)
 krova cubes power-off <cube>
 krova cubes wake <cube>
@@ -71,6 +72,17 @@ krova cubes ssh-port <cube> --port 2222   # in-Cube sshd port, NOT the host port
 krova cubes rename <cube> <new-name>      # 1-64 printable characters; names need not be unique
 krova cubes resize <cube> --vcpu 4 --ram 8 --disk 40   # any of the three; disk only grows
 krova cubes update <cube> --idle-timeout 60   # power off after 60 idle minutes (10 to 10080); "off" turns it off
+krova cubes extend <cube> 24h        # move the deadline later, to 24 hours from now (5m to 30d)
+krova cubes update <cube> --delete-after off   # remove the deadline (or a new duration to move it)
+# `cubes update` takes every field the API can change, in one request; only the flags you type are sent:
+#   --name, --idle-timeout, --delete-after, --sandbox / --no-sandbox, --delete-when-stopped / --no-delete-when-stopped,
+#   --idle-action stop|delete, --auto-snapshots / --no-auto-snapshots, --backup-on-delete / --no-backup-on-delete,
+#   --termination-protection / --no-termination-protection, --label key=value (repeat; replaces ALL labels), --clear-labels
+krova cubes update <cube> --no-sandbox --label team=ml   # make a sandbox permanent, and label it
+krova ls --label team=ml             # only Cubes with this label (repeat --label to add terms)
+krova cubes import backup.cube --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --wait   # a new Cube from a .cube backup archive
+krova imports get <import-id>        # an import's status, the Cube it makes, and why it failed
+krova imports cancel <import-id>     # only while it is still uploading
 krova cubes protect <cube>           # turn on termination protection: delete is refused until it is off
 krova cubes unprotect <cube>         # turn it off again
 krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips the prompt
@@ -81,6 +93,10 @@ In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before 
 `krova cubes resize` sends only the sizes you give it. The API queues the change and says whether it is applied live or restarts the Cube; the Cube keeps its size until then, so check it with `krova cubes get <cube>`. In a terminal it first shows the current and new size and asks `[y/N]`, because a RAM decrease, or a vCPU change on a Cube that cannot hotplug, restarts the Cube. Scripts and pipes run without a prompt, and `-y, --yes` skips it. `krova whoami` shows when the API key expires (`never` for a key that does not).
 
 `--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube stops costing money. It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`.
+
+Sandbox options on `krova cubes create` make a Cube that deletes itself, so use them only for a Cube you can lose. `--sandbox` is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. `--delete-after <duration>` sets the deadline (`5m` to `30d`, written like `90m`, `24h` or `7d`; anything else fails before a request is sent), `--delete-when-stopped` deletes the Cube when it stops, and `--idle-action <stop|delete>` with `--idle-timeout` deletes it, rather than powering it off, after an idle stretch. `--no-auto-snapshots` and `--no-backup-on-delete` turn those two off, and `--label key=value` (repeat it, up to 32) attaches labels. A flag you give wins over `--sandbox`, but a sandbox must still delete itself. A Cube with termination protection can't have an auto-delete. If the server does not report the new Cube as deleting itself (an older server), the CLI warns on stderr, because the Cube is then permanent.
+
+`krova cubes extend <cube> <duration>` moves the deadline later, to that long from now, `5m` to `30d`. It replaces the old deadline, it does not add to it, so running it again keeps the Cube alive; it prints the new deadline, and fails if the server did not set one. It reads the Cube first and refuses, sending nothing, a Cube with no deadline (it would create one) and a deadline that would be earlier (it would shorten it); `krova cubes update --delete-after` is the command that sets, shortens or removes a deadline. `krova cubes update <cube> --delete-after <duration|off>` sets the deadline to that long from now (including on a Cube with none, and a shorter one), or removes it with `off`. `--idle-timeout` and `--delete-after` can be given together and go out as one request, so both apply or neither does. Krova sends a `cube.expiring` webhook when a deadline is less than 10 minutes away, and again if you move it. `krova cubes get` shows `Deletes at`, `Deletes when stopped` and `Labels`, and `--json` includes `deleteAt`, `sandbox` and `labels`. `krova ls --label key=value` (also `krova cubes list`) keeps only Cubes that have every label you give, exactly; up to 10 terms. A bad `--label` fails before a request is sent, so a typo never lists every Cube. ⛔ `krova cubes power-off` deletes a Cube that has `deleteWhenStopped` on, disk included: check `krova cubes get` first.
 
 `--termination-protection` on `krova cubes create` (or `krova cubes protect` later) makes the API refuse to delete the Cube, with a `409`, until `krova cubes unprotect` turns it off. `--ram` takes whole GB only.
 
@@ -157,6 +173,22 @@ krova domains records <cube> <domain-id>   # the DNS records the domain needs,
                                            # and whether each one resolves yet
 krova domains rm <cube> <domain-id>
 
+# Per-domain settings, on `domains add` and `domains update <cube> <domain-id>` (update sends only the flags you
+# type). All are applied at the edge:
+krova domains update <cube> <domain-id> --security-headers app_managed   # enforced (default) or app_managed
+krova domains update <cube> <domain-id> --response-header-timeout 120    # seconds, 10 to 3600 (default 60)
+krova domains update <cube> <domain-id> --max-body-mb 50                 # 1 to 10240, or "off"
+krova domains update <cube> <domain-id> --compression                    # or --no-compression
+krova domains update <cube> <domain-id> --allow-ip 203.0.113.0/24 --deny-ip 198.51.100.7   # repeat either; they replace the list
+krova domains update <cube> <domain-id> --clear-allow-ips --clear-deny-ips
+printf '%s' "$PASSWORD" | krova domains update <cube> <domain-id> --basic-auth-user deploy --basic-auth-password-stdin
+krova domains update <cube> <domain-id> --basic-auth-user off            # remove Basic Auth
+krova domains update <cube> <domain-id> --cors '{"allowedOrigins":["https://app.example.com"]}'   # or @cors.json, or off
+krova domains update <cube> <domain-id> --response-headers '{"set":{"X-Env":"prod"},"remove":["Server"]}'   # or @file, or off
+krova domains update <cube> <domain-id> --request-headers '{"set":{"X-Env":"prod"}}'                        # or @file, or off
+# `domains add` takes the same flags, plus --idempotency-key <key> (retries are safe for 24 hours). The Basic Auth
+# password is only ever read from stdin, so it never appears in `ps` or your shell history.
+
 # Reach the Cube over HTTPS instead of cleartext — only for a Cube that
 # terminates TLS itself (a control panel with its own certificate). Visitors
 # are on HTTPS either way.
@@ -172,13 +204,15 @@ krova domains set-proxy-protocol <cube> <domain-id> v2    # or v1, or off
 
 # Snapshots + restore
 krova snapshots list <cube>
-krova snapshots create <cube> --name nightly
+krova snapshots create <cube> --name nightly   # --idempotency-key <key> makes a retry safe
 krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk
 krova snapshots rm <cube> <snapshot-id>   # asks first in a terminal; -y/--yes skips the prompt
 
 # TCP port mappings (expose a Cube port on the host)
 krova tcp list <cube>
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32
+# --label <text> names the mapping (up to 100 characters); --idempotency-key <key> makes a retry safe.
+krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32 --label postgres
 # UDP is forwarded on the same host port by default. Add --no-udp for TCP only.
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32 --no-udp
 # With no --whitelist (or 0.0.0.0/0, ::/0) the port is open to the whole internet:
@@ -204,6 +238,20 @@ krova backups cancel <share-id>    # withdraw one this space offered
 ```
 
 These need the Backups permissions on the key's member: View Backups for `list`, `get` and `shares`, Manage Backups for the rest. Accepting or declining also works for the destination space's owner.
+
+### Import a backup as a new Cube
+
+A `.cube` file is the archive `krova backups download` links to: a plain tar with the Cube's configuration first, then its disk. `krova cubes import` reads the configuration from the file, uploads the file in parts straight to storage, and starts provisioning.
+
+```sh
+curl -L -o nightly.cube "<the link from krova backups download>"
+krova cubes import nightly.cube --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --wait
+krova cubes import nightly.cube --keep-ssh-keys --name restored --vcpu 4 --ram 8 --disk 40 --region <slug>
+krova imports get <import-id>      # status: uploading, finalizing, provisioning, complete, failed or expired
+krova imports cancel <import-id>   # only while it is still uploading
+```
+
+The name, vCPU, RAM, disk, image and user data default to the archive's; `--name`, `--vcpu`, `--ram`, `--disk`, `--image`, `--user-data` and `--region` override them, and the disk can only stay the same or grow. Give `--ssh-key` to write your key into the new Cube, or `--keep-ssh-keys` to leave the image's own keys alone, in which case you must already hold a key it accepts. The import needs the Create Cubes permission and counts against your plan's Cube limits and create rate, and the Space must be able to pay for an hour of the Cube. Before uploading, the CLI refuses a vCPU count, RAM or disk outside the platform's ranges and names the flag to change, and warns about an image that is not in `krova images` (the API has the final say). A failed upload or Ctrl-C cancels the import. A refused or failed finish does not: the CLI shows the error and the import id, tries the finish again (three tries in all) on a 429 or 5xx, and leaves the import open, since the server clears imports that are never completed. Each part gets five minutes an attempt and three attempts. `--wait` waits for the import (up to `--wait-timeout` seconds, default 2400) and then for the Cube to run. The API has no list of imports, so there is no `krova imports list`.
 
 ## Catalog
 

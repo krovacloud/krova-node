@@ -209,3 +209,24 @@ export function terminationProtectedFrom(
         : null,
   });
 }
+
+/** Why {@link ExtendRefusedError} was thrown. */
+export type ExtendRefusal = "no-deadline" | "earlier";
+
+/**
+ * `cubes.extendDeleteAfter` refused, and sent no `PATCH`: the Cube has no delete
+ * deadline (extending would create one), or the new deadline would be earlier
+ * than the current one (extending would shorten it). `deleteAt` is the current
+ * deadline the Cube reported, if any.
+ */
+export class ExtendRefusedError extends Error {
+  readonly reason: ExtendRefusal;
+  readonly deleteAt: string | null | undefined;
+
+  constructor(reason: ExtendRefusal, message: string, deleteAt?: string | null) {
+    super(message);
+    this.name = "ExtendRefusedError";
+    this.reason = reason;
+    this.deleteAt = deleteAt;
+  }
+}

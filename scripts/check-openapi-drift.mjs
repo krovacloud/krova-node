@@ -38,7 +38,9 @@
 // removed, so an ignore can never linger and hide a later regression.
 //
 // Pointers must be narrow: `/paths/<path>/<method>` or deeper, or
-// `/components/schemas/<Schema>/properties/<field>` or deeper. Anything broader
+// `/components/schemas/<Schema>/properties/<field>` or deeper, or
+// `/components/schemas/<Schema>/required` (a new response field that is also
+// listed as required moves that one array). Anything broader
 // (a whole schema, a whole path, the root) would hide too much and exits 2.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -86,9 +88,11 @@ const checkNarrow = (pointer, keys) => {
   const operation = keys[0] === "paths" && keys.length >= 3 && METHODS.has(keys[2]);
   const field =
     keys[0] === "components" && keys[1] === "schemas" && keys[3] === "properties" && keys.length >= 5;
-  if (operation || field) return;
+  const requiredSet =
+    keys[0] === "components" && keys[1] === "schemas" && keys[3] === "required" && keys.length === 4;
+  if (operation || field || requiredSet) return;
   console.error(
-    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, or /components/schemas/<Schema>/properties/<field> or deeper.`,
+    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, /components/schemas/<Schema>/properties/<field> or deeper, or /components/schemas/<Schema>/required.`,
   );
   process.exit(2);
 };

@@ -1,5 +1,5 @@
-import { KrovaError } from "@krovacloud/sdk";
-import { Command } from "commander";
+import { type Cube, KrovaError, type UpdateCubeInput } from "@krovacloud/sdk";
+import { Command, Option } from "commander";
 
 import {
   type CatalogSource,
@@ -14,6 +14,8 @@ import {
   promptCreate,
   summarize,
 } from "../lib/create-prompt.js";
+import { importCubeCmd } from "./imports.js";
+import { parseCubeName, parseSize } from "../lib/cube-input.js";
 import { printJSON, printKeyValue, printTable } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
@@ -28,15 +30,23 @@ import {
   waitForCubeState,
 } from "../lib/wait.js";
 
+/** Collects a repeatable option's raw values, in the order given. */
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
+
 function listCmd(): Command {
   return new Command("list")
     .aliases(["ls"])
     .description("list Cubes in the space")
-    .action(async (_opts, cmd: Command) => {
+    .option("--label <key=value>", LABEL_FILTER_HELP, collect)
+    .action(async (opts, cmd: Command) => {
+      // Checked before any request so a typo never lists everything.
+      const labels = opts.label === undefined ? undefined : parseLabels(opts.label as string[], "--label");
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const { cubes } = await client.cubes.list(space);
+      const cubes = await client.cubes.listAll(space, labels ? { labels } : undefined);
       if (rt.json) return printJSON(cubes);
       printTable(
         ["ID", "NAME", "STATE", "VCPU", "RAM(GB)", "DISK(GB)", "IMAGE", "IPV4", "PROTECTED"],
@@ -125,6 +135,9 @@ function getCmd(): Command {
         ["Cost/hour", `$${cube.costPerHour}`],
         ["Idle timeout", describeIdleTimeout(cube.idleTimeoutMinutes)],
         ["Last active", cube.lastActiveAt ?? "-"],
+        ["Deletes at", describeDeleteAt(cube.deleteAt)],
+        ["Deletes when stopped", describeDeleteWhenStopped(cube.deleteWhenStopped)],
+        ["Labels", describeLabels(cube.labels)],
       ]);
     });
 }
@@ -142,6 +155,17 @@ export interface CreateBodyInput {
   terminationProtection?: boolean;
   /** Minutes (10 to 10080) or `null` for off; leave out to send nothing. */
   idleTimeoutMinutes?: number | null;
+  /** The sandbox shortcut: the Cube deletes itself, with snapshots and the delete backup off. */
+  sandbox?: boolean;
+  /** Whole minutes (5 to 43200) until Krova deletes the Cube. */
+  deleteAfter?: number;
+  deleteWhenStopped?: boolean;
+  idleAction?: "stop" | "delete";
+  /** Only `false` is ever sent; the server default is on. */
+  autoSnapshots?: boolean;
+  /** Only `false` is ever sent; the server default is on. */
+  backupOnDelete?: boolean;
+  labels?: Record<string, string>;
 }
 
 /**
@@ -174,6 +198,14 @@ export function buildCreateBody(input: CreateBodyInput): Record<string, unknown>
   if (input.terminationProtection) body.terminationProtection = true;
   // `null` (--idle-timeout off) is sent on purpose; only `undefined` means "not given".
   if (input.idleTimeoutMinutes !== undefined) body.idleTimeoutMinutes = input.idleTimeoutMinutes;
+  // Sandbox options: send only what was asked for, so a plain `create` body is unchanged.
+  if (input.sandbox) body.sandbox = true;
+  if (input.deleteAfter !== undefined) body.deleteAfter = input.deleteAfter;
+  if (input.deleteWhenStopped) body.deleteWhenStopped = true;
+  if (input.idleAction !== undefined) body.idleAction = input.idleAction;
+  if (input.autoSnapshots === false) body.autoSnapshots = false;
+  if (input.backupOnDelete === false) body.backupOnDelete = false;
+  if (input.labels && Object.keys(input.labels).length > 0) body.labels = input.labels;
   return body;
 }
 
@@ -221,6 +253,13 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
       false
     )
     .option("--idle-timeout <minutes>", IDLE_TIMEOUT_HELP)
+    .option("--sandbox", SANDBOX_HELP)
+    .option("--delete-after <duration>", DELETE_AFTER_HELP)
+    .option("--delete-when-stopped", "delete the Cube when it stops, instead of keeping it stopped (not with termination protection)")
+    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(["stop", "delete"]))
+    .option("--no-auto-snapshots", "turn off automatic snapshots (on by default)")
+    .option("--no-backup-on-delete", "keep no backup when Krova deletes the Cube for you (on by default; backups are billed by stored size)")
+    .option("--label <key=value>", "attach a label, repeatable (up to 32 per Cube)", collect)
     .option("--wait", "wait until the Cube is running before returning")
     .option("--wait-timeout <seconds>", `with --wait, give up after this many seconds (default ${DEFAULT_WAIT_TIMEOUT_S})`)
     .option("-y, --yes", "skip the confirmation after the prompts")
@@ -229,6 +268,19 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
       const waitTimeoutS = parseWaitSeconds(opts.waitTimeout as string | undefined, "--wait-timeout");
       const idleTimeoutMinutes =
         opts.idleTimeout === undefined ? undefined : parseIdleTimeout(opts.idleTimeout);
+      const deleteAfter =
+        opts.deleteAfter === undefined ? undefined : parseDuration("--delete-after", opts.deleteAfter);
+      const labels = opts.label === undefined ? undefined : parseLabels(opts.label as string[], "--label");
+      const sandboxOptions: SandboxCreateOptions = {
+        sandbox: opts.sandbox,
+        deleteAfter,
+        deleteWhenStopped: opts.deleteWhenStopped,
+        idleAction: opts.idleAction,
+        // Negate-only flags: commander makes them `true` unless passed, so only `false` means "given".
+        autoSnapshots: opts.autoSnapshots,
+        backupOnDelete: opts.backupOnDelete,
+        labels,
+      };
       // --name, --image and --ssh-key were requiredOption; without a terminal
       // they still are, with commander's own message and exit code.
       const missing = REQUIRED_CREATE_FLAGS.filter(([, key]) => opts[key] === undefined);
@@ -259,6 +311,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
           userData: opts.userData,
           terminationProtection: opts.terminationProtection,
           idleTimeoutMinutes,
+          ...sandboxOptions,
         });
       let body: Record<string, unknown>;
       if (prompting) {
@@ -319,6 +372,10 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
         // An older server ignores the field it does not know and still answers 201.
         process.stderr.write(IDLE_UNSUPPORTED_WARNING);
       }
+      if (asksForAutoDelete(sandboxOptions) && cube.sandbox !== true) {
+        // An older server ignores fields it does not know and still answers 201, which here would leave a Cube that never deletes itself.
+        process.stderr.write(SANDBOX_UNSUPPORTED_WARNING);
+      }
       if (!opts.wait) {
         if (rt.json) return printJSON(cube);
         out(`Created cube ${cube.id} (${cube.state})\n`);
@@ -334,11 +391,12 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
 function actionCmd(
   name: string,
   past: string,
-  fn: (c: ReturnType<typeof makeClient>["cubes"], space: string, id: string) => Promise<unknown>
+  fn: (c: ReturnType<typeof makeClient>["cubes"], space: string, id: string) => Promise<unknown>,
+  description = `${name} a Cube`,
 ): Command {
   return new Command(name)
     .argument("<cube>", "cube name or ID")
-    .description(`${name} a Cube`)
+    .description(description)
     .action(async (cubeRef: string, _opts, cmd: Command) => {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
@@ -409,7 +467,7 @@ function sshPortCmd(): Command {
       if (!Number.isInteger(cubePort) || cubePort < 1 || cubePort > 65535) {
         throw new Error("--port must be an integer between 1 and 65535");
       }
-      await client.cubes.update(space, id, { cubePort } as never);
+      await client.cubes.setSshPort(space, id, cubePort);
       if (rt.json) return printJSON({ id, cubePort });
       // Be explicit about WHICH side changed. The host port is assigned by
       // Krova and is not affected by this call, so pointing this at a port
@@ -477,57 +535,280 @@ export function describeIdleTimeout(minutes: number | null | undefined): string 
   return minutes === null ? "off" : `${minutes} min`;
 }
 
-function updateCmd(): Command {
-  return new Command("update")
+const SANDBOX_HELP =
+  "make this a disposable Cube: it deletes itself after 24 hours, with automatic snapshots and the delete backup off (other flags win over the shortcut)";
+
+const DELETE_AFTER_HELP =
+  "delete the Cube this long from now: 5m to 30d, written like 90m, 24h or 7d (not with termination protection)";
+
+const IDLE_ACTION_HELP =
+  'what happens at the idle timeout: "stop" powers the Cube off (the default), "delete" deletes it (needs --idle-timeout)';
+
+const LABEL_FILTER_HELP =
+  "only Cubes with this label, as key=value; repeat to add terms (up to 10, all must match exactly)";
+
+const SANDBOX_UNSUPPORTED_WARNING =
+  "Warning: this server did not report the Cube as deleting itself, so the sandbox options were probably ignored and the Cube is permanent. It needs a server with the sandbox options.\n";
+
+/** The sandbox flags of `cubes create`, after parsing. */
+type SandboxCreateOptions = Pick<
+  CreateBodyInput,
+  "sandbox" | "deleteAfter" | "deleteWhenStopped" | "idleAction" | "autoSnapshots" | "backupOnDelete" | "labels"
+>;
+
+/** Did this create ask for any way for the Cube to delete itself? */
+function asksForAutoDelete(o: SandboxCreateOptions): boolean {
+  return (
+    o.sandbox === true ||
+    o.deleteAfter !== undefined ||
+    o.deleteWhenStopped === true ||
+    o.idleAction === "delete"
+  );
+}
+
+const DURATION_UNIT_MINUTES = { m: 1, h: 60, d: 1440 } as const;
+const DELETE_AFTER_MIN_MINUTES = 5;
+const DELETE_AFTER_MAX_MINUTES = 43_200;
+
+/**
+ * Parse a duration such as `5m`, `24h` or `7d` into whole minutes, and check it
+ * is the 5 minutes to 30 days a Cube's delete deadline allows. Plain decimal
+ * digits and one lowercase unit only, so `1e2h`, `1.5h`, ` 1h` and `24 h` fail.
+ */
+export function parseDuration(flag: string, raw: string): number {
+  const match = /^(\d+)([mhd])$/.exec(raw);
+  const minutes = match ? Number(match[1]) * DURATION_UNIT_MINUTES[match[2] as "m" | "h" | "d"] : Number.NaN;
+  if (
+    !Number.isSafeInteger(minutes) ||
+    minutes < DELETE_AFTER_MIN_MINUTES ||
+    minutes > DELETE_AFTER_MAX_MINUTES
+  ) {
+    throw new Error(`${flag} must be a duration from 5m to 30d, like 90m, 24h or 7d (got "${raw}")`);
+  }
+  return minutes;
+}
+
+/**
+ * Parse repeated `key=value` flags into a label map. The split is at the first
+ * `=`, so a value may be empty (`team=`). Whether a key or value is allowed is
+ * the server's call; here only the shape is checked, plus a key given twice with
+ * different values, which would otherwise silently keep the last one.
+ */
+export function parseLabels(raws: string[], flag: string): Record<string, string> {
+  // A Map, then Object.fromEntries: assigning `labels["__proto__"] = v` on a plain object sets the prototype, and the pair would vanish from the request instead of reaching the server's key check.
+  const labels = new Map<string, string>();
+  for (const raw of raws) {
+    const eq = raw.indexOf("=");
+    if (eq < 1) throw new Error(`${flag} must look like key=value (got "${raw}")`);
+    const key = raw.slice(0, eq);
+    const value = raw.slice(eq + 1);
+    if (labels.has(key) && labels.get(key) !== value) {
+      throw new Error(`${flag} names "${key}" twice with different values`);
+    }
+    labels.set(key, value);
+  }
+  return Object.fromEntries(labels);
+}
+
+/** `-` for a Cube with no deadline or a server that does not say, else the UTC timestamp. */
+export function describeDeleteAt(deleteAt: string | null | undefined): string {
+  return deleteAt ?? "-";
+}
+
+/** `yes` when a stop deletes the Cube, `no` when it does not, `-` when the server does not say. */
+export function describeDeleteWhenStopped(value: boolean | undefined): string {
+  return value === undefined ? "-" : value ? "yes" : "no";
+}
+
+/** `key=value` pairs in key order, `-` when there are none or the server does not say. */
+export function describeLabels(labels: Record<string, string> | undefined): string {
+  const pairs = Object.entries(labels ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return pairs.length === 0 ? "-" : pairs.map(([k, v]) => `${k}=${v}`).join(", ");
+}
+
+function extendCmd(): Command {
+  return new Command("extend")
     .argument("<cube>", "cube name or ID")
-    .option("--idle-timeout <minutes>", IDLE_TIMEOUT_HELP)
-    .description("change a Cube's settings (idle auto-stop; `rename`, `resize` and `protect` cover the rest)")
-    .action(async (cubeRef: string, opts, cmd: Command) => {
-      if (opts.idleTimeout === undefined) {
-        throw new Error("nothing to update: pass --idle-timeout <minutes|off>");
-      }
-      const minutes = parseIdleTimeout(opts.idleTimeout);
+    .argument("<duration>", "5m to 30d, like 90m, 24h or 7d")
+    .description(
+      "move a Cube's delete deadline later, to this long from now (it replaces the old deadline, it does not add to it). Refuses a Cube with no deadline and a deadline that would be earlier; `krova cubes update --delete-after` sets or shortens one",
+    )
+    .action(async (cubeRef: string, rawDuration: string, _opts, cmd: Command) => {
+      const minutes = parseDuration("<duration>", rawDuration);
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      const cube = await client.cubes.setIdleTimeout(space, id, minutes);
-      // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
-      if (!idleTimeoutApplied(cube.idleTimeoutMinutes, minutes)) {
-        throw new Error(
-          cube.idleTimeoutMinutes === undefined
-            ? "the server did not apply --idle-timeout (it needs a server with the idle-timeout feature)"
-            : `the server kept the idle timeout at ${describeIdleTimeout(cube.idleTimeoutMinutes)}`
-        );
+      // Reads the Cube first and sends nothing when it has no deadline or the new one is earlier (ExtendRefusedError).
+      const cube = await client.cubes.extendDeleteAfter(space, id, minutes);
+      // A 200 with no deadline means the server ignored the field; never report an extension that did not happen.
+      if (cube.deleteAt === undefined || cube.deleteAt === null) {
+        throw new Error("the server did not set a deadline (it needs a server with the sandbox options)");
       }
       if (rt.json) return printJSON(cube);
-      process.stdout.write(
-        minutes === null
-          ? `Turned off idle auto-stop for cube ${id}\n`
-          : `Set idle auto-stop for cube ${id} to ${minutes} min\n`
-      );
+      process.stdout.write(`Cube ${id} will be deleted at ${cube.deleteAt}\n`);
     });
 }
 
-/** Parse a `--vcpu`/`--ram`/`--disk` value. `integer` rejects fractions. RAM is parsed as a number here but the server only accepts whole GB, so a fraction is refused by the API. */
-export function parseSize(flag: string, raw: string, integer: boolean): number {
-  // Plain decimal digits only: Number() would also take 0x10, 1e1 and " 5 ".
-  const n = Number(raw);
-  if (!(integer ? /^\d+$/ : /^\d+(\.\d+)?$/).test(raw) || !Number.isFinite(n) || n <= 0) {
-    throw new Error(`${flag} must be a positive ${integer ? "whole number" : "number"}`);
-  }
-  return n;
+/**
+ * Parse `--delete-after` on `cubes update`: a duration like `90m`, `24h` or `7d`
+ * (5 minutes to 30 days), or `off` (sent as `null`) to remove the deadline.
+ */
+export function parseDeleteAfterUpdate(raw: string): number | null {
+  return raw === "off" ? null : parseDuration("--delete-after", raw);
 }
 
-/** Trim a new Cube name and check it locally: 1 to 64 characters, no control, line-separator or bidi characters. */
-export function parseCubeName(raw: string): string {
-  const name = raw.trim();
-  const length = [...name].length;
-  if (length < 1 || length > 64 || /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u.test(name)) {
-    throw new Error("the new name must be 1 to 64 printable characters");
-  }
-  return name;
+function updateCmd(): Command {
+  return new Command("update")
+    .argument("<cube>", "cube name or ID")
+    .option("--name <name>", "new name (1 to 64 printable characters)")
+    .option("--idle-timeout <minutes>", IDLE_TIMEOUT_HELP)
+    .option(
+      "--delete-after <duration>",
+      'set the delete deadline to this long from now (5m to 30d, like 90m, 24h or 7d; adds one to a Cube with none and can shorten one), or "off" to remove it',
+    )
+    .option("--sandbox", "turn the sandbox shortcut on: a 24-hour deadline from now, with automatic snapshots and the delete backup off")
+    .option("--no-sandbox", "make the Cube permanent: removes the auto-delete and turns automatic snapshots and the delete backup back on")
+    .option("--delete-when-stopped", "delete the Cube when it stops, instead of keeping it stopped (not with termination protection)")
+    .option("--no-delete-when-stopped", "keep the Cube when it stops")
+    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(["stop", "delete"]))
+    .option("--auto-snapshots", "turn automatic snapshots on")
+    .option("--no-auto-snapshots", "turn automatic snapshots off")
+    .option("--backup-on-delete", "keep a backup when Krova deletes the Cube for you")
+    .option("--no-backup-on-delete", "keep no backup when Krova deletes the Cube for you")
+    .option("--termination-protection", "turn on termination protection (the Cube cannot be deleted until turned off)")
+    .option("--no-termination-protection", "turn off termination protection")
+    .option("--label <key=value>", "set a label, repeatable (up to 32). The labels you give REPLACE all of the Cube's labels", collect)
+    .option("--clear-labels", "remove every label")
+    .description(
+      "change a Cube's settings in one request: name, idle auto-stop, termination protection and every sandbox option. Only the flags you pass are sent; `resize` and `extend` cover the rest",
+    )
+    .action(async (cubeRef: string, opts, cmd: Command) => {
+      // Only a flag typed on the command line is sent: an unset negatable flag
+      // must not become a field.
+      const given = (key: string) => cmd.getOptionValueSource(key) === "cli";
+      if (given("label") && given("clearLabels")) {
+        throw new Error("--clear-labels cannot be used with --label (--label already replaces all labels)");
+      }
+      // Every value is checked before any request.
+      const body: UpdateCubeInput = {};
+      if (given("name")) body.name = parseCubeName(opts.name as string);
+      if (given("idleTimeout")) body.idleTimeoutMinutes = parseIdleTimeout(opts.idleTimeout as string);
+      if (given("deleteAfter")) body.deleteAfter = parseDeleteAfterUpdate(opts.deleteAfter as string);
+      if (given("sandbox")) body.sandbox = opts.sandbox as boolean;
+      if (given("deleteWhenStopped")) body.deleteWhenStopped = opts.deleteWhenStopped as boolean;
+      if (given("idleAction")) body.idleAction = opts.idleAction as "stop" | "delete";
+      if (given("autoSnapshots")) body.autoSnapshots = opts.autoSnapshots as boolean;
+      if (given("backupOnDelete")) body.backupOnDelete = opts.backupOnDelete as boolean;
+      if (given("terminationProtection")) body.terminationProtection = opts.terminationProtection as boolean;
+      if (given("label")) body.labels = parseLabels(opts.label as string[], "--label");
+      if (given("clearLabels")) body.labels = {};
+      if (Object.keys(body).length === 0) {
+        throw new Error(
+          "nothing to update: pass at least one of --name, --idle-timeout, --delete-after, --sandbox, --delete-when-stopped, --idle-action, --auto-snapshots, --backup-on-delete, --termination-protection, --label or --clear-labels",
+        );
+      }
+      const minutes = body.idleTimeoutMinutes;
+      const deleteAfter = body.deleteAfter;
+      const rt = getRuntime(cmd);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const id = await resolveCube(client, space, cubeRef);
+      // One PATCH for every field: the API validates every field before it applies any, so a refusal leaves the Cube as it was.
+      const cube = await client.cubes.patch(space, id, body);
+      const messages: string[] = [];
+      // A 200 that does not carry the new value means the server ignored the field; never report a change that did not happen.
+      if (minutes !== undefined) {
+        if (!idleTimeoutApplied(cube.idleTimeoutMinutes, minutes)) {
+          throw new Error(
+            cube.idleTimeoutMinutes === undefined
+              ? "the server did not apply --idle-timeout (it needs a server with the idle-timeout feature)"
+              : `the server kept the idle timeout at ${describeIdleTimeout(cube.idleTimeoutMinutes)}`
+          );
+        }
+        messages.push(
+          minutes === null
+            ? `Turned off idle auto-stop for cube ${id}`
+            : `Set idle auto-stop for cube ${id} to ${minutes} min`,
+        );
+      }
+      if (deleteAfter !== undefined) {
+        if (cube.deleteAt === undefined) {
+          throw new Error("the server did not apply --delete-after (it needs a server with the sandbox options)");
+        }
+        if ((deleteAfter === null) !== (cube.deleteAt === null)) {
+          throw new Error(
+            deleteAfter === null
+              ? `the server kept the delete deadline at ${cube.deleteAt}`
+              : "the server did not set a deadline",
+          );
+        }
+        messages.push(
+          deleteAfter === null
+            ? `Removed the delete deadline for cube ${id}`
+            : `Cube ${id} will be deleted at ${cube.deleteAt}`,
+        );
+      }
+      messages.push(...appliedUpdateMessages(body, cube, id));
+      if (rt.json) return printJSON(cube);
+      process.stdout.write(`${messages.join("\n")}\n`);
+    });
 }
+
+/** The fields `cubes update` checks one by one: the flag to name, a label for the message, and how to say the new value. */
+const UPDATE_CHECKS = [
+  { key: "sandbox", flag: "--sandbox", label: "sandbox" },
+  { key: "deleteWhenStopped", flag: "--delete-when-stopped", label: "delete when stopped" },
+  { key: "idleAction", flag: "--idle-action", label: "idle action" },
+  { key: "autoSnapshots", flag: "--auto-snapshots", label: "automatic snapshots" },
+  { key: "backupOnDelete", flag: "--backup-on-delete", label: "backup on delete" },
+  { key: "terminationProtection", flag: "--termination-protection", label: "termination protection" },
+] as const;
+
+const sameLabels = (a: Record<string, string>, b: Record<string, string>): boolean => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && b[k] === a[k]);
+};
+
+/**
+ * A 200 that does not carry the new value means the server ignored the field, so
+ * never report a change that did not happen. Returns one message per field of
+ * `body` that `cubes update` has no message for already (idle timeout and delete
+ * deadline are checked at the call site); throws on the first field the server
+ * did not apply.
+ */
+function appliedUpdateMessages(body: UpdateCubeInput, cube: Cube, id: string): string[] {
+  const messages: string[] = [];
+  if (body.name !== undefined) {
+    if (cube.name !== body.name) throw new Error(`the server did not apply --name (the Cube is still named "${cube.name}")`);
+    messages.push(`Renamed cube ${id} to ${cube.name}`);
+  }
+  for (const { key, flag, label } of UPDATE_CHECKS) {
+    const want = body[key];
+    if (want === undefined) continue;
+    const got = cube[key];
+    if (got === undefined) {
+      throw new Error(`the server did not apply ${flag} (it needs a server with the sandbox options)`);
+    }
+    if (got !== want) throw new Error(`the server did not apply ${flag} (${label} is still ${String(got)})`);
+    messages.push(`Set ${label} for cube ${id} to ${String(want)}`);
+  }
+  if (body.labels !== undefined) {
+    if (cube.labels === undefined) {
+      throw new Error("the server did not apply --label (it needs a server with the sandbox options)");
+    }
+    if (!sameLabels(body.labels, cube.labels)) {
+      throw new Error(`the server did not apply --label (the labels are still ${describeLabels(cube.labels)})`);
+    }
+    messages.push(
+      Object.keys(body.labels).length === 0 ? `Removed every label from cube ${id}` : `Set labels for cube ${id} to ${describeLabels(cube.labels)}`,
+    );
+  }
+  return messages;
+}
+
+// Moved to lib/cube-input.ts so `cubes import` can share them; re-exported so the names exported from here keep working.
+export { parseCubeName, parseSize };
 
 const RESIZE_DIMENSIONS = [
   { key: "vcpu", label: "vCPU", unit: "" },
@@ -546,6 +827,7 @@ function resizeCmd(): Command {
     .option("--ram <gb>", "new RAM in whole GB (1 GB steps)")
     .option("--disk <gb>", "new disk in GB (disk can only grow)")
     .option("-y, --yes", "skip the confirmation prompt")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description(
       "change a Cube's vCPU, RAM and/or disk; the API says whether it is applied live or restarts the Cube",
     )
@@ -578,7 +860,12 @@ function resizeCmd(): Command {
 
       let result: Awaited<ReturnType<typeof client.cubes.resize>>;
       try {
-        result = await client.cubes.resize(space, id, resources);
+        result = await client.cubes.resize(
+          space,
+          id,
+          resources,
+          opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+        );
       } catch (err) {
         // The host, not the request, is out of room: retrying the same size
         // will not help, so say what will.
@@ -646,7 +933,12 @@ export function cubesCommand(): Command {
   cubes.addCommand(waitCmd());
   cubes.addCommand(createCmd());
   cubes.addCommand(
-    actionCmd("power-off", "Powering off", (c, s, id) => c.powerOff(s, id)),
+    actionCmd(
+      "power-off",
+      "Powering off",
+      (c, s, id) => c.powerOff(s, id),
+      "power off a Cube (keeps the disk). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk: check `krova cubes get` first",
+    ),
   );
   cubes.addCommand(actionCmd("wake", "Starting", (c, s, id) => c.wake(s, id)));
   cubes.addCommand(deleteCmd());
@@ -654,6 +946,8 @@ export function cubesCommand(): Command {
   cubes.addCommand(sshPortCmd());
   cubes.addCommand(updateCmd());
   cubes.addCommand(renameCmd());
+  cubes.addCommand(extendCmd());
+  cubes.addCommand(importCubeCmd());
   cubes.addCommand(resizeCmd());
   cubes.addCommand(setProtectionCmd("protect", true, "Protected"));
   cubes.addCommand(setProtectionCmd("unprotect", false, "Unprotected"));

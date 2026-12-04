@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Sandbox options on `create_cube`: `sandbox`, `deleteAfter` (whole minutes, 5 to 43200, rejected by the schema outside that range), `deleteWhenStopped`, `idleTimeoutMinutes`, `idleAction` and `labels`. The description says a sandbox deletes itself, and the tool keeps `destructiveHint: true`. `idleTimeoutMinutes` is new here, because `idleAction: "delete"` needs it.
+
+- `extend_cube` (`cubeId`, `deleteAfter`): moves a Cube's delete deadline later, to that many minutes from now. It reads the Cube first and refuses, sending nothing, a Cube with no deadline and a deadline that would be earlier, so it cannot schedule or bring forward a deletion. Not destructive, and not idempotent: each call sets the deadline from now.
+
+- `power_off_cube`, `get_cube` and `list_cubes` say that a Cube with `deleteWhenStopped` true is deleted, with its disk, when it is powered off. A `labels` object with a `__proto__` key is rejected instead of being dropped. `idleTimeoutMinutes` accepts `null`.
+
+- `labels` on `list_cubes`: only Cubes that have every label, exactly (up to 10 pairs).
+
 - Backup tools: `list_backups`, `get_backup`, `share_backup`, `list_backup_shares`, `accept_backup_share`, `decline_backup_share` and `cancel_backup_share`. `share_backup` and `accept_backup_share` are marked destructive, so a client asks before handing a copy of a disk to another space or adding a storage bill. There is deliberately no download tool: the presigned link fetches the whole disk with no further authentication and must not land in a model transcript. Use the CLI or SDK for downloads.
 
 - `proxyProtocol` (`v1`, `v2` or `off`) and `confirmMixedProxyProtocol` on
@@ -18,6 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Bug: `list_cubes` returned one page of 10 Cubes, so for a Space with more than 10 Cubes an agent saw only the first 10. It now returns every Cube, reading all pages (`{ cubes }`), and takes `page` and `limit` to read a single page and get its `pagination`. This needs `@krovacloud/sdk` 0.6.0.
 - `create_cube` accepts a disk of 5 GiB (minimum lowered from 10 GiB; steps of 5 are unchanged).
 - README: the tool table now lists every registered tool (37), including the termination protection and webhook tools it had been missing.
 - Docs: README covers the remote server at https://krova.cloud/mcp.

@@ -645,12 +645,18 @@
             "type": "integer"
           },
           "proxyProtocol": {
-            "enum": [
-              "v1",
-              "v2"
-            ],
-            "nullable": true,
-            "type": "string"
+            "anyOf": [
+              {
+                "enum": [
+                  "v1",
+                  "v2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "requestHeaderOverrides": {
             "description": "Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all.",
@@ -711,14 +717,20 @@
             "type": "string"
           },
           "wildcardCertState": {
-            "enum": [
-              "pending_delegation",
-              "issuing",
-              "ready",
-              "failed"
-            ],
-            "nullable": true,
-            "type": "string"
+            "anyOf": [
+              {
+                "enum": [
+                  "pending_delegation",
+                  "issuing",
+                  "ready",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1186,6 +1198,53 @@
           "lastAttemptAt",
           "responseStatus",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "WebhookWithSecret": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "description": "The signing secret, 64 hex characters. Returned only by this response: store it now, it is never shown again.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "description",
+          "events",
+          "enabled",
+          "createdAt",
+          "updatedAt",
+          "secret"
         ],
         "type": "object"
       }
@@ -2010,6 +2069,29 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Cubes per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -3168,13 +3250,19 @@
                     "type": "integer"
                   },
                   "proxyProtocol": {
-                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true.",
-                    "enum": [
-                      "v1",
-                      "v2"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "v1",
+                          "v2"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
-                    "nullable": true,
-                    "type": "string"
+                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
                   },
                   "requestHeaderOverrides": {
                     "description": "Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all.",
@@ -3477,13 +3565,19 @@
                     "type": "string"
                   },
                   "proxyProtocol": {
-                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true.",
-                    "enum": [
-                      "v1",
-                      "v2"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "v1",
+                          "v2"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
-                    "nullable": true,
-                    "type": "string"
+                    "description": "Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true."
                   },
                   "requestHeaderOverrides": {
                     "description": "Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all.",
@@ -3705,6 +3799,21 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Power off enqueued"
           },
           "404": {
@@ -3942,6 +4051,26 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "jobId": {
+                      "description": "The id of the queued restart job.",
+                      "type": "string"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "jobId"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Restart enqueued"
           },
           "404": {
@@ -4291,6 +4420,26 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cubePort": {
+                      "description": "The port inside the Cube that sshd now maps to.",
+                      "type": "integer"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "cubePort"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "SSH port updated"
           },
           "400": {
@@ -4549,6 +4698,21 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Start enqueued"
           },
           "404": {
@@ -4578,6 +4742,24 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "webhooks": {
+                      "items": {
+                        "$ref": "#/components/schemas/Webhook"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "webhooks"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Webhook list"
           }
         },
@@ -4688,6 +4870,21 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "webhook": {
+                      "$ref": "#/components/schemas/WebhookWithSecret"
+                    }
+                  },
+                  "required": [
+                    "webhook"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Webhook created (response includes secret)"
           },
           "400": {
@@ -4725,6 +4922,21 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Deleted"
           },
           "429": {
@@ -4757,6 +4969,21 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "webhook": {
+                      "$ref": "#/components/schemas/Webhook"
+                    }
+                  },
+                  "required": [
+                    "webhook"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Webhook"
           }
         },
@@ -4786,6 +5013,7 @@
             }
           },
           {
+            "description": "How many of the newest deliveries to return, 1 to 100. A value outside that range is clamped to it; a value that is not a whole number is ignored and the default of 50 is used. Never a 400.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -4799,6 +5027,24 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "deliveries": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebhookDelivery"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "deliveries"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "Delivery list"
           }
         },

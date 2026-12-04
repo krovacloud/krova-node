@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Cube **Create** takes the sandbox options as Additional Fields, each sent only when added: **Sandbox**, **Delete After (Minutes)**, **Delete When Stopped**, **Idle Action**, **Idle Timeout (Minutes)** and **Labels**. A Create saved before they existed sends exactly what it sent then.
+
+- Cube **Extend**: moves a Cube's delete deadline later, to a number of minutes from now (5 to 43200). It replaces the old deadline, so it is also the keep-alive. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier. **Power Off** now says a Cube with `deleteWhenStopped` on is deleted, disk included.
+
 - **Backup** resource: Get, Get Download Link, List and Share (with an optional Idempotency Key). **Backup Share** resource: Accept, Cancel, Decline and List. Get Download Link returns a presigned URL that works for anyone holding it for 15 minutes, so treat its output as a secret.
 
 - Domain **Create** and **Update** take **PROXY Protocol** (Off, V1, V2) and
@@ -22,6 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Bug: Cube **List** sent one request, and the API returns 10 Cubes a page, so for a Space with more than 10 Cubes it returned only the first 10. It has **Return All** now, on by default: it reads every page, 100 Cubes at a time, and gives one item per page, each with a `cubes` list and its `pagination` (a Space with up to 100 Cubes still gives one item). With Return All off, **Limit** (default 50, at most 100) sets how many Cubes one request returns.
 - Webhook **Create**'s Events hint suggested `cube.started`, which is not an event Krova sends. It now says `cube.running, cube.stopped`.
 
 

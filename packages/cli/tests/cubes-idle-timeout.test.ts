@@ -69,7 +69,8 @@ test("cubes exposes update with --idle-timeout, and create takes --idle-timeout"
   const update = cubes.commands.find((c) => c.name() === "update");
   assert.ok(update, "cubes must expose `update`");
   assert.equal(update.registeredArguments.length, 1, "<cube>");
-  assert.deepEqual(update.options.map((o) => o.long), ["--idle-timeout"]);
+  assert.ok(update.options.some((o) => o.long === "--idle-timeout"));
+  assert.ok(update.options.some((o) => o.long === "--delete-after"));
   const create = cubes.commands.find((c) => c.name() === "create");
   assert.ok(create?.options.some((o) => o.long === "--idle-timeout"));
 });
@@ -215,7 +216,7 @@ test("`krova cubes update --idle-timeout 45` PATCHes exactly { idleTimeoutMinute
   const run = await runCli(["cubes", "update", "web", "--idle-timeout", "45"]);
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_1/cubes",
+    "GET /api/v1/spaces/space_1/cubes?page=1&limit=100",
     "PATCH /api/v1/spaces/space_1/cubes/cube_1",
   ]);
   assert.deepEqual(patched, { idleTimeoutMinutes: 45 });
@@ -245,7 +246,7 @@ test("`krova cubes update` with no flag is an error and sends nothing", async ()
   };
   const run = await runCli(["cubes", "update", "web"]);
   assert.equal(run.code, 1);
-  assert.match(run.stderr, /nothing to update: pass --idle-timeout <minutes\|off>/);
+  assert.match(run.stderr, /nothing to update: pass at least one of --name, --idle-timeout/);
   assert.equal(requests, 0);
 });
 
@@ -300,7 +301,7 @@ test("`krova cubes update --idle-timeout off` succeeds when the server omits the
 
 test("`krova cubes get` shows the idle timeout and last activity", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: 30, lastActiveAt: "2026-11-16T10:00:00.000Z" }) });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -311,7 +312,7 @@ test("`krova cubes get` shows the idle timeout and last activity", async () => {
 
 test("`krova cubes get` says off for a null timeout and dashes for a null last activity", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: null, lastActiveAt: null }) });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -322,7 +323,7 @@ test("`krova cubes get` says off for a null timeout and dashes for a null last a
 
 test("`krova cubes get` shows dashes when an older server sends neither field", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web") });
   };
   const run = await runCli(["cubes", "get", "web"]);
@@ -333,7 +334,7 @@ test("`krova cubes get` shows dashes when an older server sends neither field", 
 
 test("`krova cubes get --json` passes both fields through", async () => {
   handler = (req, res) => {
-    if (req.url?.endsWith("/cubes")) return json(res, 200, LIST);
+    if (req.url?.split("?")[0]?.endsWith("/cubes")) return json(res, 200, LIST);
     json(res, 200, { cube: cube("cube_1", "web", { idleTimeoutMinutes: 30, lastActiveAt: "2026-11-16T10:00:00.000Z" }) });
   };
   const run = await runCli(["cubes", "get", "web", "--json"]);

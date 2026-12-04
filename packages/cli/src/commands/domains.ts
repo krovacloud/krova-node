@@ -1,30 +1,52 @@
 import { Command } from "commander";
 
+import {
+  buildDomainSettings,
+  type DomainSettingsOptions,
+  parseOriginScheme,
+  parseProxyProtocol,
+  readBasicAuthPasswordFromStdin,
+} from "../lib/domain-settings.js";
 import { printJSON, printTable } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
 
-/**
- * Narrow a `--origin-scheme` / positional scheme to the two the API accepts.
- * Returns undefined when the flag was omitted, so callers can leave the field
- * off the request entirely rather than sending an explicit default.
- */
-export function parseOriginScheme(value: unknown): "http" | "https" | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  if (value === "http" || value === "https") return value;
-  throw new Error(`--origin-scheme must be "http" or "https" (got "${String(value)}").`);
+// Moved to lib/domain-settings.ts with the rest of the settings; re-exported so
+// the names that were exported from here keep working.
+export { parseOriginScheme, parseProxyProtocol };
+
+/** Collects a repeatable option's raw values, in the order given. */
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
 }
 
-/**
- * Narrow a `--proxy-protocol` / positional version to what the API accepts:
- * "v1" or "v2", or "off" for none (sent as `null`). Returns undefined when the
- * flag was omitted, so `add` leaves the field off the request entirely.
- */
-export function parseProxyProtocol(value: unknown): "v1" | "v2" | null | undefined {
-  if (value === undefined || value === null || value === "") return undefined;
-  if (value === "v1" || value === "v2") return value;
-  if (value === "off") return null;
-  throw new Error(`--proxy-protocol must be "v1", "v2" or "off" (got "${String(value)}").`);
+/** Add every per-domain setting flag to `add` and `update`, so the two cannot drift apart. */
+function addSettingsOptions(cmd: Command): Command {
+  return cmd
+    .option("--origin-scheme <scheme>", "transport the edge uses to reach the Cube: http (default) or https when the Cube terminates TLS itself")
+    .option("--proxy-protocol <version>", "send a PROXY protocol header (v1 or v2) naming the visitor on each connection to the Cube; your app must accept it on this port. v1, v2 or off (off by default)")
+    .option("--confirm-mixed-proxy-protocol", "save even though other domains on the same Cube port use a different PROXY protocol setting")
+    .option("--security-headers <mode>", "enforced (default): the edge sets the platform security headers; app_managed: your app's own headers pass through")
+    .option("--response-header-timeout <seconds>", "how long the app may take to send response headers, 10 to 3600 (default 60)")
+    .option("--max-body-mb <n|off>", "largest request body in MB, 1 to 10240, or off for no limit (default off)")
+    .option("--compression", "compress responses at the edge (gzip or zstd)")
+    .option("--no-compression", "do not compress responses at the edge (the default)")
+    .option("--allow-ip <ip-or-cidr>", "only these visitor IPs or CIDRs may reach the app, repeatable (up to 50). Replaces the list", collect)
+    .option("--deny-ip <ip-or-cidr>", "block these visitor IPs or CIDRs with a 403, repeatable (up to 50). Replaces the list", collect)
+    .option("--clear-allow-ips", "remove the allow list, so every visitor may reach the app")
+    .option("--clear-deny-ips", "remove the deny list")
+    .option("--basic-auth-user <user|off>", "protect the domain with HTTP Basic Auth as this user (needs --basic-auth-password-stdin), or off to remove it")
+    .option("--basic-auth-password-stdin", "read the Basic Auth password from stdin (never taken as an argument)")
+    .option("--cors <json|@file|off>", 'CORS policy as JSON like {"allowedOrigins":["https://app.example.com"]}, a @file holding it, or off')
+    .option("--response-headers <json|@file|off>", 'rewrite response headers: JSON like {"set":{"X-Env":"prod"},"remove":["Server"]}, a @file, or off')
+    .option("--request-headers <json|@file|off>", 'rewrite request headers sent to the Cube: JSON like {"set":{"X-Env":"prod"},"remove":["Cookie"]}, a @file, or off');
+}
+
+/** The settings given on the command line, with the Basic Auth password read from stdin when asked for. */
+async function settingsFromFlags(opts: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const given: DomainSettingsOptions = { ...(opts as DomainSettingsOptions) };
+  if (opts.basicAuthPasswordStdin) given.basicAuthPassword = await readBasicAuthPasswordFromStdin();
+  return buildDomainSettings(given);
 }
 
 type PrintableRecord = {
@@ -92,33 +114,32 @@ export function domainsCommand(): Command {
       );
     });
 
-  cmd
-    .command("add")
-    .argument("<cube>", "cube name or ID")
-    .requiredOption("--domain <domain>", "the domain name to attach")
-    .requiredOption("--port <n>", "the in-Cube port to route to")
-    .option("--origin-scheme <scheme>", "transport the edge uses to reach the Cube: http (default) or https when the Cube terminates TLS itself")
-    .option("--proxy-protocol <version>", "send a PROXY protocol header (v1 or v2) naming the visitor on each connection to the Cube; your app must accept it on this port. Off by default")
-    .option("--confirm-mixed-proxy-protocol", "attach even though other domains on the same Cube port use a different PROXY protocol setting")
-    .description("attach a custom domain to a Cube")
+  addSettingsOptions(
+    cmd
+      .command("add")
+      .argument("<cube>", "cube name or ID")
+      .requiredOption("--domain <domain>", "the domain name to attach")
+      .requiredOption("--port <n>", "the in-Cube port to route to"),
+  )
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .description("attach a custom domain to a Cube, with any of its settings (the same ones `domains update` takes)")
     .action(async (cubeRef: string, opts, c: Command) => {
-      const rt = getRuntime(c);
-      const client = makeClient(rt.res);
-      const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
+      // Every value is checked before the first request.
       const port = Number(opts.port);
       if (!Number.isInteger(port) || port <= 0 || port > 65535) {
         throw new Error(`--port must be a valid port (got "${opts.port}").`);
       }
-      const originScheme = parseOriginScheme(opts.originScheme);
-      const proxyProtocol = parseProxyProtocol(opts.proxyProtocol);
-      const { domain, records } = await client.domains.create(space, id, {
-        domain: opts.domain,
-        port,
-        ...(originScheme ? { originScheme } : {}),
-        ...(proxyProtocol ? { proxyProtocol } : {}),
-        ...(opts.confirmMixedProxyProtocol ? { confirmMixedProxyProtocol: true } : {}),
-      });
+      const settings = await settingsFromFlags(opts);
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const id = await resolveCube(client, space, cubeRef);
+      const { domain, records } = await client.domains.create(
+        space,
+        id,
+        { domain: opts.domain, port, ...settings },
+        opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+      );
       if (rt.json) return printJSON({ domain, records });
       process.stdout.write(`Attached ${domain.domain} (${domain.id}) — status ${domain.status}\n`);
       // ⛔ Print the records. Attaching a domain does nothing until they exist,
@@ -129,6 +150,27 @@ export function domainsCommand(): Command {
       process.stdout.write(
         `\nAfter publishing them: krova domains records ${cubeRef} ${domain.id}\n`,
       );
+    });
+
+  addSettingsOptions(
+    cmd
+      .command("update")
+      .argument("<cube>", "cube name or ID")
+      .argument("<domain-id>", "the domain mapping ID (see `krova domains list`)"),
+  )
+    .description("change a domain's settings in one request; only the flags you pass change, the rest stay as they are")
+    .action(async (cubeRef: string, mappingId: string, opts, c: Command) => {
+      const settings = await settingsFromFlags(opts);
+      if (Object.keys(settings).length === 0) {
+        throw new Error("nothing to update: pass at least one setting flag (see `krova domains update --help`)");
+      }
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const id = await resolveCube(client, space, cubeRef);
+      const domain = await client.domains.update(space, id, mappingId, settings);
+      if (rt.json) return printJSON(domain);
+      process.stdout.write(`Updated ${domain.domain} (${domain.id})\n`);
     });
 
   cmd

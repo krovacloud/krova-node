@@ -1,5 +1,10 @@
 import createClient, { type Client, type Middleware } from "openapi-fetch";
-import { krovaErrorFrom, terminationProtectedFrom } from "./error.js";
+import {
+  ExtendRefusedError,
+  type ExtendRefusal,
+  krovaErrorFrom,
+  terminationProtectedFrom,
+} from "./error.js";
 import type { components, paths } from "./generated/types.js";
 
 /** The Cube resource, as defined in the Krova Cloud OpenAPI spec. */
@@ -126,6 +131,16 @@ export type SetTerminationProtectionInput = {
 };
 
 /**
+ * Request body for `PATCH /spaces/{spaceId}/cubes/{cubeId}` as the OpenAPI spec
+ * defines it: `name`, `terminationProtection`, `idleTimeoutMinutes` and the
+ * sandbox options. Send at least one field. `cubes.setDeleteAfter`,
+ * `cubes.setSandbox` and `cubes.setLabels` each send one of them.
+ */
+export type UpdateCubeInput = NonNullable<
+  paths["/spaces/{spaceId}/cubes/{cubeId}"]["patch"]["requestBody"]
+>["content"]["application/json"];
+
+/**
  * The dimensions to change in a Cube resize, in the units `POST /cubes` takes:
  * `vcpu`, `ramGb` and `diskGb` are whole numbers: the server accepts RAM in whole
  * GB steps (1 GB) only, so a fraction such as `0.5` is refused. Send only
@@ -168,7 +183,7 @@ export type CreateWebhookInput = NonNullable<
 >["content"]["application/json"];
 
 /** A webhook plus its signing secret. Returned ONLY by {@link KrovaClient.webhooks}.create. */
-export type WebhookWithSecret = Webhook & { secret: string };
+export type WebhookWithSecret = components["schemas"]["WebhookWithSecret"];
 
 /** Default API base URL — the single `servers[0].url` from the OpenAPI spec. */
 export const DEFAULT_BASE_URL = "https://krova.cloud/api/v1";
@@ -251,6 +266,58 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const BASE_BACKOFF_MS = 500;
 /** Cap on any single backoff wait (ms), to keep retries "small but real". */
 const MAX_BACKOFF_MS = 10_000;
+
+// JSON.stringify turns NaN and Infinity into `null`, and `null` removes a Cube's
+// delete deadline (or its idle timeout), so a computed value that went wrong
+// would silently make a Cube permanent. Refuse it before any request is built.
+function assertNotNonFinite(field: string, value: unknown): void {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new TypeError(`${field} must be a finite number, got ${String(value)}.`);
+  }
+}
+
+function assertWholeMinutesOrNull(field: string, value: unknown): void {
+  if (value !== null && !(typeof value === "number" && Number.isSafeInteger(value))) {
+    throw new TypeError(
+      `${field} must be a whole number of minutes, or null; got ${String(value)}.`,
+    );
+  }
+}
+
+/**
+ * Why a deadline may not be extended to `minutes` from `now`, or `null` when it
+ * may. Only a later deadline passes; no deadline, or an earlier one, is refused.
+ */
+function checkExtend(
+  deleteAt: string | null | undefined,
+  minutes: number,
+  now: number,
+): { reason: ExtendRefusal; message: string } | null {
+  const current = typeof deleteAt === "string" ? Date.parse(deleteAt) : Number.NaN;
+  if (!Number.isFinite(current)) {
+    return {
+      reason: "no-deadline",
+      message:
+        "This Cube has no delete deadline, so there is nothing to extend, and extending would create one. To set a deadline, create the Cube with deleteAfter or set deleteAfter with cubes.setDeleteAfter, `krova cubes update --delete-after`, or a PATCH.",
+    };
+  }
+  if (now + minutes * 60_000 < current) {
+    return {
+      reason: "earlier",
+      message: `That would move the deadline earlier: the Cube is deleted at ${deleteAt}. Extend only makes a deadline later. To shorten it on purpose, set deleteAfter with cubes.setDeleteAfter, \`krova cubes update --delete-after\`, or a PATCH.`,
+    };
+  }
+  return null;
+}
+
+// The most Cubes the API returns on one page; `cubes.listAll` asks for this many.
+const LIST_ALL_PAGE_SIZE = 100;
+
+// One `label=key=value` term per pair, the shape the list endpoint's `label`
+// query parameter takes. openapi-fetch repeats the parameter for an array.
+function labelTerms(labels: Record<string, string> | undefined): string[] {
+  return Object.entries(labels ?? {}).map(([key, value]) => `${key}=${value}`);
+}
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -380,20 +447,96 @@ export class KrovaClient {
     }
   }
 
+  /**
+   * `PATCH /spaces/{spaceId}/cubes/{cubeId}` and unwrap the `cube`. `what`
+   * names the operation in the error when a 200 comes back without one.
+   */
+  private async patchCube(
+    spaceId: string,
+    cubeId: string,
+    body: UpdateCubeInput,
+    what: string,
+  ): Promise<Cube> {
+    const { data, error, response } = await this.raw.PATCH("/spaces/{spaceId}/cubes/{cubeId}", {
+      params: { path: { spaceId, cubeId } },
+      body,
+    });
+    if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+    const cube = (data as { cube?: Cube } | undefined)?.cube;
+    if (!cube) throw krovaErrorFrom(response, { error: `${what} response had no \`cube\`.` });
+    return cube;
+  }
+
   // ---------------------------------------------------------------------------
   // Cubes
   // ---------------------------------------------------------------------------
 
   readonly cubes = {
-    /** List Cubes in a Space, with pagination metadata. */
-    list: async (spaceId: string) => {
+    /**
+     * List ONE page of the Cubes in a Space, with pagination metadata.
+     *
+     * ⛔ The API returns 10 Cubes per page unless you ask for more, so this is
+     * not "every Cube". Read `pagination.totalPages`, pass `page` (from 1) and
+     * `limit` (1 to 100), or use {@link KrovaClient.cubes.listAll} to get them all.
+     *
+     * Pass `labels` to filter: a Cube is returned only if it has every pair,
+     * exactly (AND, at most 10 pairs). Each pair is sent as its own
+     * `label=key=value` query parameter. An empty `labels` object sends no
+     * filter. The server answers `400` for a malformed or over-long filter and
+     * `503` while it is still applying the update that adds labels; it never
+     * returns an unfiltered list in either case.
+     */
+    list: async (
+      spaceId: string,
+      opts?: { labels?: Record<string, string>; page?: number; limit?: number },
+    ) => {
+      const label = labelTerms(opts?.labels);
+      const query = {
+        ...(label.length > 0 ? { label } : {}),
+        ...(opts?.page !== undefined ? { page: opts.page } : {}),
+        ...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+      };
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/cubes", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (data === undefined)
         throw krovaErrorFrom(response, { error: "List Cubes response was empty." });
       return data;
+    },
+
+    /**
+     * Every Cube in a Space, across all pages. Returns a plain array.
+     *
+     * It asks for 100 Cubes a page and stops at the response's
+     * `pagination.totalPages`, so a Space with 250 Cubes takes three requests.
+     * `labels` filters as in {@link KrovaClient.cubes.list} and is sent on every
+     * page. If a page fails the call throws; it never returns a partial list.
+     * A Cube created or deleted while the walk runs can be missed, but one seen
+     * on two pages is returned once.
+     */
+    listAll: async (
+      spaceId: string,
+      opts?: { labels?: Record<string, string> },
+    ): Promise<Cube[]> => {
+      const all: Cube[] = [];
+      const seen = new Set<string>();
+      for (let page = 1; ; page++) {
+        const { cubes, pagination } = await this.cubes.list(spaceId, {
+          ...(opts?.labels ? { labels: opts.labels } : {}),
+          page,
+          limit: LIST_ALL_PAGE_SIZE,
+        });
+        // Offset paging can show a Cube on two pages when one is created during the walk: keep the first.
+        for (const cube of cubes) {
+          if (seen.has(cube.id)) continue;
+          seen.add(cube.id);
+          all.push(cube);
+        }
+        // A response that does not say how many pages there are is the last one.
+        const totalPages: unknown = pagination?.totalPages;
+        if (cubes.length === 0 || typeof totalPages !== "number" || page >= totalPages) return all;
+      }
     },
 
     /**
@@ -412,6 +555,8 @@ export class KrovaClient {
       body: CreateCubeInput,
       opts?: { idempotencyKey?: string },
     ): Promise<Cube> => {
+      assertNotNonFinite("deleteAfter", body.deleteAfter);
+      assertNotNonFinite("idleTimeoutMinutes", body.idleTimeoutMinutes);
       const { data, error, response } = await this.raw.POST("/spaces/{spaceId}/cubes", {
         params: {
           path: { spaceId },
@@ -450,9 +595,26 @@ export class KrovaClient {
      *
      * This helper maps to `PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port` and
      * changes only that port. The other mutable Cube fields have their own
-     * helpers: `cubes.rename`, `cubes.setIdleTimeout` and
+     * helpers: `cubes.rename`, `cubes.setIdleTimeout`, `cubes.patch` and
      * `cubes.setTerminationProtection` (all `PATCH /spaces/{spaceId}/cubes/{cubeId}`),
      * and `cubes.resize`.
+     */
+    setSshPort: async (spaceId: string, cubeId: string, cubePort: number): Promise<unknown> => {
+      const { data, error, response } = await this.raw.PUT(
+        "/spaces/{spaceId}/cubes/{cubeId}/ssh-port",
+        { params: { path: { spaceId, cubeId } }, body: { cubePort } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      return data;
+    },
+
+    /**
+     * Set the in-Cube SSH port. Despite its name this never updated a Cube: it
+     * only sets the port, exactly like {@link KrovaClient.cubes.setSshPort}.
+     *
+     * @deprecated Use {@link KrovaClient.cubes.setSshPort}, which says what it
+     * does. To change a Cube's name, labels or other settings use
+     * {@link KrovaClient.cubes.patch}.
      */
     update: async (
       spaceId: string,
@@ -460,14 +622,7 @@ export class KrovaClient {
       body: NonNullable<
         paths["/spaces/{spaceId}/cubes/{cubeId}/ssh-port"]["put"]["requestBody"]
       >["content"]["application/json"],
-    ): Promise<unknown> => {
-      const { data, error, response } = await this.raw.PUT(
-        "/spaces/{spaceId}/cubes/{cubeId}/ssh-port",
-        { params: { path: { spaceId, cubeId } }, body },
-      );
-      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data;
-    },
+    ): Promise<unknown> => this.cubes.setSshPort(spaceId, cubeId, body.cubePort),
 
     /**
      * Toggle a Cube's termination-protection flag.
@@ -512,6 +667,7 @@ export class KrovaClient {
       cubeId: string,
       minutes: number | null,
     ): Promise<Cube> => {
+      assertNotNonFinite("idleTimeoutMinutes", minutes);
       const { data, error, response } = await this.raw.PATCH("/spaces/{spaceId}/cubes/{cubeId}", {
         params: { path: { spaceId, cubeId } },
         body: { idleTimeoutMinutes: minutes },
@@ -523,6 +679,92 @@ export class KrovaClient {
       }
       return cube;
     },
+
+    /**
+     * Set a Cube's delete deadline to `minutes` from now, or remove it with
+     * `null`. Returns the updated {@link Cube}; read `deleteAt` for the deadline.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ deleteAfter }`: a whole
+     * number of minutes from 5 to 43200 (30 days). The new deadline is `minutes`
+     * from the moment of the request, not added to the old one. This is the
+     * SETTER: it adds a deadline to a permanent Cube and can shorten one, which
+     * can delete the Cube sooner. To only ever move a deadline later, use
+     * {@link KrovaClient.cubes.extendDeleteAfter}. Throws a `TypeError`, before
+     * any request, unless `minutes` is `null` or a whole number (NaN and
+     * Infinity would otherwise be sent as `null` and remove the deadline). Needs
+     * the `cube.manage` permission. A Cube with termination protection can't have
+     * a deadline (`400`), and one that is already being deleted answers `409`.
+     */
+    setDeleteAfter: async (
+      spaceId: string,
+      cubeId: string,
+      minutes: number | null,
+    ): Promise<Cube> => {
+      assertWholeMinutesOrNull("deleteAfter", minutes);
+      return this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Set delete-after");
+    },
+
+    /**
+     * Move a Cube's delete deadline LATER, to `minutes` from now. Returns the
+     * updated {@link Cube}.
+     *
+     * It reads the Cube first and throws {@link ExtendRefusedError}, with no
+     * `PATCH` sent, when the Cube has no deadline (this would create one) or when
+     * `minutes` from now is earlier than the current deadline (this would shorten
+     * it). Use `setDeleteAfter` for those. The read and the `PATCH` are two
+     * requests, so a deadline moved by someone else in between is not seen. Needs
+     * the `cube.manage` permission and `cube.view`.
+     */
+    extendDeleteAfter: async (spaceId: string, cubeId: string, minutes: number): Promise<Cube> => {
+      if (!Number.isSafeInteger(minutes)) {
+        throw new TypeError(
+          `deleteAfter must be a whole number of minutes; got ${String(minutes)}.`,
+        );
+      }
+      const current = await this.cubes.get(spaceId, cubeId);
+      const refusal = checkExtend(current.deleteAt, minutes, Date.now());
+      if (refusal) throw new ExtendRefusedError(refusal.reason, refusal.message, current.deleteAt);
+      return this.patchCube(spaceId, cubeId, { deleteAfter: minutes }, "Extend");
+    },
+
+    /**
+     * Change several fields of a Cube in ONE `PATCH` (`name`,
+     * `terminationProtection`, `idleTimeoutMinutes` and the sandbox options).
+     * The API validates every field before it applies any, so either all of them
+     * are applied or none. Send at least one field. Returns the updated
+     * {@link Cube}.
+     */
+    patch: async (spaceId: string, cubeId: string, body: UpdateCubeInput): Promise<Cube> => {
+      assertNotNonFinite("deleteAfter", body.deleteAfter);
+      assertNotNonFinite("idleTimeoutMinutes", body.idleTimeoutMinutes);
+      return this.patchCube(spaceId, cubeId, body, "Update Cube");
+    },
+
+    /**
+     * Turn the sandbox shortcut on or off. Returns the updated {@link Cube}.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ sandbox }`. `true` sets a
+     * 24-hour deadline from now and turns automatic snapshots and the backup
+     * kept on delete off, so sending it again also moves the deadline. `false`
+     * makes the Cube permanent: the auto-delete is removed and snapshots and the
+     * delete backup are turned back on. Needs the `cube.manage` permission.
+     */
+    setSandbox: async (spaceId: string, cubeId: string, on: boolean): Promise<Cube> =>
+      this.patchCube(spaceId, cubeId, { sandbox: on }, "Set sandbox"),
+
+    /**
+     * Replace all of a Cube's labels. Returns the updated {@link Cube}.
+     *
+     * `PATCH /spaces/{spaceId}/cubes/{cubeId}` with `{ labels }`. The map you
+     * send replaces the existing labels, and `{}` clears them. At most 32 labels;
+     * the server validates keys and values and answers `400` with the rule that
+     * failed. Needs the `cube.manage` permission.
+     */
+    setLabels: async (
+      spaceId: string,
+      cubeId: string,
+      labels: Record<string, string>,
+    ): Promise<Cube> => this.patchCube(spaceId, cubeId, { labels }, "Set labels"),
 
     /**
      * Rename a Cube. Returns the updated {@link Cube}.
@@ -723,15 +965,24 @@ export class KrovaClient {
      * (the ownership TXT and the `_acme-challenge` delegation) were not
      * derivable from anything the SDK returned — an integration had to read
      * them out of the docs and hope they still matched the server.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
     create: async (
       spaceId: string,
       cubeId: string,
       body: CreateDomainInput,
+      opts?: { idempotencyKey?: string },
     ): Promise<{ domain: Domain; records: DnsRecord[] }> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/domains",
-        { params: { path: { spaceId, cubeId } }, body },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body,
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.domain)
@@ -809,15 +1060,26 @@ export class KrovaClient {
       return data?.snapshots ?? [];
     },
 
-    /** Create a snapshot of a Cube's disk (asynchronous — enqueued). */
+    /**
+     * Create a snapshot of a Cube's disk (asynchronous — enqueued).
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
     create: async (
       spaceId: string,
       cubeId: string,
       body?: { name?: string },
+      opts?: { idempotencyKey?: string },
     ): Promise<Snapshot> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/snapshots",
-        { params: { path: { spaceId, cubeId } }, body: body ?? {} },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body: body ?? {},
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.snapshot)
@@ -870,15 +1132,24 @@ export class KrovaClient {
      * alongside TCP. It is optional and the server defaults it to `true` when
      * omitted — so leave it unset to get UDP forwarding, and pass `false`
      * only to explicitly disable it.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
     create: async (
       spaceId: string,
       cubeId: string,
       body: CreateTcpMappingInput,
+      opts?: { idempotencyKey?: string },
     ): Promise<TcpMapping> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings",
-        { params: { path: { spaceId, cubeId } }, body },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body,
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.tcpMapping)
@@ -1119,9 +1390,7 @@ export class KrovaClient {
         params: { path: { spaceId } },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      return (data as { webhooks?: Webhook[] } | undefined)?.webhooks ?? [];
+      return data?.webhooks ?? [];
     },
 
     /** Get a single webhook endpoint by id. Does NOT include the signing secret. */
@@ -1131,12 +1400,9 @@ export class KrovaClient {
         { params: { path: { spaceId, endpointId } } },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      const body = data as { webhook?: Webhook } | undefined;
-      if (!body?.webhook)
+      if (!data?.webhook)
         throw krovaErrorFrom(response, { error: "Get webhook response had no `webhook`." });
-      return body.webhook;
+      return data.webhook;
     },
 
     /**
@@ -1159,17 +1425,14 @@ export class KrovaClient {
         body,
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      const payload = data as { webhook?: WebhookWithSecret } | undefined;
-      if (!payload?.webhook)
+      if (!data?.webhook)
         throw krovaErrorFrom(response, { error: "Create webhook response had no `webhook`." });
-      if (!payload.webhook.secret)
+      if (!data.webhook.secret)
         throw krovaErrorFrom(response, {
           error:
             "Create webhook response had no `secret` — capture it NOW; it is never returned again.",
         });
-      return payload.webhook;
+      return data.webhook;
     },
 
     /**
@@ -1208,9 +1471,7 @@ export class KrovaClient {
         },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      return (data as { deliveries?: WebhookDelivery[] } | undefined)?.deliveries ?? [];
+      return data?.deliveries ?? [];
     },
   };
 

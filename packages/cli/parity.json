@@ -1,0 +1,228 @@
+{
+  "description": "Which SDK function and which CLI command reach each public API operation, and which flag carries each body key, query parameter and the Idempotency-Key header. tests/parity.test.ts checks it against packages/sdk/openapi.json, the SDK and the CLI. A field maps to a flag, a list of flags, { \"arg\": \"<name>\" } for a positional argument, or { \"skip\": \"reason\" } when the CLI sets it for the user or has no flag for it on purpose. cli is null only with a cliReason, and sdk is null only with an sdkReason.",
+  "operations": {
+    "POST /auth/cli/poll": {
+      "sdk": null,
+      "sdkReason": "The device-code login is the CLI's own sign-in. It is reachable through krova.raw.POST, and no SDK helper exists because an SDK user holds an API key already.",
+      "cli": "login",
+      "fields": { "deviceCode": { "skip": "krova login runs the device-code flow and holds the code itself" } }
+    },
+    "POST /auth/cli/start": {
+      "sdk": null,
+      "sdkReason": "The device-code login is the CLI's own sign-in. It is reachable through krova.raw.POST, and no SDK helper exists because an SDK user holds an API key already.",
+      "cli": "login",
+      "fields": {}
+    },
+    "GET /images": { "sdk": "catalog.images", "cli": "images", "fields": {} },
+    "GET /pricing": { "sdk": "catalog.pricing", "cli": "pricing", "fields": {} },
+    "GET /regions": { "sdk": "catalog.regions", "cli": "regions", "fields": {} },
+    "GET /space": { "sdk": "getSpace", "cli": "whoami", "fields": {} },
+    "GET /spaces/{spaceId}/backup-shares": { "sdk": "backupShares.list", "cli": "backups shares", "fields": {} },
+    "POST /spaces/{spaceId}/backup-shares/{shareId}/accept": { "sdk": "backupShares.accept", "cli": "backups accept", "fields": {} },
+    "POST /spaces/{spaceId}/backup-shares/{shareId}/cancel": { "sdk": "backupShares.cancel", "cli": "backups cancel", "fields": {} },
+    "POST /spaces/{spaceId}/backup-shares/{shareId}/decline": { "sdk": "backupShares.decline", "cli": "backups decline", "fields": {} },
+    "GET /spaces/{spaceId}/backups": { "sdk": "backups.list", "cli": "backups list", "fields": {} },
+    "GET /spaces/{spaceId}/backups/{backupId}": { "sdk": "backups.get", "cli": "backups get", "fields": {} },
+    "GET /spaces/{spaceId}/backups/{backupId}/download": { "sdk": "backups.download", "cli": "backups download", "fields": {} },
+    "POST /spaces/{spaceId}/backups/{backupId}/shares": {
+      "sdk": "backups.share",
+      "cli": "backups share",
+      "fields": {
+        "destinationSpaceId": { "arg": "destination-space-id" },
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "GET /spaces/{spaceId}/cubes": {
+      "sdk": "cubes.list",
+      "cli": "cubes list",
+      "fields": {
+        "label": "--label",
+        "page": { "skip": "krova cubes list reads every page (cubes.listAll), so a page flag has nothing to do" },
+        "limit": { "skip": "krova cubes list reads every page (cubes.listAll), so a page size flag has nothing to do" }
+      }
+    },
+    "POST /spaces/{spaceId}/cubes": {
+      "sdk": "cubes.create",
+      "cli": "cubes create",
+      "fields": {
+        "name": "--name",
+        "image": "--image",
+        "resources": ["--vcpu", "--ram", "--disk"],
+        "sshPublicKey": "--ssh-key",
+        "region": "--region",
+        "userData": "--user-data",
+        "terminationProtection": "--termination-protection",
+        "idleTimeoutMinutes": "--idle-timeout",
+        "sandbox": "--sandbox",
+        "deleteAfter": "--delete-after",
+        "deleteWhenStopped": "--delete-when-stopped",
+        "idleAction": "--idle-action",
+        "autoSnapshots": "--no-auto-snapshots",
+        "backupOnDelete": "--no-backup-on-delete",
+        "labels": "--label",
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "POST /spaces/{spaceId}/cubes/imports": {
+      "sdk": "imports.create",
+      "cli": "cubes import",
+      "fields": {
+        "name": "--name",
+        "fileSizeBytes": { "skip": "the size of the file argument" },
+        "sshKeyMode": ["--ssh-key", "--keep-ssh-keys"],
+        "sshPublicKey": "--ssh-key",
+        "region": "--region",
+        "vcpusOverride": "--vcpu",
+        "ramMbOverride": "--ram",
+        "diskGbOverride": "--disk",
+        "userData": "--user-data",
+        "expectedConfig": { "skip": "read from the manifest inside the archive" }
+      }
+    },
+    "DELETE /spaces/{spaceId}/cubes/imports/{importId}": {
+      "sdk": "imports.cancel",
+      "cli": "imports cancel",
+      "fields": {}
+    },
+    "GET /spaces/{spaceId}/cubes/imports/{importId}": {
+      "sdk": "imports.get",
+      "cli": "imports get",
+      "fields": {}
+    },
+    "POST /spaces/{spaceId}/cubes/imports/{importId}/complete": {
+      "sdk": "imports.complete",
+      "cli": "cubes import",
+      "fields": {
+        "parts": { "skip": "the part numbers and ETags the upload produced" },
+        "config": ["--vcpu", "--ram", "--disk", "--image", "--user-data"]
+      }
+    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}": { "sdk": "cubes.delete", "cli": "cubes delete", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}": { "sdk": "cubes.get", "cli": "cubes get", "fields": {} },
+    "PATCH /spaces/{spaceId}/cubes/{cubeId}": {
+      "sdk": "cubes.patch",
+      "cli": "cubes update",
+      "fields": {
+        "name": "--name",
+        "terminationProtection": ["--termination-protection", "--no-termination-protection"],
+        "idleTimeoutMinutes": "--idle-timeout",
+        "sandbox": ["--sandbox", "--no-sandbox"],
+        "deleteAfter": "--delete-after",
+        "deleteWhenStopped": ["--delete-when-stopped", "--no-delete-when-stopped"],
+        "idleAction": "--idle-action",
+        "autoSnapshots": ["--auto-snapshots", "--no-auto-snapshots"],
+        "backupOnDelete": ["--backup-on-delete", "--no-backup-on-delete"],
+        "labels": ["--label", "--clear-labels"]
+      }
+    },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/domains": { "sdk": "domains.list", "cli": "domains list", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/domains": {
+      "sdk": "domains.create",
+      "cli": "domains add",
+      "fields": {
+        "domain": "--domain",
+        "port": "--port",
+        "originScheme": "--origin-scheme",
+        "proxyProtocol": "--proxy-protocol",
+        "confirmMixedProxyProtocol": "--confirm-mixed-proxy-protocol",
+        "securityHeadersMode": "--security-headers",
+        "responseHeaderTimeoutSecs": "--response-header-timeout",
+        "maxRequestBodyMb": "--max-body-mb",
+        "responseCompression": ["--compression", "--no-compression"],
+        "ipAllowList": ["--allow-ip", "--clear-allow-ips"],
+        "ipDenyList": ["--deny-ip", "--clear-deny-ips"],
+        "basicAuthUser": "--basic-auth-user",
+        "basicAuthPassword": "--basic-auth-password-stdin",
+        "corsConfig": "--cors",
+        "responseHeaderOverrides": "--response-headers",
+        "requestHeaderOverrides": "--request-headers",
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}": { "sdk": "domains.delete", "cli": "domains rm", "fields": {} },
+    "PATCH /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}": {
+      "sdk": "domains.update",
+      "cli": "domains update",
+      "fields": {
+        "originScheme": "--origin-scheme",
+        "proxyProtocol": "--proxy-protocol",
+        "confirmMixedProxyProtocol": "--confirm-mixed-proxy-protocol",
+        "securityHeadersMode": "--security-headers",
+        "responseHeaderTimeoutSecs": "--response-header-timeout",
+        "maxRequestBodyMb": "--max-body-mb",
+        "responseCompression": ["--compression", "--no-compression"],
+        "ipAllowList": ["--allow-ip", "--clear-allow-ips"],
+        "ipDenyList": ["--deny-ip", "--clear-deny-ips"],
+        "basicAuthUser": "--basic-auth-user",
+        "basicAuthPassword": "--basic-auth-password-stdin",
+        "corsConfig": "--cors",
+        "responseHeaderOverrides": "--response-headers",
+        "requestHeaderOverrides": "--request-headers"
+      }
+    },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}/records": { "sdk": "domains.records", "cli": "domains records", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/power-off": { "sdk": "cubes.powerOff", "cli": "cubes power-off", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/resize": {
+      "sdk": "cubes.resize",
+      "cli": "cubes resize",
+      "fields": {
+        "resources": ["--vcpu", "--ram", "--disk"],
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/restart": { "sdk": "cubes.restart", "cli": "cubes restart", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/restore": {
+      "sdk": "cubes.restore",
+      "cli": "snapshots restore",
+      "fields": { "snapshotId": { "arg": "snapshot-id" } }
+    },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/snapshots": { "sdk": "snapshots.list", "cli": "snapshots list", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/snapshots": {
+      "sdk": "snapshots.create",
+      "cli": "snapshots create",
+      "fields": {
+        "name": "--name",
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}": { "sdk": "snapshots.delete", "cli": "snapshots rm", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/ssh": { "sdk": "cubes.ssh", "cli": "ssh", "fields": {} },
+    "PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port": {
+      "sdk": "cubes.setSshPort",
+      "cli": "cubes ssh-port",
+      "fields": { "cubePort": "--port" }
+    },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings": { "sdk": "tcpMappings.list", "cli": "tcp list", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings": {
+      "sdk": "tcpMappings.create",
+      "cli": "tcp add",
+      "fields": {
+        "cubePort": "--port",
+        "label": "--label",
+        "udpEnabled": "--no-udp",
+        "whitelistedIps": "--whitelist",
+        "whitelistIps": { "skip": "the deprecated spelling of whitelistedIps; the CLI sends whitelistedIps" },
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings/{mappingId}": { "sdk": "tcpMappings.delete", "cli": "tcp rm", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/wake": { "sdk": "cubes.wake", "cli": "cubes wake", "fields": {} },
+    "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },
+    "POST /spaces/{spaceId}/webhooks": {
+      "sdk": "webhooks.create",
+      "cli": "webhooks add",
+      "fields": {
+        "url": "--url",
+        "events": "--events",
+        "description": "--description"
+      }
+    },
+    "DELETE /spaces/{spaceId}/webhooks/{endpointId}": { "sdk": "webhooks.delete", "cli": "webhooks rm", "fields": {} },
+    "GET /spaces/{spaceId}/webhooks/{endpointId}": { "sdk": "webhooks.get", "cli": "webhooks get", "fields": {} },
+    "GET /spaces/{spaceId}/webhooks/{endpointId}/deliveries": {
+      "sdk": "webhooks.deliveries",
+      "cli": "webhooks deliveries",
+      "fields": { "limit": "--limit" }
+    }
+  }
+}

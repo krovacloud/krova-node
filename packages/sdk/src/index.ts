@@ -33,9 +33,12 @@ export {
   type Snapshot,
   type Space,
   type TcpMapping,
+  type UpdateCubeInput,
   type UpdateDomainInput,
 } from "./client.js";
 export {
+  ExtendRefusedError,
+  type ExtendRefusal,
   KrovaError,
   type KrovaErrorBody,
   krovaErrorFrom,

@@ -728,6 +728,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Cubes per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
                     /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A Cube is returned only if it matches every term exactly. */
                     label?: string[];
                 };
@@ -1410,11 +1414,8 @@ export interface paths {
                         originScheme?: "http" | "https";
                         /** @description Cube port the domain proxies to. */
                         port: number;
-                        /**
-                         * @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true.
-                         * @enum {string|null}
-                         */
-                        proxyProtocol?: "v1" | "v2" | null;
+                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
+                        proxyProtocol?: ("v1" | "v2") | null;
                         /** @description Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all. */
                         requestHeaderOverrides?: {
                             remove?: string[];
@@ -1568,11 +1569,8 @@ export interface paths {
                          * @enum {string}
                          */
                         originScheme?: "http" | "https";
-                        /**
-                         * @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true.
-                         * @enum {string|null}
-                         */
-                        proxyProtocol?: "v1" | "v2" | null;
+                        /** @description Send a PROXY protocol header (v1 text or v2 binary) at the start of every connection to the cube, so the app reads the visitor's address from the connection itself, as on a plain VPS. Null (default) = off. The app must accept PROXY protocol on this port, or every request to the domain fails; it is applied as saved. Every domain on the same cube port must use the same setting: a save that would mix them is refused with 409 unless confirmMixedProxyProtocol is true. */
+                        proxyProtocol?: ("v1" | "v2") | null;
                         /** @description Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all. */
                         requestHeaderOverrides?: {
                             remove?: string[];
@@ -1712,7 +1710,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                        };
+                    };
                 };
                 404: components["responses"]["NotFound"];
                 429: components["responses"]["RateLimited"];
@@ -1856,7 +1858,13 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @description The id of the queued restart job. */
+                            jobId: string;
+                            success: boolean;
+                        };
+                    };
                 };
                 404: components["responses"]["NotFound"];
                 /** @description Cube is not running, or a restart is already in progress */
@@ -2121,7 +2129,13 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @description The port inside the Cube that sshd now maps to. */
+                            cubePort: number;
+                            success: boolean;
+                        };
+                    };
                 };
                 400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
@@ -2317,7 +2331,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                        };
+                    };
                 };
                 404: components["responses"]["NotFound"];
                 429: components["responses"]["RateLimited"];
@@ -2353,7 +2371,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            webhooks: components["schemas"]["Webhook"][];
+                        };
+                    };
                 };
             };
         };
@@ -2385,7 +2407,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            webhook: components["schemas"]["WebhookWithSecret"];
+                        };
+                    };
                 };
                 400: components["responses"]["BadRequest"];
                 429: components["responses"]["RateLimited"];
@@ -2422,7 +2448,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            webhook: components["schemas"]["Webhook"];
+                        };
+                    };
                 };
             };
         };
@@ -2446,7 +2476,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            success: boolean;
+                        };
+                    };
                 };
                 429: components["responses"]["RateLimited"];
             };
@@ -2467,6 +2501,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description How many of the newest deliveries to return, 1 to 100. A value outside that range is clamped to it; a value that is not a whole number is ignored and the default of 50 is used. Never a 400. */
                     limit?: number;
                 };
                 header?: never;
@@ -2483,7 +2518,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            deliveries: components["schemas"]["WebhookDelivery"][];
+                        };
+                    };
                 };
             };
         };
@@ -2668,8 +2707,7 @@ export interface components {
             /** @enum {string} */
             originScheme: "http" | "https";
             port: number | null;
-            /** @enum {string|null} */
-            proxyProtocol: "v1" | "v2" | null;
+            proxyProtocol: ("v1" | "v2") | null;
             /** @description Header rewrites: `set` adds/overwrites, `remove` deletes. Null clears all. */
             requestHeaderOverrides: {
                 remove?: string[];
@@ -2691,8 +2729,7 @@ export interface components {
             status: string;
             /** Format: date-time */
             updatedAt: string;
-            /** @enum {string|null} */
-            wildcardCertState: "pending_delegation" | "issuing" | "ready" | "failed" | null;
+            wildcardCertState: ("pending_delegation" | "issuing" | "ready" | "failed") | null;
         };
         Error: {
             error: string;
@@ -2823,6 +2860,20 @@ export interface components {
             responseStatus: number | null;
             /** @enum {string} */
             status: "pending" | "delivered" | "failed";
+        };
+        WebhookWithSecret: {
+            /** Format: date-time */
+            createdAt: string;
+            description: string | null;
+            enabled: boolean;
+            events: string[];
+            id: string;
+            /** @description The signing secret, 64 hex characters. Returned only by this response: store it now, it is never shown again. */
+            secret: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uri */
+            url: string;
         };
     };
     responses: {

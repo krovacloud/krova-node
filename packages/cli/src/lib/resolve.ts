@@ -7,7 +7,9 @@ export async function resolveCube(
   spaceId: string,
   ref: string
 ): Promise<string> {
-  const { cubes } = await client.cubes.list(spaceId);
+  // Every page: the API returns 10 a page, and a Cube past the first page must
+  // still resolve, by ID and by name.
+  const cubes = await client.cubes.listAll(spaceId);
   if (cubes.some((c) => c.id === ref)) return ref;
   const byName = cubes.filter((c) => c.name === ref);
   if (byName.length === 1) return byName[0]!.id;

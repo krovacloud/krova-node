@@ -156,3 +156,23 @@ test("pointers broader than one operation or one schema field are refused", asyn
     assert.match(r.stderr, /too broad/);
   }
 });
+
+test("a schema's whole required list can be pending, so a new response field can be both added and required", async () => {
+  const withRequired = structuredClone(live) as typeof live;
+  (withRequired.components.schemas.Space as Record<string, unknown>).required = ["id"];
+  const pointer = "/components/schemas/Space/required";
+
+  const r = await run(withRequired, [pointer]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(pointer), "names the skipped pointer");
+
+  // Without the pointer the moved `required` is drift.
+  const drift = await run(withRequired, null);
+  assert.equal(drift.code, 1);
+  assert.match(drift.stderr, /required set only in the snapshot: components\.schemas\.Space/);
+
+  // Only the list as a whole can be pending, not one entry of it.
+  const tooDeep = await run(withRequired, ["/components/schemas/Space/required/0"]);
+  assert.equal(tooDeep.code, 2);
+  assert.match(tooDeep.stderr, /too broad/);
+});

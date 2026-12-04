@@ -1,5 +1,7 @@
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
+import { extendPreSend } from './extend';
+
 /**
  * Krova Cloud node (declarative style).
  *
@@ -120,6 +122,25 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						name: 'Extend',
+						value: 'extend',
+						action: 'Extend a cube deadline',
+						description:
+							'Move a Cube\'s delete deadline later: set it to a number of minutes from now, from 5 to 43200 (30 days). The new deadline replaces the old one, it is not added to it. It reads the Cube first and stops, sending nothing, when the Cube has no deadline (extending would create one) or when the new deadline would be earlier than the current one (extending would shorten it). Krova sends a cube.expiring webhook when a deadline is less than 10 minutes away, and again if you move it. Not allowed on a Cube with termination protection.',
+						routing: {
+							request: {
+								method: 'PATCH',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}',
+								body: {
+									deleteAfter: '={{ $parameter["deleteAfterMinutes"] }}',
+								},
+							},
+							send: {
+								preSend: [extendPreSend],
+							},
+						},
+					},
+					{
 						name: 'Get',
 						value: 'get',
 						action: 'Get a cube',
@@ -135,11 +156,29 @@ export class Krova implements INodeType {
 						name: 'List',
 						value: 'list',
 						action: 'List cubes',
-						description: 'List all Cubes in a Space',
+						description:
+							'List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a cubes list and its pagination. With Return All off, one request returns up to Limit Cubes, at most 100.',
 						routing: {
 							request: {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes',
+							},
+							operations: {
+								pagination: {
+									type: 'generic',
+									properties: {
+										// Each response is one item, `{ cubes, pagination }`. Ask for the
+										// next page until the one just read was the last.
+										continue:
+											'={{ ($response.body?.pagination?.page ?? 0) < ($response.body?.pagination?.totalPages ?? 0) }}',
+										request: {
+											qs: {
+												page: '={{ ($response.body?.pagination?.page ?? 0) + 1 }}',
+												limit: 100,
+											},
+										},
+									},
+								},
 							},
 						},
 					},
@@ -148,7 +187,7 @@ export class Krova implements INodeType {
 						value: 'power-off',
 						action: 'Power off a cube',
 						description:
-							'Power off a running Cube (preserves data, stops compute billing, frees host RAM)',
+							'Power off a running Cube (preserves data, stops compute billing, frees host RAM). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -227,9 +266,33 @@ export class Krova implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['cube'],
-						operation: ['get', 'delete', 'power-off', 'restart', 'setTerminationProtection', 'wake'],
+						operation: ['get', 'delete', 'extend', 'power-off', 'restart', 'setTerminationProtection', 'wake'],
 					},
 				},
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: List fields
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Return All',
+				name: 'returnAll',
+				type: 'boolean',
+				default: true,
+				description: 'Whether to return all results or only up to a given limit',
+				displayOptions: { show: { resource: ['cube'], operation: ['list'] } },
+				routing: { send: { paginate: '={{ $value }}' } },
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				default: 50,
+				typeOptions: { minValue: 1, numberStepSize: 1 },
+				description: 'Max number of results to return',
+				displayOptions: { show: { resource: ['cube'], operation: ['list'], returnAll: [false] } },
+				// The API gives at most 100 Cubes on a page, so a larger Limit is sent as 100.
+				routing: { send: { type: 'query', property: 'limit', value: '={{ Math.min($value, 100) }}' } },
 			},
 
 			// ------------------------------------------------------------------
@@ -385,6 +448,120 @@ export class Krova implements INodeType {
 					},
 				},
 				options: [
+					// The sandbox options. Each is sent only when added, so a Create saved
+					// before they existed sends exactly what it sent then. The wording is
+					// the API's own, trimmed to what a Create can do.
+					{
+						displayName: 'Delete After (Minutes)',
+						name: 'deleteAfter',
+						type: 'number',
+						typeOptions: {
+							minValue: 5,
+							maxValue: 43200,
+							numberStepSize: 1,
+						},
+						default: 1440,
+						description:
+							'Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The response returns the deadline as deleteAt. Not allowed on a Cube with termination protection.',
+						routing: {
+							send: {
+								type: 'body',
+								property: 'deleteAfter',
+							},
+						},
+					},
+					{
+						displayName: 'Delete When Stopped',
+						name: 'deleteWhenStopped',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection.',
+						routing: {
+							send: {
+								type: 'body',
+								property: 'deleteWhenStopped',
+							},
+						},
+					},
+					{
+						displayName: 'Idle Action',
+						name: 'idleAction',
+						type: 'options',
+						default: 'stop',
+						description:
+							'What happens when the Cube has been idle for the idle timeout. "Delete" needs an Idle Timeout and is not allowed on a Cube with termination protection.',
+						options: [
+							{ name: 'Delete', value: 'delete', description: 'Delete the Cube' },
+							{ name: 'Stop', value: 'stop', description: 'Power the Cube off (the default)' },
+						],
+						routing: {
+							send: {
+								type: 'body',
+								property: 'idleAction',
+							},
+						},
+					},
+					{
+						displayName: 'Idle Timeout (Minutes)',
+						name: 'idleTimeoutMinutes',
+						type: 'number',
+						typeOptions: {
+							minValue: 10,
+							maxValue: 10080,
+							numberStepSize: 1,
+						},
+						default: 60,
+						description:
+							'Minutes without activity after which Krova powers the Cube off, or deletes it when Idle Action is Delete. A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. From 10 to 10080 (7 days).',
+						routing: {
+							send: {
+								type: 'body',
+								property: 'idleTimeoutMinutes',
+							},
+						},
+					},
+					{
+						displayName: 'Labels',
+						name: 'labels',
+						type: 'fixedCollection',
+						typeOptions: {
+							multipleValues: true,
+						},
+						placeholder: 'Add Label',
+						default: {},
+						description:
+							'Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can\'t start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty.',
+						options: [
+							{
+								displayName: 'Label',
+								name: 'label',
+								values: [
+									{
+										displayName: 'Key',
+										name: 'key',
+										type: 'string',
+										default: '',
+									},
+									{
+										displayName: 'Value',
+										name: 'value',
+										type: 'string',
+										default: '',
+									},
+								],
+							},
+						],
+						routing: {
+							send: {
+								type: 'body',
+								property: 'labels',
+								// The pairs as one object. Built with a Map so a key like __proto__ stays a key.
+								value:
+									'={{ Object.fromEntries(new Map(($value.label ?? []).map(l => [l.key, l.value]))) }}',
+							},
+						},
+					},
 					{
 						displayName: 'Region',
 						name: 'region',
@@ -396,6 +573,20 @@ export class Krova implements INodeType {
 							send: {
 								type: 'body',
 								property: 'region',
+							},
+						},
+					},
+					{
+						displayName: 'Sandbox',
+						name: 'sandbox',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to make this a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send Delete When Stopped or Idle Action Delete in place of it.',
+						routing: {
+							send: {
+								type: 'body',
+								property: 'sandbox',
 							},
 						},
 					},
@@ -416,6 +607,30 @@ export class Krova implements INodeType {
 						},
 					},
 				],
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: Extend field
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Delete After (Minutes)',
+				name: 'deleteAfterMinutes',
+				type: 'number',
+				required: true,
+				default: 60,
+				typeOptions: {
+					minValue: 5,
+					maxValue: 43200,
+					numberStepSize: 1,
+				},
+				description:
+					'The new deadline, in whole minutes from now, from 5 to 43200 (30 days). It replaces the current deadline and must be later than it.',
+				displayOptions: {
+					show: {
+						resource: ['cube'],
+						operation: ['extend'],
+					},
+				},
 			},
 
 			// ------------------------------------------------------------------
