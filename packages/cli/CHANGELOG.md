@@ -6,6 +6,14 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ### Added
 
+- `krova cubes import <file>`: turns a `.cube` backup archive (from `krova backups download`) into a new Cube. It reads the Cube's configuration from the archive, uploads the file in parts straight to storage (four at a time, three tries a part, with a progress line on a terminal), completes the import, and prints the new Cube. `--name`, `--vcpu`, `--ram`, `--disk`, `--image`, `--region` and `--user-data` override the archive's values (the disk can only stay the same or grow); `--ssh-key <key>` writes your key, or `--keep-ssh-keys` leaves the image's own keys alone (one of the two is required); `--wait` waits for the import and then for the Cube to run, and `--wait-timeout <seconds>` sets how long (default 2400). A failed upload cancels the import. `krova imports get <import-id>` and `krova imports cancel <import-id>` look at and cancel one; the API has no list of imports. Only the archive's size, name and configuration are sent to Krova; the API key is never sent to the storage URLs.
+
+- `krova cubes update` takes every field the API's PATCH takes, in one request: `--name`, `--idle-timeout`, `--delete-after`, `--sandbox` and `--no-sandbox`, `--delete-when-stopped` and `--no-delete-when-stopped`, `--idle-action <stop|delete>`, `--auto-snapshots` and `--no-auto-snapshots`, `--backup-on-delete` and `--no-backup-on-delete`, `--termination-protection` and `--no-termination-protection`, a repeatable `--label key=value` (replaces all labels) and `--clear-labels`. Only the flags you type are sent, and a 200 that does not carry the new value is an error.
+
+- `krova domains add` and a new `krova domains update <cube> <domain-id>` take every domain setting: `--origin-scheme`, `--proxy-protocol`, `--confirm-mixed-proxy-protocol`, `--security-headers <enforced|app_managed>`, `--response-header-timeout <seconds>`, `--max-body-mb <n|off>`, `--compression` and `--no-compression`, repeatable `--allow-ip` and `--deny-ip` with `--clear-allow-ips` and `--clear-deny-ips`, `--basic-auth-user <user|off>` with `--basic-auth-password-stdin`, and `--cors`, `--response-headers` and `--request-headers`, which take inline JSON, `@file` or `off`. There is no flag that takes the Basic Auth password on the command line. `domains add` also takes `--idempotency-key`. `set-origin` and `set-proxy-protocol` are unchanged.
+
+- `--idempotency-key <key>` on `krova snapshots create`, `krova cubes resize` and `krova tcp add`, and `--label <text>` on `krova tcp add`.
+
 - Sandbox options on `krova cubes create`: `--sandbox`, `--delete-after <duration>` (`5m` to `30d`, like `90m`, `24h` or `7d`; sent as whole minutes), `--delete-when-stopped`, `--idle-action <stop|delete>`, `--no-auto-snapshots`, `--no-backup-on-delete` and a repeatable `--label key=value`. A bad value fails before a request is sent. When a sandbox flag asked for an auto-delete and the server does not report the Cube as deleting itself, the CLI warns on stderr, because an older server ignores the fields and the Cube is permanent.
 
 - `krova cubes extend <cube> <duration>`: moves the Cube's delete deadline later, to that long from now (`5m` to `30d`). It replaces the old deadline, so it is also the keep-alive. It reads the Cube first and refuses, sending nothing, a Cube with no deadline and a deadline that would be earlier. It fails, and reports no extension, when the server returns no deadline. `krova cubes update <cube> --delete-after <duration|off>` is the setter: it sets or shortens a deadline, and `off` removes it. With `--idle-timeout` it is one request, so both apply or neither does. `krova cubes get` shows `Deletes when stopped`, and `power-off` says that a Cube with `deleteWhenStopped` on is deleted, disk included.
@@ -69,6 +77,8 @@ All notable changes to `@krovacloud/cli` are documented here.
 - `krova cubes wait <cube> [--state running] [--timeout <seconds>]`: wait for a Cube to reach a state (any of `pending`, `booting`, `running`, `stopped`, `stopping`, `resizing`, `error`, `deleted`). It prints `Cube <id> is running` (`--json` prints the Cube) and exits 1 on a timeout (default 300 seconds) or when the Cube enters `error` or `deleted`.
 
 ### Fixed
+
+- Bug: `krova cubes list`, `krova ls` and every command that takes a Cube name or ID read only the first page of the Space's Cubes, which the API makes 10 Cubes. In a Space with more than 10 Cubes the list was cut short, and `krova <command> <cube>` failed for the 11th Cube onward, even by exact ID. They read every page now. This needs `@krovacloud/sdk` 0.6.0.
 
 - `krova auth login --context <name>` and `krova login --context <name>` save the context under the name you give. They used to save it as `default`.
 

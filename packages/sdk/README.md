@@ -34,8 +34,8 @@ const krova = new KrovaClient({
   apiKey: process.env.KROVA_API_KEY!, // a "kro_..." token
 });
 
-// List Cubes in a Space
-const cubes = await krova.cubes.list("space_123");
+// List every Cube in a Space (the API pages at 10, so this reads all the pages)
+const cubes = await krova.cubes.listAll("space_123");
 console.log(cubes);
 
 // Create a Cube (sshPublicKey is required)
@@ -106,7 +106,7 @@ Resolve the `Space` your API key is scoped to — so you don't have to hardcode 
 
 ```ts
 const space = await krova.getSpace(); // { id, name, tier, createdAt, apiKey }
-const cubes = await krova.cubes.list(space.id);
+const cubes = await krova.cubes.listAll(space.id);
 
 // When does this key stop working? null = never. `apiKey` itself is null for an OAuth
 // token, and missing on an older server, so treat missing as unknown.
@@ -119,10 +119,12 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 
 | Method | Signature | Returns |
 | --- | --- | --- |
-| `list` | `(spaceId, opts?: { labels? })` | the Cube list body. `labels` keeps only Cubes that have every pair exactly (at most 10 pairs; sent as repeated `label=key=value`). A bad filter throws `400`, and a `503` means Krova is still applying an update that adds labels; the list is never returned unfiltered |
+| `list` | `(spaceId, opts?: { labels?, page?, limit? })` | ONE page of the Cube list: `{ cubes, pagination }`. The API returns 10 Cubes a page unless `limit` (1 to 100) says more, so a Space with more Cubes needs `page` or `listAll`. `labels` keeps only Cubes that have every pair exactly (at most 10 pairs; sent as repeated `label=key=value`). A bad filter throws `400`, and a `503` means Krova is still applying an update that adds labels; the list is never returned unfiltered |
+| `listAll` | `(spaceId, opts?: { labels? })` | every Cube in the Space as a `Cube[]`: it asks for 100 a page and stops at `pagination.totalPages`, sends `labels` on every page, and throws if a page fails rather than return part of the list |
+| `setSshPort` | `(spaceId, cubeId, cubePort)` | the API's response body. Changes the port sshd listens on inside the Cube (`PUT .../ssh-port`) |
 | `create` | `(spaceId, body, opts?)` | the created `Cube` |
 | `get` | `(spaceId, cubeId)` | the Cube body |
-| `update` | `(spaceId, cubeId, body)` | the API's response body. Changes the port sshd listens on inside the Cube (`body` is `{ cubePort }`) |
+| `update` | `(spaceId, cubeId, { cubePort })` | **Deprecated**: use `setSshPort`. It never updated a Cube; it sets the in-Cube SSH port, and `patch` is the call that changes a Cube's settings |
 | `setTerminationProtection` | `(spaceId, cubeId, enabled)` | the updated `Cube`. While protection is on, `delete` throws `TerminationProtectedError` (a `KrovaError` for the API's `409`) |
 | `rename` | `(spaceId, cubeId, name)` | the updated `Cube`. The name is trimmed, 1 to 64 printable characters, and does not have to be unique |
 | `setIdleTimeout` | `(spaceId, cubeId, minutes \| null)` | the updated `Cube`. Krova powers the Cube off after that many minutes without activity: an integer from 10 to 10080, or `null` for off. `Cube.lastActiveAt` shows the last activity Krova saw |
@@ -168,11 +170,12 @@ const cube = await krova.cubes.create(
 
 // get / list
 const one = await krova.cubes.get("space_123", cube.id);
-const all = await krova.cubes.list("space_123");
-const ml = await krova.cubes.list("space_123", { labels: { team: "ml" } }); // only Cubes with every label
+const all = await krova.cubes.listAll("space_123");                                     // every Cube, every page
+const page2 = await krova.cubes.list("space_123", { page: 2, limit: 50 });             // one page: { cubes, pagination }
+const ml = await krova.cubes.listAll("space_123", { labels: { team: "ml" } });          // only Cubes with every label
 
-// update — the port sshd listens on inside the Cube
-await krova.cubes.update("space_123", cube.id, { cubePort: 2222 });
+// the port sshd listens on inside the Cube
+await krova.cubes.setSshPort("space_123", cube.id, 2222);
 
 // sandbox options — a Cube that deletes itself. A deadline is minutes from now (5-43200),
 // and setting it again moves it, so this is also the keep-alive.
@@ -252,6 +255,9 @@ await krova.domains.delete("space_123", "cube_123", domain.id);
 
 // Snapshots + restore
 const snap = await krova.snapshots.create("space_123", "cube_123", { name: "nightly" });
+// `domains.create`, `snapshots.create` and `tcpMappings.create` take a last argument
+// `{ idempotencyKey }` (≤255 chars, per-space), like `cubes.create`: a retry with the same key
+// returns the first result instead of making a second one.
 const snaps = await krova.snapshots.list("space_123", "cube_123");
 await krova.cubes.restore("space_123", "cube_123", snap.id); // replace the disk from a snapshot
 await krova.snapshots.delete("space_123", "cube_123", snap.id);

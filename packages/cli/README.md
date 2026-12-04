@@ -74,7 +74,15 @@ krova cubes resize <cube> --vcpu 4 --ram 8 --disk 40   # any of the three; disk 
 krova cubes update <cube> --idle-timeout 60   # power off after 60 idle minutes (10 to 10080); "off" turns it off
 krova cubes extend <cube> 24h        # move the deadline later, to 24 hours from now (5m to 30d)
 krova cubes update <cube> --delete-after off   # remove the deadline (or a new duration to move it)
+# `cubes update` takes every field the API can change, in one request; only the flags you type are sent:
+#   --name, --idle-timeout, --delete-after, --sandbox / --no-sandbox, --delete-when-stopped / --no-delete-when-stopped,
+#   --idle-action stop|delete, --auto-snapshots / --no-auto-snapshots, --backup-on-delete / --no-backup-on-delete,
+#   --termination-protection / --no-termination-protection, --label key=value (repeat; replaces ALL labels), --clear-labels
+krova cubes update <cube> --no-sandbox --label team=ml   # make a sandbox permanent, and label it
 krova ls --label team=ml             # only Cubes with this label (repeat --label to add terms)
+krova cubes import backup.cube --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --wait   # a new Cube from a .cube backup archive
+krova imports get <import-id>        # an import's status, the Cube it makes, and why it failed
+krova imports cancel <import-id>     # only while it is still uploading
 krova cubes protect <cube>           # turn on termination protection: delete is refused until it is off
 krova cubes unprotect <cube>         # turn it off again
 krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips the prompt
@@ -165,6 +173,22 @@ krova domains records <cube> <domain-id>   # the DNS records the domain needs,
                                            # and whether each one resolves yet
 krova domains rm <cube> <domain-id>
 
+# Per-domain settings, on `domains add` and `domains update <cube> <domain-id>` (update sends only the flags you
+# type). All are applied at the edge:
+krova domains update <cube> <domain-id> --security-headers app_managed   # enforced (default) or app_managed
+krova domains update <cube> <domain-id> --response-header-timeout 120    # seconds, 10 to 3600 (default 60)
+krova domains update <cube> <domain-id> --max-body-mb 50                 # 1 to 10240, or "off"
+krova domains update <cube> <domain-id> --compression                    # or --no-compression
+krova domains update <cube> <domain-id> --allow-ip 203.0.113.0/24 --deny-ip 198.51.100.7   # repeat either; they replace the list
+krova domains update <cube> <domain-id> --clear-allow-ips --clear-deny-ips
+printf '%s' "$PASSWORD" | krova domains update <cube> <domain-id> --basic-auth-user deploy --basic-auth-password-stdin
+krova domains update <cube> <domain-id> --basic-auth-user off            # remove Basic Auth
+krova domains update <cube> <domain-id> --cors '{"allowedOrigins":["https://app.example.com"]}'   # or @cors.json, or off
+krova domains update <cube> <domain-id> --response-headers '{"set":{"X-Env":"prod"},"remove":["Server"]}'   # or @file, or off
+krova domains update <cube> <domain-id> --request-headers '{"set":{"X-Env":"prod"}}'                        # or @file, or off
+# `domains add` takes the same flags, plus --idempotency-key <key> (retries are safe for 24 hours). The Basic Auth
+# password is only ever read from stdin, so it never appears in `ps` or your shell history.
+
 # Reach the Cube over HTTPS instead of cleartext — only for a Cube that
 # terminates TLS itself (a control panel with its own certificate). Visitors
 # are on HTTPS either way.
@@ -180,13 +204,15 @@ krova domains set-proxy-protocol <cube> <domain-id> v2    # or v1, or off
 
 # Snapshots + restore
 krova snapshots list <cube>
-krova snapshots create <cube> --name nightly
+krova snapshots create <cube> --name nightly   # --idempotency-key <key> makes a retry safe
 krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk
 krova snapshots rm <cube> <snapshot-id>   # asks first in a terminal; -y/--yes skips the prompt
 
 # TCP port mappings (expose a Cube port on the host)
 krova tcp list <cube>
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32
+# --label <text> names the mapping (up to 100 characters); --idempotency-key <key> makes a retry safe.
+krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32 --label postgres
 # UDP is forwarded on the same host port by default. Add --no-udp for TCP only.
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32 --no-udp
 # With no --whitelist (or 0.0.0.0/0, ::/0) the port is open to the whole internet:
@@ -212,6 +238,20 @@ krova backups cancel <share-id>    # withdraw one this space offered
 ```
 
 These need the Backups permissions on the key's member: View Backups for `list`, `get` and `shares`, Manage Backups for the rest. Accepting or declining also works for the destination space's owner.
+
+### Import a backup as a new Cube
+
+A `.cube` file is the archive `krova backups download` links to: a plain tar with the Cube's configuration first, then its disk. `krova cubes import` reads the configuration from the file, uploads the file in parts straight to storage, and starts provisioning.
+
+```sh
+curl -L -o nightly.cube "<the link from krova backups download>"
+krova cubes import nightly.cube --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --wait
+krova cubes import nightly.cube --keep-ssh-keys --name restored --vcpu 4 --ram 8 --disk 40 --region <slug>
+krova imports get <import-id>      # status: uploading, finalizing, provisioning, complete, failed or expired
+krova imports cancel <import-id>   # only while it is still uploading
+```
+
+The name, vCPU, RAM, disk, image and user data default to the archive's; `--name`, `--vcpu`, `--ram`, `--disk`, `--image`, `--user-data` and `--region` override them, and the disk can only stay the same or grow. Give `--ssh-key` to write your key into the new Cube, or `--keep-ssh-keys` to leave the image's own keys alone, in which case you must already hold a key it accepts. The import needs the Create Cubes permission and counts against your plan's Cube limits and create rate, and the Space must be able to pay for an hour of the Cube. A failed upload cancels the import. `--wait` waits for the import (up to `--wait-timeout` seconds, default 2400) and then for the Cube to run. The API has no list of imports, so there is no `krova imports list`.
 
 ## Catalog
 
