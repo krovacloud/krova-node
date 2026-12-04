@@ -81,6 +81,29 @@ export function snapshotsCommand(): Command {
     });
 
   cmd
+    .command("template")
+    .argument("<cube>", "cube name or ID")
+    .argument("<snapshot-id>", "the snapshot ID (see `krova snapshots list`)")
+    .option("--off", "turn the template back into an ordinary snapshot")
+    .description(
+      "make a snapshot a template, which Cubes can be created from (`krova cubes create --from-snapshot`) and which retention never removes",
+    )
+    .action(async (cubeRef: string, snapshotId: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const id = await resolveCube(client, space, cubeRef);
+      const on = !opts.off;
+      const snap = await client.snapshots.setTemplate(space, id, snapshotId, on);
+      if (rt.json) return printJSON(snap);
+      process.stdout.write(
+        on
+          ? `Snapshot ${snap.id} is now a template. Create a Cube from it with: krova cubes create --from-snapshot ${snap.id}\n`
+          : `Snapshot ${snap.id} is no longer a template\n`,
+      );
+    });
+
+  cmd
     .command("restore")
     .argument("<cube>", "cube name or ID")
     .argument("<snapshot-id>", "the snapshot to restore the Cube's disk from")

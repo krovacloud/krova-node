@@ -47,6 +47,7 @@
       "fields": {
         "name": "--name",
         "image": "--image",
+        "snapshotId": "--from-snapshot",
         "resources": ["--vcpu", "--ram", "--disk"],
         "sshPublicKey": "--ssh-key",
         "region": "--region",
@@ -186,6 +187,11 @@
       }
     },
     "DELETE /spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}": { "sdk": "snapshots.delete", "cli": "snapshots rm", "fields": {} },
+    "PATCH /spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}": {
+      "sdk": "snapshots.setTemplate",
+      "cli": "snapshots template",
+      "fields": { "isTemplate": "--off" }
+    },
     "GET /spaces/{spaceId}/cubes/{cubeId}/ssh": { "sdk": "cubes.ssh", "cli": "ssh", "fields": {} },
     "PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port": {
       "sdk": "cubes.setSshPort",
@@ -207,6 +213,8 @@
     },
     "DELETE /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings/{mappingId}": { "sdk": "tcpMappings.delete", "cli": "tcp rm", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/wake": { "sdk": "cubes.wake", "cli": "cubes wake", "fields": {} },
+    "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": {} },
+    "DELETE /spaces/{spaceId}/templates/{snapshotId}": { "sdk": "templates.delete", "cli": "templates delete", "fields": {} },
     "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },
     "POST /spaces/{spaceId}/webhooks": {
       "sdk": "webhooks.create",

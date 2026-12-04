@@ -145,7 +145,10 @@ function getCmd(): Command {
 /** The values `cubes create` turns into a request body. All strings, as typed. */
 export interface CreateBodyInput {
   name: string;
-  image: string;
+  /** The image slug. Exactly one of `image` and `snapshotId` is given. */
+  image?: string;
+  /** Create from this snapshot or template; the Cube takes the snapshot's image. */
+  snapshotId?: string;
   sshKey: string;
   vcpu: string;
   ram: string;
@@ -181,9 +184,15 @@ export function buildCreateBody(input: CreateBodyInput): Record<string, unknown>
     }
     return n;
   };
+  if (input.image && input.snapshotId) {
+    throw new Error("--image and --from-snapshot cannot be used together: a snapshot carries its own image.");
+  }
+  if (!input.image && !input.snapshotId) {
+    throw new Error("--image is required unless --from-snapshot is given.");
+  }
   const body: Record<string, unknown> = {
     name: input.name,
-    image: input.image,
+    ...(input.snapshotId ? { snapshotId: input.snapshotId } : { image: input.image }),
     sshPublicKey: input.sshKey,
     resources: {
       vcpu: posInt("vcpu", input.vcpu),
@@ -227,6 +236,9 @@ const defaultCreateDeps: CreateDeps = {
   keyFiles: defaultKeyFiles,
 };
 
+const FROM_SNAPSHOT_HELP =
+  "create the Cube from this snapshot or template instead of from an image (see `krova templates list`); the Cube takes the snapshot's image, so not with --image";
+
 // Required on the command line unless the terminal can ask. Order is the order
 // commander reports a missing one in.
 const REQUIRED_CREATE_FLAGS = [
@@ -240,10 +252,11 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     .description("provision a new Cube (in a terminal, asks for anything you leave out)")
     .option("--name <name>", "cube name")
     .option("--image <slug>", "OS image slug (see `krova images`)")
+    .addOption(new Option("--from-snapshot <id>", FROM_SNAPSHOT_HELP).conflicts("image"))
     .option("--ssh-key <key>", "SSH public key written to authorized_keys")
     .option("--vcpu <n>", "number of vCPUs", DEFAULT_RESOURCES.vcpu)
     .option("--ram <gb>", "RAM in GB", DEFAULT_RESOURCES.ram)
-    .option("--disk <gb>", "disk size in GB", DEFAULT_RESOURCES.disk)
+    .option("--disk <gb>", "disk size in GB (with --from-snapshot, at least what the snapshot needs)", DEFAULT_RESOURCES.disk)
     .option("--region <slug>", "region slug (see `krova regions`)")
     .option("--user-data <script>", "cloud-init script")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
@@ -283,7 +296,10 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
       };
       // --name, --image and --ssh-key were requiredOption; without a terminal
       // they still are, with commander's own message and exit code.
-      const missing = REQUIRED_CREATE_FLAGS.filter(([, key]) => opts[key] === undefined);
+      // A snapshot carries its own image, so --from-snapshot stands in for --image.
+      const missing = REQUIRED_CREATE_FLAGS.filter(
+        ([, key]) => opts[key] === undefined && !(key === "image" && opts.fromSnapshot !== undefined)
+      );
       const globals = cmd.optsWithGlobals() as { json?: unknown; output?: unknown };
       const wantsJson = Boolean(globals.json) || globals.output === "json";
       const prompting = missing.length > 0 && deps.interactive(wantsJson);
@@ -299,7 +315,8 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
       const out = deps.stdout ?? ((text: string) => void process.stdout.write(text));
       const build = (v: {
         name: string;
-        image: string;
+        image?: string;
+        snapshotId?: string;
         sshKey: string;
         vcpu: string;
         ram: string;
@@ -324,6 +341,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
             {
               name: opts.name,
               image: opts.image,
+              snapshotId: opts.fromSnapshot,
               sshKey: opts.sshKey,
               region: opts.region,
               vcpu: given("vcpu"),
@@ -354,6 +372,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
         body = build({
           name: opts.name,
           image: opts.image,
+          snapshotId: opts.fromSnapshot,
           sshKey: opts.sshKey,
           vcpu: opts.vcpu,
           ram: opts.ram,
