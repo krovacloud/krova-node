@@ -69,7 +69,8 @@ test("cubes exposes update with --idle-timeout, and create takes --idle-timeout"
   const update = cubes.commands.find((c) => c.name() === "update");
   assert.ok(update, "cubes must expose `update`");
   assert.equal(update.registeredArguments.length, 1, "<cube>");
-  assert.deepEqual(update.options.map((o) => o.long), ["--idle-timeout", "--delete-after"]);
+  assert.ok(update.options.some((o) => o.long === "--idle-timeout"));
+  assert.ok(update.options.some((o) => o.long === "--delete-after"));
   const create = cubes.commands.find((c) => c.name() === "create");
   assert.ok(create?.options.some((o) => o.long === "--idle-timeout"));
 });
@@ -245,7 +246,7 @@ test("`krova cubes update` with no flag is an error and sends nothing", async ()
   };
   const run = await runCli(["cubes", "update", "web"]);
   assert.equal(run.code, 1);
-  assert.match(run.stderr, /nothing to update: pass --idle-timeout <minutes\|off>/);
+  assert.match(run.stderr, /nothing to update: pass at least one of --name, --idle-timeout/);
   assert.equal(requests, 0);
 });
 

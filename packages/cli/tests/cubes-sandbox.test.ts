@@ -475,7 +475,7 @@ test("`cubes update` with both flags checks both before any request, and with ne
 
   const none = await runCli(["cubes", "update", "web"]);
   assert.notEqual(none.code, 0);
-  assert.match(none.stderr, /nothing to update: pass --idle-timeout <minutes\|off> or --delete-after <duration\|off>/);
+  assert.match(none.stderr, /nothing to update: pass at least one of --name, --idle-timeout, --delete-after, /);
 });
 
 test("`cubes update` with both flags sends ONE PATCH with both fields", async () => {
