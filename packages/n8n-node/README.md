@@ -44,7 +44,7 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
-| **List** | Space ID; Return All (default on), or Limit (default 50, at most 100) | List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a `cubes` list and its `pagination`. With Return All off, one request returns up to Limit Cubes | `GET /spaces/{spaceId}/cubes` |
+| **List** | Space ID; Return All (default on, off in a node saved at version 1), or Limit (default 50, at most 100; 10 in a node saved at version 1) | List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a `cubes` list and its `pagination`. With Return All off, one request returns up to Limit Cubes. A List saved before Return All existed is a version 1 node and keeps returning the first 10 Cubes in one item; switch Return All on in the node, or add a new node, to read every page | `GET /spaces/{spaceId}/cubes` |
 | **Get** | Space ID, Cube ID | Retrieve a single Cube by ID | `GET /spaces/{spaceId}/cubes/{cubeId}` |
 | **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
 | **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM. If the Cube has `deleteWhenStopped` on, powering it off deletes it and its disk, so run Get on the Cube first and check it | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |

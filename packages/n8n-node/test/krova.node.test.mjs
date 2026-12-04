@@ -34,7 +34,7 @@ function propertyByName(name) {
 test('node description is well-formed', () => {
 	assert.equal(desc.name, 'krova');
 	assert.equal(desc.displayName, 'Krova Cloud');
-	assert.equal(desc.version, 1);
+	assert.deepEqual(desc.version, [1, 2]);
 	assert.ok(desc.description.length > 0, 'has a description string');
 	assert.equal(desc.icon, 'file:krova.svg');
 	assert.deepEqual(desc.defaults, { name: 'Krova Cloud' });

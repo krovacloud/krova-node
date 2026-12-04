@@ -26,6 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Bug: workflows saved before 0.3.4 changed behavior. 0.3.4 gave Cube **List** a **Return All** that is on by default, and left the node at version 1, so a saved List that stores no Return All started reading every page and returned one item per page of 100 Cubes. In a Space with more than 100 Cubes, the nodes after it then ran once per page. The node is now versioned: version 1 (every saved workflow) defaults **Return All** to off and **Limit** to 10, the API's own page size, so it makes one request and returns the first 10 Cubes as it did before. A node you add now is version 2, with Return All on and Limit 50. A version 1 node that already stored Return All or Limit keeps what it stored. To get Return All on an old node, switch it on in the node, or replace the node with a new one. Nothing else about the node changed.
 - Bug: Cube **List** sent one request, and the API returns 10 Cubes a page, so for a Space with more than 10 Cubes it returned only the first 10. It has **Return All** now, on by default: it reads every page, 100 Cubes at a time, and gives one item per page, each with a `cubes` list and its `pagination` (a Space with up to 100 Cubes still gives one item). With Return All off, **Limit** (default 50, at most 100) sets how many Cubes one request returns.
 - Webhook **Create**'s Events hint suggested `cube.started`, which is not an event Krova sends. It now says `cube.running, cube.stopped`.
 
