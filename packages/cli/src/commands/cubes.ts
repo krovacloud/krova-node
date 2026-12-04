@@ -14,6 +14,8 @@ import {
   promptCreate,
   summarize,
 } from "../lib/create-prompt.js";
+import { importCubeCmd } from "./imports.js";
+import { parseCubeName, parseSize } from "../lib/cube-input.js";
 import { printJSON, printKeyValue, printTable } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
@@ -805,25 +807,8 @@ function appliedUpdateMessages(body: UpdateCubeInput, cube: Cube, id: string): s
   return messages;
 }
 
-/** Parse a `--vcpu`/`--ram`/`--disk` value. `integer` rejects fractions. RAM is parsed as a number here but the server only accepts whole GB, so a fraction is refused by the API. */
-export function parseSize(flag: string, raw: string, integer: boolean): number {
-  // Plain decimal digits only: Number() would also take 0x10, 1e1 and " 5 ".
-  const n = Number(raw);
-  if (!(integer ? /^\d+$/ : /^\d+(\.\d+)?$/).test(raw) || !Number.isFinite(n) || n <= 0) {
-    throw new Error(`${flag} must be a positive ${integer ? "whole number" : "number"}`);
-  }
-  return n;
-}
-
-/** Trim a new Cube name and check it locally: 1 to 64 characters, no control, line-separator or bidi characters. */
-export function parseCubeName(raw: string): string {
-  const name = raw.trim();
-  const length = [...name].length;
-  if (length < 1 || length > 64 || /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u.test(name)) {
-    throw new Error("the new name must be 1 to 64 printable characters");
-  }
-  return name;
-}
+// Moved to lib/cube-input.ts so `cubes import` can share them; re-exported so the names exported from here keep working.
+export { parseCubeName, parseSize };
 
 const RESIZE_DIMENSIONS = [
   { key: "vcpu", label: "vCPU", unit: "" },
@@ -962,6 +947,7 @@ export function cubesCommand(): Command {
   cubes.addCommand(updateCmd());
   cubes.addCommand(renameCmd());
   cubes.addCommand(extendCmd());
+  cubes.addCommand(importCubeCmd());
   cubes.addCommand(resizeCmd());
   cubes.addCommand(setProtectionCmd("protect", true, "Protected"));
   cubes.addCommand(setProtectionCmd("unprotect", false, "Unprotected"));

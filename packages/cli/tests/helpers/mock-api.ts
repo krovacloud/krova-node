@@ -3,8 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
-/** What a test's request handler receives: the request, the response, and the body read so far. */
-export type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void;
+/** What a test's request handler receives: the request, the response, the body as text, and the body's raw bytes. */
+export type Handler = (req: IncomingMessage, res: ServerResponse, body: string, raw: Buffer) => void;
 
 export interface MockApi {
   /** `http://127.0.0.1:<port>/api/v1` */
@@ -18,11 +18,14 @@ export interface MockApi {
 export async function startMockApi(): Promise<MockApi> {
   let handler: Handler = (_req, res) => json(res, 500, { error: "no handler set" });
   const server: Server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
     });
-    req.on("end", () => handler(req, res, body));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      handler(req, res, raw.toString("utf8"), raw);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {

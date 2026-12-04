@@ -6,7 +6,16 @@ import { printJSON } from "../lib/output.js";
 import { getRuntime } from "../lib/runtime.js";
 
 const require = createRequire(import.meta.url);
-const pkg = require("../package.json") as { version: string };
+// The built file is dist/index.js, so package.json is one level up; run from
+// source (tests, `tsx`) this file is src/commands/version.ts, so it is two up.
+function readPackage(): { version: string } {
+  try {
+    return require("../package.json") as { version: string };
+  } catch {
+    return require("../../package.json") as { version: string };
+  }
+}
+const pkg = readPackage();
 
 export const CLI_VERSION = pkg.version;
 
