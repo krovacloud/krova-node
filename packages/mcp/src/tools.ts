@@ -266,7 +266,7 @@ export const TOOLS: ToolDef[] = [
     name: "create_cube",
     title: "Create Cube",
     description:
-      "Create (provision) a new Cube in a Space. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline later.",
+      "Create (provision) a new Cube in a Space, from an OS image or, with snapshotId, from a snapshot or template. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: creating a Cube starts hourly billing. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline later.",
     // Not read-only (mutates + starts billing). `destructiveHint` tells the
     // client to gate this behind human confirmation. Not idempotent: each call
     // provisions a distinct Cube.
@@ -278,7 +278,18 @@ export const TOOLS: ToolDef[] = [
         .string()
         .min(1)
         .max(256)
-        .describe("OS image slug (see the list_images tool for valid values)."),
+        .optional()
+        .describe(
+          "OS image slug (see the list_images tool for valid values). Send this or snapshotId, not both.",
+        ),
+      snapshotId: z
+        .string()
+        .min(1)
+        .max(256)
+        .optional()
+        .describe(
+          "Create the Cube from this snapshot or template (see list_snapshots and list_templates) instead of from an image. The new Cube takes the snapshot's image, so send this or image, not both. The snapshot must be completed and in this Space, and diskGb must be at least what the snapshot needs.",
+        ),
       region: z
         .string()
         .min(1)
@@ -343,10 +354,17 @@ export const TOOLS: ToolDef[] = [
       idleAction: idleActionField,
       labels: labelsField,
     },
-    handler: (client, args, ctx) =>
-      client.cubes.create(resolveSpaceId(args.spaceId, ctx), {
+    handler: (client, args, ctx) => {
+      // The Cube takes its image from a snapshot, so exactly one of the two is sent.
+      if (args.image && args.snapshotId) {
+        throw new Error("Send either image or snapshotId, not both: a snapshot carries its own image.");
+      }
+      if (!args.image && !args.snapshotId) {
+        throw new Error("Send an image or a snapshotId to say what to create the Cube from.");
+      }
+      return client.cubes.create(resolveSpaceId(args.spaceId, ctx), {
         name: args.name,
-        image: args.image,
+        ...(args.snapshotId ? { snapshotId: args.snapshotId } : { image: args.image as string }),
         resources: { vcpu: args.vcpu, ramGb: args.ramGb, diskGb: args.diskGb },
         sshPublicKey: args.sshPublicKey,
         ...(args.region ? { region: args.region } : {}),
@@ -371,7 +389,8 @@ export const TOOLS: ToolDef[] = [
           : {}),
         ...(args.idleAction !== undefined ? { idleAction: args.idleAction } : {}),
         ...(args.labels !== undefined ? { labels: args.labels } : {}),
-      }),
+      });
+    },
   }),
   defineTool({
     name: "extend_cube",
@@ -657,6 +676,15 @@ export const TOOLS: ToolDef[] = [
     },
     handler: (client, args, ctx) =>
       client.snapshots.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.snapshotId),
+  }),
+  defineTool({
+    name: "list_templates",
+    title: "List Templates",
+    description:
+      "List the Space's templates: snapshots kept to create new Cubes from. Pass a template's id as snapshotId to create_cube to create a Cube from it. Includes any template whose source Cube is gone (sourceCubeId is then null).",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField },
+    handler: (client, args, ctx) => client.templates.list(resolveSpaceId(args.spaceId, ctx)),
   }),
   defineTool({
     name: "restore_cube",

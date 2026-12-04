@@ -113,6 +113,7 @@ describe("tool registry", () => {
       "create_snapshot",
       "delete_snapshot",
       "restore_cube",
+      "list_templates",
       "list_tcp_mappings",
       "create_tcp_mapping",
       "delete_tcp_mapping",
