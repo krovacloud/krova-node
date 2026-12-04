@@ -2,6 +2,12 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `krova cubes import` could tell you to start a new import after the import had succeeded. The API claims the import and then assembles the parts before it answers the finish step, so an edge timeout (502 or 524) can arrive after the work is done, and the retry then gets 409 "Import is not in uploading state". Starting a new import at that point would make a second Cube and bill twice. On a 409 the CLI now looks the import up and acts on its real status: provisioning or complete goes on as a success (`--wait` works as before, using the Cube ID from the import); failed or expired shows the server's reason; any other status, or a lookup that fails, shows the status and import id and points to `krova imports get <import-id>`. The CLI says to start a new import only for an import that failed or expired.
+
 ## 0.8.1 (2026-12-04)
 
 ### Fixed

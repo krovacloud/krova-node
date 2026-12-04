@@ -365,6 +365,49 @@ export interface ImportState {
   error: string | null;
 }
 
+/** What to do after the API answered the finish step with 409: go on as if it had succeeded, or stop with this message. */
+export type CompleteConflict = { kind: "continue"; cubeId: string; status: string } | { kind: "stop"; message: string };
+
+/**
+ * The API answers `complete` with 409 ("Import is not in uploading state") when the import is no longer
+ * uploading. That is also what a retry gets after an edge timeout (502, 524) cut off the answer to a `complete`
+ * that had worked: the API had claimed the import and was still assembling the parts. So a 409 is not proof the
+ * import failed. Ask the import for its real status: provisioning or complete means it went through, failed or
+ * expired is reported with the server's reason, and anything else is reported as it is. Starting a new import is
+ * only ever advised for an import that has ended, never for one that is progressing or whose status is unknown,
+ * since that would make a second Cube and bill twice.
+ */
+export async function resolveCompleteConflict(importId: string, get: () => Promise<ImportState>): Promise<CompleteConflict> {
+  let state: ImportState;
+  try {
+    state = await get();
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return {
+      kind: "stop",
+      message: `The API refused the finish step of import ${importId} with 409, which can also mean the import went through, and its status could not be read (${reason}). Do not start a new import yet: look at it with \`krova imports get ${importId}\` first.`,
+    };
+  }
+  const id = state.id || importId;
+  if (state.status === "provisioning" || state.status === "complete") {
+    if (state.cubeId) return { kind: "continue", cubeId: state.cubeId, status: state.status };
+    return {
+      kind: "stop",
+      message: `Import ${id} is ${state.status}, but the API gave no Cube ID for it yet. Do not start a new import: look at it with \`krova imports get ${id}\`.`,
+    };
+  }
+  if (state.status === "failed") {
+    return { kind: "stop", message: `import ${id} failed: ${state.error ?? "no reason given"}. To import the file, start a new \`krova cubes import\`.` };
+  }
+  if (state.status === "expired") {
+    return { kind: "stop", message: `import ${id} expired${state.error ? `: ${state.error}` : ""}. To import the file, start a new \`krova cubes import\`.` };
+  }
+  return {
+    kind: "stop",
+    message: `Import ${id} is ${state.status}: the API refused the finish step with 409 because the import was no longer uploading. Do not start a new import while it is in progress: follow it with \`krova imports get ${id}\`.`,
+  };
+}
+
 export interface WaitForImportOptions {
   /** One look at the import. */
   get: () => Promise<ImportState>;
