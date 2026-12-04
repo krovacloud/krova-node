@@ -183,7 +183,7 @@ export type CreateWebhookInput = NonNullable<
 >["content"]["application/json"];
 
 /** A webhook plus its signing secret. Returned ONLY by {@link KrovaClient.webhooks}.create. */
-export type WebhookWithSecret = Webhook & { secret: string };
+export type WebhookWithSecret = components["schemas"]["WebhookWithSecret"];
 
 /** Default API base URL — the single `servers[0].url` from the OpenAPI spec. */
 export const DEFAULT_BASE_URL = "https://krova.cloud/api/v1";
@@ -1390,9 +1390,7 @@ export class KrovaClient {
         params: { path: { spaceId } },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      return (data as { webhooks?: Webhook[] } | undefined)?.webhooks ?? [];
+      return data?.webhooks ?? [];
     },
 
     /** Get a single webhook endpoint by id. Does NOT include the signing secret. */
@@ -1402,12 +1400,9 @@ export class KrovaClient {
         { params: { path: { spaceId, endpointId } } },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      const body = data as { webhook?: Webhook } | undefined;
-      if (!body?.webhook)
+      if (!data?.webhook)
         throw krovaErrorFrom(response, { error: "Get webhook response had no `webhook`." });
-      return body.webhook;
+      return data.webhook;
     },
 
     /**
@@ -1430,17 +1425,14 @@ export class KrovaClient {
         body,
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      const payload = data as { webhook?: WebhookWithSecret } | undefined;
-      if (!payload?.webhook)
+      if (!data?.webhook)
         throw krovaErrorFrom(response, { error: "Create webhook response had no `webhook`." });
-      if (!payload.webhook.secret)
+      if (!data.webhook.secret)
         throw krovaErrorFrom(response, {
           error:
             "Create webhook response had no `secret` — capture it NOW; it is never returned again.",
         });
-      return payload.webhook;
+      return data.webhook;
     },
 
     /**
@@ -1479,9 +1471,7 @@ export class KrovaClient {
         },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      // The bundled spec does not declare a response body schema for this
-      // path (only `description`); cast to the documented runtime shape.
-      return (data as { deliveries?: WebhookDelivery[] } | undefined)?.deliveries ?? [];
+      return data?.deliveries ?? [];
     },
   };
 
