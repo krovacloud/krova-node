@@ -1,0 +1,2 @@
+# hook.log files are test data here (a process directory written by krova-python), not logs.
+!*.log

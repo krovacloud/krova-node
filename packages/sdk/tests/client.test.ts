@@ -333,6 +333,9 @@ test("list/get/catalog responses are typed (not unknown)", async () => {
     backupOnDelete: false,
     labels: {},
     sandbox: false,
+    // The Cube's in-flight operation and last error are required too (null at rest).
+    operation: null,
+    lastError: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   } satisfies Cube;

@@ -208,6 +208,13 @@ krova snapshots create <cube> --name nightly   # --idempotency-key <key> makes a
 krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk
 krova snapshots rm <cube> <snapshot-id>   # asks first in a terminal; -y/--yes skips the prompt
 
+# Templates: a snapshot you create Cubes from
+krova snapshots template <cube> <snapshot-id>         # mark a snapshot as a template; --off clears the mark
+krova templates list                                   # the Space's templates, with their source Cube
+krova cubes create --name web2 --from-snapshot <snapshot-id> \
+  --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --disk 20   # takes the snapshot's image, so no --image; --disk is optional (default: the source Cube's disk, never smaller)
+krova templates delete <snapshot-id>                   # deletes the template's snapshot (permanent); asks first in a terminal; -y/--yes skips the prompt
+
 # TCP port mappings (expose a Cube port on the host)
 krova tcp list <cube>
 krova tcp add <cube> --port 5432 --whitelist 203.0.113.4/32

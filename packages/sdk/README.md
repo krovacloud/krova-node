@@ -72,7 +72,7 @@ await krova.cubes.restart("space_123", cube.id); // cold restart
 
 ## Authentication
 
-Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`.
+Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube gets `403` with `forbidden_cube_scoped_key` on Space-wide calls such as the template list and set-template, and it may call `getSpace()` and the hosted MCP.
 
 By default the client sends the key as the `X-API-KEY` header (the API's security scheme). If your gateway expects a bearer token instead, pass `authScheme: "bearer"`:
 
@@ -105,7 +105,7 @@ Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL),
 Resolve the `Space` your API key is scoped to — so you don't have to hardcode a `spaceId`:
 
 ```ts
-const space = await krova.getSpace(); // { id, name, tier, createdAt, apiKey }
+const space = await krova.getSpace(); // { id, name, tier, plan, createdAt, apiKey }
 const cubes = await krova.cubes.listAll(space.id);
 
 // When does this key stop working? null = never. `apiKey` itself is null for an OAuth
@@ -261,6 +261,19 @@ const snap = await krova.snapshots.create("space_123", "cube_123", { name: "nigh
 const snaps = await krova.snapshots.list("space_123", "cube_123");
 await krova.cubes.restore("space_123", "cube_123", snap.id); // replace the disk from a snapshot
 await krova.snapshots.delete("space_123", "cube_123", snap.id);
+
+// Templates: a snapshot you create Cubes from
+await krova.snapshots.setTemplate("space_123", "cube_123", snap.id, true); // false clears it
+const templates = await krova.templates.list("space_123");
+const fromTemplate = await krova.cubes.create("space_123", {
+  name: "worker-2",
+  snapshotId: snap.id, // instead of `image` (both throws a TypeError): the Cube takes the snapshot's image
+  resources: { vcpu: 1, ramGb: 1 }, // diskGb is optional here: it defaults to the source Cube's disk, never smaller
+  sshPublicKey: "ssh-ed25519 AAAA...",
+});
+// No templates DELETE route: this calls the snapshot DELETE of the template's source Cube.
+await krova.templates.delete("space_123", templates[0]); // or (space, sourceCubeId, snapshotId)
+// A template belongs to the Cube it was made from and goes when that Cube is deleted.
 
 // TCP port mappings (expose a Cube port on the host)
 const mapping = await krova.tcpMappings.create("space_123", "cube_123", {
@@ -466,11 +479,97 @@ try {
 }
 ```
 
-- `run(command, { cwd?, env?, timeoutMs?, stdin? })` returns `{ stdout, stderr, exitCode, signal? }`. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`.
+- `run(command, { cwd?, env?, timeoutMs?, stdin?, onStdout?, onStderr? })` returns `{ stdout, stderr, exitCode, signal? }`. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`. `signal` is the name ssh2 reports, such as `SIGTERM`.
 - The connection is verified against the Cube's host keys from `krova.cubes.ssh()`. A key that does not match, or a Cube with no keys captured yet, throws `HostKeyMismatchError`. If you keep your own pinned keys, pass them as `hostKeys`. There is no option to skip the check.
 - Your key is used for the connection and never logged or stored by the SDK. An encrypted key takes `passphrase`.
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
 - File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files.
+
+### Live output
+
+`run` still returns everything once the command ends. Pass `onStdout` and `onStderr` to see each piece as it arrives; the returned result is the same as without them.
+
+```ts
+const { exitCode } = await shell.run("npm test", {
+  cwd: "/srv/app",
+  onStdout: (chunk) => process.stdout.write(chunk),
+  onStderr: (chunk) => process.stderr.write(chunk),
+});
+```
+
+A chunk is a string, decoded as UTF-8, and a character that a chunk boundary cuts in two is held back until it is whole. If a callback throws, the channel is closed and `run` rejects with that error.
+
+`spawn` starts a command and returns its streams while it runs:
+
+```ts
+const proc = await shell.spawn(["python3", "-u", "-"], { cwd: "/srv" });
+proc.stdout.on("data", (b) => process.stdout.write(b));
+proc.stderr.resume(); // read both streams, or a command that writes a lot stalls
+await proc.write("print('hi')\n");
+proc.closeStdin();
+const { exitCode, signal } = await proc.wait();
+```
+
+- `stdout` and `stderr` are Node `Readable` streams of bytes. `write(data)` and `closeStdin()` feed stdin. `wait()` resolves with `{ exitCode, signal? }` when the command has exited.
+- `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. `kill` works after `closeStdin()` too, and does nothing once the command has ended.
+- A spawned command lives as long as the connection. For work that must outlive it, use `shell.processes`.
+
+### Background processes
+
+`shell.processes` runs commands that keep running after the connection closes, and lets a client that dropped read the output again from where it stopped. Each process runs under `setsid nohup` and keeps `out`, `err`, `pid`, `exit` and `name` files in `~/.krova/proc/<id>/` on the Cube (the directory is mode 0700; the start time is the `pid` file's modification time). The Python SDK uses the same layout, so either one can read what the other started.
+
+```ts
+const { id } = await shell.processes.start("make -j4 all", { name: "build", cwd: "/srv/app" });
+await shell.close(); // the build keeps running
+
+// later, from a new connection
+const shell2 = await connectCube(krova, spaceId, cubeId, { privateKey });
+let offset = 0;
+for await (const chunk of shell2.processes.logs(id, { follow: true, offset })) {
+  process.stdout.write(chunk.text);
+  offset = chunk.offset; // keep it to resume if this connection drops too
+}
+const { exitCode } = await shell2.processes.wait(id);
+```
+
+| Method | Returns |
+| --- | --- |
+| `start(command, { name?, cwd?, env?, onExit?, waitForPort? })` | `{ id, pid }`. `id` is made by the SDK (`p` and 12 hex digits). A string command is run by `sh -c`; `cwd` and `env` are quoted as for `run`. `onExit` and `waitForPort` are below |
+| `waitForPort(port, { host?, timeoutMs? })` | resolves once something listens on the port inside the Cube; see "Wait until a port is up" |
+| `list()` | every process on the Cube, oldest first: `{ id, name, pid, running, exitCode, startedAt, hook? }` |
+| `get(id)` | one process, as in `list` |
+| `logs(id, { stream?, offset?, limitBytes?, follow? })` | without `follow`, `{ text, offset }` for what is there now (`stream` is `"out"`, the default, or `"err"`). With `follow: true`, an async iterable of `{ text, offset }` that ends once the process has exited and its output is read. `offset` is a byte offset, and the one in each chunk is where to resume |
+| `wait(id, { timeoutMs? })` | the final process info once it has ended. Rejects with `WaitTimeoutError` after `timeoutMs`; the process keeps running |
+| `kill(id, signal = "TERM")` | `true` when a signal was sent to the process's whole group, `false` when it had already ended. Takes a name such as `TERM`, `KILL` or `HUP` |
+| `remove(id)` | deletes a finished process's directory and logs. Throws `ProcessRunningError` while it runs |
+
+- `exitCode` above 128 is a signal, as in a shell: `143` is `TERM`, `137` is `KILL`. It is `null` while the process runs, and also when it was killed from outside `processes.kill` so hard that nothing could write one (a `kill -9` over plain SSH, or a Cube restart).
+- Every id must be `p` and 12 lowercase hex digits (what `start` returns), checked before anything is sent, and every argument reaches the Cube quoted with `shellQuote`. An unknown id throws `ProcessNotFoundError`. A `~/.krova/proc` or process directory that is a symbolic link is refused.
+- The command runs with the Cube's own umask. It ignores `HUP`, `INT` and `QUIT` (it runs under `nohup` as a background job), so stop it with `TERM` or `KILL`. The shell that runs the command stays until the program has ended and reports the program's own status, so a program that handles `USR1` or `TERM` keeps being tracked (it is not reported as ended while it is still running or cleaning up), and one that ignores `TERM` stays running until `KILL`.
+- The Cube needs `setsid` (util-linux and busybox have it) and a POSIX `sh`. A Cube restart ends its processes; their files stay until you `remove` them.
+
+#### Exit webhook
+
+`start(command, { onExit: { url, secret? } })` makes the process tell you when it ends. After the wrapper on the Cube has written `exit`, it sends one HTTPS `POST` of this JSON to `url` (`http://` is accepted only for `localhost` and `127.0.0.1`; no `@` in the part before the host, so no `user:pass@`, `user@` or `example.com@evil.example`; a redirect is never followed):
+
+```json
+{ "type": "process.exited", "processId": "p1a2b3c4d5e6f", "name": "build", "exitCode": 143, "signal": "TERM",
+  "startedAt": "2026-12-04T10:00:00Z", "exitedAt": "2026-12-04T10:05:00Z", "cubeHostname": "my-cube" }
+```
+
+The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited`, `X-Krova-Delivery: <processId>`, `User-Agent: krova-process-hook` and, when you gave a `secret`, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`. That is the scheme Krova's own webhooks use, so verify it with `@krovacloud/webhook` on the raw body: `verifyKrovaWebhook({ payload: rawBody, signature: headers["x-krova-signature"], secret })`.
+
+- `name` is `null` when the process has none. `signal` is the last of `TERM`, `KILL`, `ABRT`, `ALRM`, `FPE`, `ILL`, `PIPE`, `SEGV`, `USR1` and `USR2` that `processes.kill` was asked to send, else `null`. It says what was requested, not that it ended the process: a command that handles `USR1` and exits later on its own reports `signal: "USR1"` with its own exit code. A program that exits with 143 by itself is `exitCode: 143, signal: null`. `startedAt` and `exitedAt` are to the second.
+- The wrapper on the Cube survives every one of those signals except `KILL` (it traps them), so it records the command's real exit code (128 plus the number if the signal killed it) and sends the webhook itself. A command that handles the signal keeps running, with no exit and no webhook. `KILL` ends the wrapper too, so `kill` writes exit code `137` and starts the delivery itself.
+- Delivery uses `curl` (run with `-q -g`: no `~/.curlrc`, no URL globbing), else GNU `wget` (only if `wget --version` says GNU Wget; BusyBox wget is never used), else `python3`, on the Cube. `wget` and `python3` run under `timeout 12` when `timeout` exists. It logs `tool=none` and gives up if there is no usable tool. It tries up to 3 times, 1 s and then 5 s apart, with a 10 s limit each, never following a redirect, and then gives up. Each attempt is a line in `~/.krova/proc/<id>/hook.log`: `attempt=1 tool=curl status=500 at=1796400000` (`status=-` when nothing answered, `at` in epoch seconds), then `gave_up at=<epoch>` after the last failed one. With a secret, if the Cube has no `od`, `sha256sum` or `date`, nothing is sent and the log gets `attempt=1 tool=none status=- at=<epoch> reason=missing_<tool>` and `gave_up at=<epoch>`. `get` and `list` show the log as `hook: { delivered, status, attempts }` (`delivered` when the last attempt got a 2xx), only for a process started with `onExit`.
+- On the Cube, `hook.url` holds the URL and `hook` the secret (both 0600, in the 0700 process directory). When delivery is over, delivered or given up, both are deleted; `hook.log` stays. The URL and the secret travel on the SSH channel's standard input, never on a command line, so `ps` never shows them. The secret is 1 to 4096 bytes of text. The signature is computed on the Cube in plain `sh` from `sha256sum` and `od`, with no key on any command line. The signature carries a timestamp that the verifier checks within 5 minutes, so the Cube's clock must be within 5 minutes of the receiver's for it to verify. The delivery script is the same text the Python SDK uses, and a process started by either SDK reads the same in the other.
+- `remove` refuses (`ProcessRunningError`) while the webhook may still be on its way: the process has exited, a hook was set, `hook.log` has neither a 2xx attempt nor `gave_up`, and `exit` is under 120 seconds old, so a sender that died cannot block `remove` for good.
+
+#### Wait until a port is up
+
+`start(command, { waitForPort: { port, host?, timeoutMs? } })` returns only once something listens on the port inside the Cube, and `processes.waitForPort(port, { host?, timeoutMs? })` does the same for a process started elsewhere. One remote script reads `/proc/net/tcp` and `/proc/net/tcp6` for a LISTEN socket every 250 ms, so a long wait is still one SSH command and needs no extra package. `port` is 1 to 65535, `host` is an IPv4 address or `"localhost"` (default `"127.0.0.1"`; a socket bound to every address, on IPv4 or IPv6, counts, and for `127.0.0.1` so does one on `::1`), and `timeoutMs` defaults to 60000 (it must be under 2147468648, about 24 days, or it throws a `TypeError`).
+
+It rejects with `PortWaitTimeoutError` when the time runs out (`reason: "timeout"`) or when the process ends first (`reason: "process-exited"`, with its `exitCode` and the last 4 KB of its `stderr`); the error also has `port`, `host`, `timeoutMs` and, from `start`, `processId`. The process is not killed: with `start` the error's `processId` is how you reach it.
 
 ## Configuration
 

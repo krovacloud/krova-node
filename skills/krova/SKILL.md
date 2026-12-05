@@ -23,7 +23,7 @@ A Cube is a full Linux machine with its own kernel, passwordless `sudo` for its 
 - There is no tool that runs a command or reads a file inside a Cube. Run commands over SSH from your own shell. Call `get_cube_ssh` for the host, port and login user, and never guess the user (it can be `ubuntu`, `debian` or `root`). That user has passwordless sudo.
 - If you have no shell, you cannot run anything on the Cube. Say so and hand the user the SSH details instead.
 - Snapshots are disk snapshots. They do not capture running processes or memory.
-- No tool creates a new Cube from a snapshot. `restore_cube` only replaces the disk of the Cube the snapshot came from. For a fresh machine per run, create a new Cube.
+- `restore_cube` replaces the disk of the Cube the snapshot came from. To get a new Cube from a snapshot or template, pass its id as `snapshotId` to `create_cube` instead of `image` (never both): the new Cube takes the snapshot's image, and `diskGb` is optional: it defaults to the source Cube's disk and cannot be smaller. `list_templates` lists the templates; no MCP tool makes or deletes one.
 
 ## Launch a Cube for a task
 
@@ -46,7 +46,7 @@ Name Cubes after the task so the user can tell them apart in `list_cubes`.
 
 ## One clean machine per run
 
-Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. Do not describe snapshots as a way to clone a Cube, because the tools cannot do that.
+Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new billable Cube, so confirm it like any other create.
 
 ## Cost and cleanup
 

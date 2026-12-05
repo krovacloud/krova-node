@@ -10,6 +10,7 @@ import { domainsCommand } from "./commands/domains.js";
 import { importsCommand } from "./commands/imports.js";
 import { loginCommand } from "./commands/login.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
+import { templatesCommand } from "./commands/templates.js";
 import { mysqlCommand, psqlCommand, redisCommand } from "./commands/dbclients.js";
 import { cpCommand, execCommand } from "./commands/exec.js";
 import { sshCommand } from "./commands/ssh.js";
@@ -62,6 +63,7 @@ export function buildProgram(): Command {
   program.addCommand(domainsCommand());
   program.addCommand(importsCommand());
   program.addCommand(snapshotsCommand());
+  program.addCommand(templatesCommand());
   program.addCommand(backupsCommand());
   program.addCommand(tcpCommand());
   program.addCommand(sshCommand());

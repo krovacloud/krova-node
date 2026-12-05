@@ -96,6 +96,8 @@ export const KEY_CANDIDATE_FILES = ["id_ed25519.pub", "id_rsa.pub"] as const;
 export interface CreateGiven {
   name?: string;
   image?: string;
+  /** Create from this snapshot or template; the Cube takes the snapshot's image, so no image is asked for. */
+  snapshotId?: string;
   sshKey?: string;
   region?: string;
   vcpu?: string;
@@ -105,12 +107,16 @@ export interface CreateGiven {
 
 export interface CreateAnswers {
   name: string;
-  image: string;
+  /** Set unless the Cube is created from a snapshot. */
+  image?: string;
+  /** Set when the Cube is created from a snapshot or template. */
+  snapshotId?: string;
   sshKey: string;
   region?: string;
   vcpu: string;
   ram: string;
-  disk: string;
+  /** Unset when the Cube is created from a snapshot and no size was given: the API uses the source Cube's disk. */
+  disk?: string;
 }
 
 export interface PromptDeps {
@@ -284,25 +290,38 @@ async function askSshKey(io: PromptIO, keyFiles: KeyFiles): Promise<string> {
 export async function promptCreate(given: CreateGiven, deps: PromptDeps): Promise<CreateAnswers> {
   const { io, catalog, keyFiles } = deps;
   const name = given.name ?? (await askName(io));
-  const image = given.image ?? (await askImage(io, catalog));
+  // A snapshot carries its own image, so there is nothing to ask.
+  const image = given.snapshotId ? undefined : (given.image ?? (await askImage(io, catalog)));
   const region = given.region ?? (await askRegion(io, catalog));
   const vcpu = given.vcpu ?? (await askSize(io, "vCPUs", DEFAULT_RESOURCES.vcpu));
   const ram = given.ram ?? (await askSize(io, "RAM in GB", DEFAULT_RESOURCES.ram));
-  const disk = given.disk ?? (await askSize(io, "Disk in GB", DEFAULT_RESOURCES.disk));
+  // From a snapshot the disk is the source Cube's unless a size was given, so it is not asked.
+  const disk =
+    given.disk ??
+    (given.snapshotId ? undefined : await askSize(io, "Disk in GB", DEFAULT_RESOURCES.disk));
   const sshKey = given.sshKey ?? (await askSshKey(io, keyFiles));
-  return { name, image, sshKey, ...(region ? { region } : {}), vcpu, ram, disk };
+  return {
+    name,
+    ...(image ? { image } : {}),
+    ...(given.snapshotId ? { snapshotId: given.snapshotId } : {}),
+    sshKey,
+    ...(region ? { region } : {}),
+    vcpu,
+    ram,
+    ...(disk !== undefined ? { disk } : {}),
+  };
 }
 
 /** One line that says what is about to be created. */
 export function summarize(
-  a: Pick<CreateAnswers, "name" | "image" | "region" | "vcpu" | "ram" | "disk">,
+  a: Pick<CreateAnswers, "name" | "image" | "snapshotId" | "region" | "vcpu" | "ram" | "disk">,
 ): string {
   const parts = [
-    a.image,
+    a.snapshotId ? `from snapshot ${a.snapshotId}` : a.image,
     a.region ? `region ${a.region}` : "region chosen by Krova",
     `${a.vcpu} vCPU`,
     `${a.ram} GB RAM`,
-    `${a.disk} GB disk`,
+    a.disk === undefined ? "disk from the source Cube" : `${a.disk} GB disk`,
   ];
   return `Create cube "${a.name}" (${parts.join(", ")})`;
 }
