@@ -299,7 +299,7 @@ export interface paths {
         };
         /**
          * Resolve the space this API key is scoped to
-         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug; `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left.
+         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug; `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, and `includedUsageRemainingUsd` is always null for it.
          */
         get: {
             parameters: {
@@ -320,6 +320,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -612,6 +613,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -658,6 +660,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
                 /** @description The backup is not complete yet */
                 409: {
@@ -693,7 +696,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -731,6 +734,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -795,12 +799,15 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a Cube */
+        /**
+         * Create a Cube
+         * @description Creates a Cube from an image, or from a snapshot when you send `snapshotId` (then send no `image`). A Cube created from a snapshot is provisioned like any other Cube and answers 201 with the same Cube object; it starts from the snapshot's disk contents and its own fresh SSH host keys, and your `sshPublicKey` is installed on it.
+         */
         post: {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -831,8 +838,9 @@ export interface paths {
                          * @enum {string}
                          */
                         idleAction?: "stop" | "delete";
-                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
+                        /** @description The image to boot, from GET /images. Required unless you send `snapshotId`; sending both is a 400, because a Cube created from a snapshot always boots the snapshot's image. */
                         image?: string;
                         /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
                         labels?: {
@@ -842,13 +850,14 @@ export interface paths {
                         /** @description Region slug from /v1/regions (optional). */
                         region?: string;
                         resources: {
+                            /** @description Disk size in GB. Required unless you send `snapshotId`. With `snapshotId` it defaults to the source Cube's disk and can't be smaller than that (a disk can grow, never shrink); a smaller value is a 400. */
                             diskGb?: number;
                             ramGb: number;
                             vcpu: number;
                         };
                         /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
                         sandbox?: boolean;
-                        /** @description Create the Cube from a completed snapshot in this Space instead of from an image. The new Cube takes the snapshot's image, so sending image as well is a 400 (validation_error), and image is optional when snapshotId is given. resources.diskGb is optional too: it defaults to the source Cube's disk and can't be smaller. Needs the same permission as a normal create, plus access to the snapshot's source Cube. Idempotency-Key works as on a normal create. */
+                        /** @description The id of a completed snapshot to create the Cube from, instead of from a fresh image. The new Cube boots the snapshot's image with the snapshot's disk contents, so `image` can't be sent with it (400). `resources.diskGb` is optional and can't be smaller than the source Cube's disk. `userData` can't be sent with it (400), because the new Cube starts from the snapshot's disk and never runs it. The snapshot must be in this space and `complete` (422 if not; 404 if it isn't in this space). A clone reads the source Cube's disk, so the caller needs `cube.manage` as well as `cube.create` (403 without it), and access to the snapshot's source Cube. A source Cube that Krova has suspended can't be cloned (403). The plan, create-rate and credit checks of a normal create apply, and `Idempotency-Key` works as on a normal create. The new Cube's `sshUser` is the source Cube's. Any snapshot can be the source; mark a manual one as a template with PATCH .../snapshots/{snapshotId} to find it again with GET /spaces/{spaceId}/templates. */
                         snapshotId?: string;
                         /** @description SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com. */
                         sshPublicKey: string;
@@ -857,7 +866,7 @@ export interface paths {
                          * @default false
                          */
                         terminationProtection?: boolean;
-                        /** @description cloud-init script (max 16 KB, optional). */
+                        /** @description cloud-init script (max 16 KB, optional). Can't be sent with `snapshotId` (400): a Cube created from a snapshot starts from the snapshot's disk and never runs it. */
                         userData?: string;
                     };
                 };
@@ -876,7 +885,33 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
+                /** @description You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube), a plan limit or a safety check refused it, or, with `snapshotId`, the source Cube is suspended. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description With `snapshotId`: the snapshot is not in this space, or its Cube can't be found. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The Cube can't be created: with `snapshotId`, the snapshot is not `complete`; on any create, the space has insufficient credits (the body carries `required` and `available`) or no host has room. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
@@ -1053,6 +1088,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
             };
         };
@@ -1082,6 +1118,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
                 /** @description The upload has already finished, so the import can no longer be canceled */
                 409: {
@@ -1237,11 +1274,17 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Delete a Cube (asynchronous) */
+        /**
+         * Delete a Cube (asynchronous)
+         * @description Queues the deletion of the Cube and its disk. The Cube moves to `stopping` at once and is removed by a background job. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The Cube is looked up before the `Idempotency-Key` is, so a retry sent after the job has finished is a 404, not a replay of the first 200: treat that 404 as the delete having completed.
+         */
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
                 path: {
                     spaceId: string;
                     cubeId: string;
@@ -1257,6 +1300,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
                             success: boolean;
                         };
                     };
@@ -1286,6 +1331,7 @@ export interface paths {
                         };
                     };
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -1321,7 +1367,7 @@ export interface paths {
                          * @enum {string}
                          */
                         idleAction?: "stop" | "delete";
-                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
                         labels?: {
@@ -1406,7 +1452,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1503,6 +1549,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -1741,18 +1788,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Power off a running Cube */
+        /**
+         * Power off a running Cube
+         * @description Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: "power_off_in_progress"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off.
+         */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
                 path: {
                     spaceId: string;
                     cubeId: string;
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Skip the graceful shutdown wait and kill the Cube's process at once.
+                         * @default false
+                         */
+                        force?: boolean;
+                    };
+                };
+            };
             responses: {
                 /** @description Power off queued */
                 200: {
@@ -1761,11 +1824,40 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
                             success: boolean;
                         };
                     };
                 };
+                /** @description The body is not a JSON object, carries a field other than `force`, or `force` is not a boolean. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 404: components["responses"]["NotFound"];
+                /** @description The Cube is not running, it is being moved to another server, or `force` was sent while a power-off is already queued or running for it (`code: "power_off_in_progress"`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description Present only when `force` met a power-off that is already queued or running.
+                             * @enum {string}
+                             */
+                            code?: "power_off_in_progress";
+                            /** @example A power-off is already queued or running for this Cube. Wait for it to finish, then force a stop if the Cube is still running. */
+                            error: string;
+                        };
+                    };
+                };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -1792,7 +1884,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1869,6 +1961,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -1889,12 +1982,15 @@ export interface paths {
         put?: never;
         /**
          * Restart a running Cube
-         * @description Cold-restarts the Cube: the hypervisor process is stopped and relaunched, so the Cube boots against the host's current kernel. This is how a Cube picks up a refreshed guest kernel after a platform image update — a `reboot` issued inside the Cube cannot do it, because the kernel is supplied externally by the host. Disk state is preserved; only the kernel changes. Cube must be `running` (a stopped Cube already picks up the latest kernel when started). Concurrent restarts of the same Cube are rejected with 409 rather than queued twice.
+         * @description Cold-restarts the Cube: the hypervisor process is stopped and relaunched, so the Cube boots against the host's current kernel. This is how a Cube picks up a refreshed guest kernel after a platform image update — a `reboot` issued inside the Cube cannot do it, because the kernel is supplied externally by the host. Disk state is preserved; only the kernel changes. Cube must be `running` (a stopped Cube already picks up the latest kernel when started). Concurrent restarts of the same Cube are rejected with 409 rather than queued twice. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
                 path: {
                     spaceId: string;
                     cubeId: string;
@@ -1910,6 +2006,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
                             /** @description The id of the queued restart job. */
                             jobId: string;
                             success: boolean;
@@ -1924,6 +2022,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -1942,11 +2041,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore a Cube from a snapshot */
+        /**
+         * Restore a Cube from a snapshot
+         * @description Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted.
+         */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
                 path: {
                     spaceId: string;
                     cubeId: string;
@@ -1968,11 +2073,28 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
                             success: boolean;
                         };
                     };
                 };
                 404: components["responses"]["NotFound"];
+                /** @description The snapshot is not complete, or the Cube is not `running` or `stopped` (the `error` says which); or the Idempotency-Key was already used for a different request (`code: idempotency_key_reused`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code?: "idempotency_key_reused";
+                            /** @example Snapshot must be complete to restore. Current status: creating */
+                            error: string;
+                        };
+                    };
+                };
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -2020,7 +2142,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2048,6 +2170,7 @@ export interface paths {
                         };
                     };
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2067,7 +2190,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a snapshot */
+        /**
+         * Delete a snapshot
+         * @description Deletes the snapshot, a template included. A template is deleted with this route too.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -2097,7 +2223,10 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** Mark a snapshot as a template, or clear the mark */
+        /**
+         * Mark a snapshot as a template, or clear the mark
+         * @description A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.manage` permission. Only a `complete`, manual snapshot can become a template: an automatic snapshot is refused with 422 and `code: "snapshot_not_manual"` (pin it in the dashboard first), and one that is not complete is refused with 422. Sending the value the snapshot already has changes nothing and returns it. Clearing the mark needs no particular status. An API key limited to one Cube cannot set or clear the mark, because templates are shared across the Space: it gets 403 with the code `forbidden_cube_scoped_key`.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -2112,12 +2241,13 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description True to mark the snapshot as a template, false to clear the mark. Anything other than a boolean is a 400. */
                         isTemplate: boolean;
                     };
                 };
             };
             responses: {
-                /** @description Updated snapshot */
+                /** @description The snapshot, as it is now */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2128,7 +2258,26 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
+                /** @description The snapshot can't become a template: it is automatic (`code: "snapshot_not_manual"`; pin it first), or it is not complete. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description Present only when the snapshot is automatic.
+                             * @enum {string}
+                             */
+                            code?: "snapshot_not_manual";
+                            /** @example Only manual snapshots can be templates. Pin it first. */
+                            error: string;
+                        };
+                    };
+                };
+                429: components["responses"]["RateLimited"];
             };
         };
         trace?: never;
@@ -2278,7 +2427,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. */
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2328,6 +2477,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2396,11 +2546,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a stopped Cube */
+        /**
+         * Start a stopped Cube
+         * @description Queues a start: the Cube cold-boots. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end.
+         */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
                 path: {
                     spaceId: string;
                     cubeId: string;
@@ -2416,11 +2572,14 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
                             success: boolean;
                         };
                     };
                 };
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2437,7 +2596,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the Space's templates */
+        /**
+         * List snapshot templates
+         * @description The space's templates, newest first, as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark or delete one, use the snapshot routes with its `sourceCubeId`.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -2449,7 +2611,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Template list, newest first, not paged */
+                /** @description Template list */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2460,6 +2622,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -2500,6 +2663,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -2537,6 +2701,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["BadRequest"];
+                403: components["responses"]["Forbidden"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2577,6 +2742,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -2605,6 +2771,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2647,6 +2814,7 @@ export interface paths {
                         };
                     };
                 };
+                403: components["responses"]["Forbidden"];
             };
         };
         put?: never;
@@ -2777,7 +2945,9 @@ export interface components {
          *       "image": "ubuntu-24.04",
          *       "labels": {},
          *       "lastActiveAt": "2026-01-01T00:05:00Z",
+         *       "lastError": null,
          *       "name": "my-cube",
+         *       "operation": null,
          *       "publicIpv4": null,
          *       "resources": {
          *         "diskGb": 5,
@@ -2816,7 +2986,7 @@ export interface components {
              * @enum {string}
              */
             idleAction: "stop" | "delete";
-            /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open and its CPU stays under 5% busy with a 5-minute load average under 0.1. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". */
+            /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". */
             idleTimeoutMinutes: number | null;
             image: string;
             /** @description The Cube's labels as key/value pairs. An empty object when it has none. */
@@ -2825,10 +2995,18 @@ export interface components {
             };
             /**
              * Format: date-time
-             * @description ISO8601 timestamp of the last time Krova saw the Cube active (a web terminal or SSH session open, or CPU at or above 5% busy, or a 5-minute load average at or above 0.1). Null until the idle check has recorded one.
+             * @description ISO8601 timestamp of the last time Krova saw the Cube active (a web terminal or SSH session open, or CPU at or above 5% busy, or a 5-minute load average at or above 0.1, or the keep-awake file in place, or network traffic). Null until the idle check has recorded one.
              */
             lastActiveAt: string | null;
+            /** @description Why the Cube is in the error state, or null when it is not. code is one of delete_failed (a delete was asked for and Krova could not finish it), create_failed (the Cube has no recorded start), recovering (it ran before and Krova may start it again on its own, which is not a promise) or recovery_failed (the automatic attempts are used up, or the Cube is suspended). message is a short sentence you can show to a person. It clears by itself when the Cube recovers, and Krova keeps no history of past errors in this field. Match on code, not on message, which can be reworded. */
+            lastError: {
+                /** @enum {string} */
+                code: "delete_failed" | "create_failed" | "recovering" | "recovery_failed";
+                message: string;
+            } | null;
             name: string;
+            /** @description What the Cube is doing while it is between states, or null when it is at rest. "creating" is its first boot, "starting" a boot after it has run before, "stopping" a power-off, "resizing" a live resize with the Cube still running, "moving" a move to another server (the Cube can still read running), and "deleting" a delete that is running. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. "stopping" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it. */
+            operation: ("creating" | "starting" | "stopping" | "resizing" | "moving" | "deleting") | null;
             publicIpv4: string | null;
             resources: {
                 diskGb: number;
@@ -3076,30 +3254,37 @@ export interface components {
         };
         /**
          * @example {
+         *       "completedAt": "2026-01-01T00:00:00Z",
          *       "createdAt": "2026-01-01T00:00:00Z",
          *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
          *       "id": "zq1l7vb3ndm5k0cx8ahs2ypr",
+         *       "isTemplate": false,
          *       "kind": "manual",
          *       "name": "nightly",
          *       "sizeBytes": 1073741824,
+         *       "sourceCubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "spaceId": "ck9w3p0n5h2rj8t4yq6dbxe7",
          *       "status": "complete"
          *     }
          */
         Snapshot: {
-            /** Format: date-time */
-            completedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the snapshot finished, or null while it is still pending.
+             */
+            completedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             cubeId: string;
             id: string;
-            /** @description True when the snapshot is a template: a snapshot kept for creating new Cubes from. Retention and automatic pruning never remove a template. */
+            /** @description True when the snapshot is a template: a starting point for new Cubes (send its id as `snapshotId` on POST /spaces/{spaceId}/cubes). Retention never removes a template. Change it with PATCH .../snapshots/{snapshotId}. */
             isTemplate: boolean;
             kind: string;
             name: string;
             sizeBytes: number | null;
-            /** @description The Cube the snapshot was taken from. Always set: a template is deleted together with its source Cube. */
+            /** @description The Cube the snapshot was taken from. Always set, and the same as `cubeId`: a snapshot, a template included, is deleted with its Cube. */
             sourceCubeId: string;
-            spaceId?: string;
+            spaceId: string;
             status: string;
         };
         /**
@@ -3277,13 +3462,34 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Authenticated but lacks the required permission */
+        /** @description Authenticated but lacks the required permission. An API key limited to one Cube gets this on every route outside that Cube other than the Cube list and `GET /space`, with the code `forbidden_cube_scoped_key` and the message `This API key is limited to one Cube.`; another Cube answers 404 `Cube not found` instead. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/json": components["schemas"]["Error"];
+                "application/json": {
+                    /**
+                     * @description Present when the API key is limited to one Cube and the route is outside it.
+                     * @enum {string}
+                     */
+                    code?: "forbidden_cube_scoped_key";
+                    error: string;
+                };
+            };
+        };
+        /** @description The Idempotency-Key was already used for a different request: another method, path (route or Cube), caller or body. Nothing ran. Send a new key for a new request; the original request still replays under the old key. */
+        IdempotencyKeyReused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    code: "idempotency_key_reused";
+                    /** @example Idempotency-Key was already used for a different request */
+                    error: string;
+                };
             };
         };
         /** @description Resource not found */

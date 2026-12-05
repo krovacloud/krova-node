@@ -72,7 +72,7 @@ await krova.cubes.restart("space_123", cube.id); // cold restart
 
 ## Authentication
 
-Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`.
+Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube gets `403` with `forbidden_cube_scoped_key` on Space-wide calls such as the template list and set-template, and it may call `getSpace()` and the hosted MCP.
 
 By default the client sends the key as the `X-API-KEY` header (the API's security scheme). If your gateway expects a bearer token instead, pass `authScheme: "bearer"`:
 
@@ -105,7 +105,7 @@ Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL),
 Resolve the `Space` your API key is scoped to — so you don't have to hardcode a `spaceId`:
 
 ```ts
-const space = await krova.getSpace(); // { id, name, tier, createdAt, apiKey }
+const space = await krova.getSpace(); // { id, name, tier, plan, createdAt, apiKey }
 const cubes = await krova.cubes.listAll(space.id);
 
 // When does this key stop working? null = never. `apiKey` itself is null for an OAuth
