@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { KrovaClient } from "@krovacloud/sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpConfig } from "./config.js";
+import { SSH_KEY_TOOL_NAMES } from "./cube-tools.js";
 import { runTool, TOOLS, type ToolContext } from "./tools.js";
 
 const pkg = createRequire(import.meta.url)("../package.json") as { version: string };
@@ -34,6 +35,8 @@ export function createServer(client: KrovaClient, config: McpConfig): McpServer 
   };
 
   for (const tool of TOOLS) {
+    // No SSH key configured: do not advertise the tools that would only answer "not set up".
+    if (SSH_KEY_TOOL_NAMES.has(tool.name) && !config.sshKeyFile) continue;
     server.registerTool(
       tool.name,
       {

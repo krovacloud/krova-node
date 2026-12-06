@@ -136,12 +136,12 @@ The server is configured entirely through environment variables:
 | `KROVA_API_KEY` | **yes** | Your Krova Cloud API key (`kro_...`). Scoped to a Space; inherits the permissions of the membership that created it. |
 | `KROVA_SPACE_ID` | no | A default Space id, so Cube tools can omit `spaceId`. |
 | `KROVA_BASE_URL` | no | Override the API base URL (defaults to the Krova Cloud production API). |
-| `KROVA_SSH_KEY_FILE` | no | Path of a private key file whose public key is in the Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`, `cube_read_file`, `cube_write_file`, `cube_list_files`, `cube_remove_file`) log in with it. Without it they answer with how to set it up. The file must not be readable by other users (`chmod 600`). The key is never a tool input and never appears in a result. |
+| `KROVA_SSH_KEY_FILE` | no | Path of a private key file whose public key is in the Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`, `cube_read_file`, `cube_write_file`, `cube_list_files`, `cube_remove_file`) log in with it. Without it the server does not list those five tools (so a server that is given an API credential and no key, such as a hosted one, never offers them). The file must not be readable by other users (`chmod 600`). The key is never a tool input and never appears in a result. |
 | `KROVA_SSH_KEY_PASSPHRASE` | no | The passphrase of an encrypted `KROVA_SSH_KEY_FILE`. |
 
 ## Tools
 
-All 45 tools, their parameters, and what they do. Every tool's `spaceId` is optional when `KROVA_SPACE_ID` is set.
+All 45 tools (40 when `KROVA_SSH_KEY_FILE` is not set, see below), their parameters, and what they do. Every tool's `spaceId` is optional when `KROVA_SPACE_ID` is set.
 
 | Tool | Parameters | Description |
 | --- | --- | --- |
