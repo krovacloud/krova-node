@@ -1,4 +1,15 @@
-import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KrovaClient } from "@krovacloud/sdk";
@@ -19,16 +30,85 @@ export interface SshSettings {
   maxOutputBytes?: number | undefined;
   /** Bytes of stdout and of stderr written to the log files before the command is stopped. Default {@link DEFAULT_MAX_LOG_BYTES}. */
   maxLogBytes?: number | undefined;
-  /** Where the full-output logs go. Default `<tmp>/krova-mcp`. */
+  /** Where the full-output logs go. Default {@link defaultLogRoot}. */
   logDir?: string | undefined;
+  /** How many `cube_exec` calls may run at once in this server. Default {@link DEFAULT_MAX_CONCURRENT_EXEC}. */
+  maxConcurrentExec?: number | undefined;
+  /** How many entries `cube_list_files` reads from a directory before it stops. Default {@link DEFAULT_MAX_LIST_READ}. */
+  maxListRead?: number | undefined;
+  /** Milliseconds between TERM and KILL. Default 3000. A test hook. */
+  killGraceMs?: number | undefined;
+  /** Milliseconds after the stop before the call gives up waiting for the command to end. Default 6000. A test hook. */
+  giveUpMs?: number | undefined;
 }
 
 export const DEFAULT_MAX_OUTPUT_BYTES = 32 * 1024;
 export const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_CONCURRENT_EXEC = 4;
+export const DEFAULT_MAX_LIST_READ = 10_000;
+/** Exec log folders kept; a new run deletes the older ones, and any older than a day. */
+const MAX_KEPT_LOGS = 20;
+const LOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_KEY_FILE_BYTES = 64 * 1024;
 const KILL_GRACE_MS = 3000;
 const GIVE_UP_MS = 6000;
 const CLOSE_WAIT_MS = 5000;
+
+/**
+ * Where full command output goes by default. One folder per user id, so on a shared `/tmp` one
+ * user's folder is never another's (and a name another user made up first cannot be ours).
+ */
+export function defaultLogRoot(): string {
+  return join(tmpdir(), `krova-mcp-${process.getuid?.() ?? "user"}`);
+}
+
+let runningExec = 0;
+
+/**
+ * Run `fn` only when fewer than the limit of `cube_exec` calls are running in this server, so a
+ * model that fires many at once cannot open that many connections and processes. A call over
+ * the limit is refused at once, not queued.
+ */
+export async function withExecSlot<T>(settings: SshSettings | undefined, fn: () => Promise<T>): Promise<T> {
+  const max = settings?.maxConcurrentExec ?? DEFAULT_MAX_CONCURRENT_EXEC;
+  if (runningExec >= max) {
+    throw new Error(
+      `Too many commands are running on this server already (${max} at a time). Wait for one to finish, then try again.`,
+    );
+  }
+  runningExec++;
+  try {
+    return await fn();
+  } finally {
+    runningExec--;
+  }
+}
+
+/** Remove exec log folders older than a day, then the oldest ones beyond `keep`. Only `exec-*` folders that are ours. */
+function pruneExecLogs(root: string, keep: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(root).filter((n) => n.startsWith("exec-"));
+  } catch {
+    return;
+  }
+  const now = Date.now();
+  const found: { path: string; mtime: number }[] = [];
+  for (const name of names) {
+    const path = join(root, name);
+    try {
+      const st = lstatSync(path);
+      if (!st.isDirectory() || (process.platform !== "win32" && st.uid !== process.getuid?.())) continue;
+      found.push({ path, mtime: st.mtimeMs });
+    } catch {
+      // gone already
+    }
+  }
+  found.sort((a, b) => b.mtime - a.mtime);
+  found.forEach((f, i) => {
+    if (i >= keep || now - f.mtime > LOG_MAX_AGE_MS) rmSync(f.path, { recursive: true, force: true });
+  });
+}
 
 /**
  * Read the private key. Fails before any network call when it is not set up, and refuses a
@@ -219,15 +299,21 @@ export async function execOnCube(
 ): Promise<ExecResult> {
   const maxOutput = settings?.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   const maxLog = settings?.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
-  const root = settings?.logDir ?? join(tmpdir(), "krova-mcp");
+  const killGraceMs = settings?.killGraceMs ?? KILL_GRACE_MS;
+  const giveUpMs = settings?.giveUpMs ?? GIVE_UP_MS;
+  const root = settings?.logDir ?? defaultLogRoot();
   mkdirSync(root, { recursive: true, mode: 0o700 });
   assertPrivateDir(root);
+  pruneExecLogs(root, MAX_KEPT_LOGS - 1); // room for the one made next
   const logDir = mkdtempSync(join(root, "exec-")); // created 0700
 
   const sinks: Record<"stdout" | "stderr", Sink> = {
     stdout: { capture: new CappedCapture(maxOutput), fd: openSync(join(logDir, "stdout.log"), "w", 0o600), written: 0 },
     stderr: { capture: new CappedCapture(maxOutput), fd: openSync(join(logDir, "stderr.log"), "w", 0o600), written: 0 },
   };
+  // Set before the log files are closed: a server that ignores TERM and KILL can keep sending
+  // data after the call has returned, and a late chunk must not be written to a closed file.
+  let closed = false;
   let timedOut = false;
   let outputLimitExceeded = false;
   let keepLogs = false;
@@ -257,14 +343,15 @@ export async function execOnCube(
         }
       };
       send("TERM");
-      escalate = setTimeout(() => send("KILL"), KILL_GRACE_MS);
-      giveUpTimer = setTimeout(giveUp, GIVE_UP_MS);
+      escalate = setTimeout(() => send("KILL"), killGraceMs);
+      giveUpTimer = setTimeout(giveUp, giveUpMs);
     };
 
     const consume = (name: "stdout" | "stderr", stream: NodeJS.ReadableStream) =>
       new Promise<void>((resolve) => {
         const sink = sinks[name];
         stream.on("data", (chunk: Buffer) => {
+          if (closed) return;
           sink.capture.push(chunk);
           const room = maxLog - sink.written;
           if (room > 0) {
@@ -316,6 +403,7 @@ export async function execOnCube(
     clearTimeout(timer);
     clearTimeout(escalate);
     clearTimeout(giveUpTimer);
+    closed = true;
     closeSync(sinks.stdout.fd);
     closeSync(sinks.stderr.fd);
     // The logs stay only when the result tells the caller where they are.

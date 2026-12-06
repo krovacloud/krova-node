@@ -113,6 +113,37 @@ function fakeRunJob(over: Partial<RunJobResult> = {}) {
   return { calls, runJob: runJob as never };
 }
 
+test("krova_sync: a pull path that could carry code is refused before the shell is touched", async () => {
+  const { shell, calls } = fakeSyncShell();
+  const t = krovaSyncTool({ shell, localDir: "/proj", remotePath: "app" });
+  for (const bad of [
+    ".git/config",
+    "x/.git/hooks",
+    "x/.GIT/config",
+    "node_modules/p",
+    ".husky/pre-commit",
+    ".vscode/tasks.json",
+    ".envrc",
+    "../x",
+    "/etc/passwd",
+  ]) {
+    await assert.rejects(() => exec(t, { pull: [bad] }), /never copied back|relative|outside/, bad);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("krova_sync: the schema caps the number and length of exclude globs and pull paths", async () => {
+  const t = krovaSyncTool({ shell: fakeSyncShell().shell, localDir: "/p", remotePath: "a" });
+  const schema = asSchema(t.inputSchema).jsonSchema as {
+    properties: Record<string, { maxItems?: number; items?: { maxLength?: number } }>;
+  };
+  assert.equal(schema.properties.exclude?.maxItems, 64);
+  assert.equal(schema.properties.exclude?.items?.maxLength, 256);
+  assert.equal(schema.properties.pull?.maxItems, 64);
+  assert.ok(schema.properties.pull?.items?.maxLength);
+  assert.equal("maxDeletes" in schema.properties, false, "the model cannot raise the delete limit");
+});
+
 test("krova_run_job: runs the command with the developer's spec and the model's pull, env and timeout", async () => {
   const { calls, runJob } = fakeRunJob({
     exitCode: 1,

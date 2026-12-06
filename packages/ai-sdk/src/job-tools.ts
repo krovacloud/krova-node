@@ -6,7 +6,12 @@ import type {
   SyncOptions,
   SyncResult,
 } from "@krovacloud/sdk/ssh";
-import { runJob as sdkRunJob } from "@krovacloud/sdk/ssh";
+import {
+  assertPullPath,
+  MAX_EXCLUDE_LENGTH,
+  MAX_EXCLUDE_PATTERNS,
+  runJob as sdkRunJob,
+} from "@krovacloud/sdk/ssh";
 import { type Tool, tool } from "ai";
 import { z } from "zod";
 import { assertMaxOutputBytes, DEFAULT_MAX_OUTPUT_BYTES, truncateText } from "./truncate.js";
@@ -78,16 +83,24 @@ export function krovaSyncTool(options: KrovaSyncToolOptions): Tool<SyncToolInput
         .optional()
         .describe("Remove files on the Cube that are not in the project. Not with pull."),
       exclude: z
-        .array(z.string().min(1))
+        .array(z.string().min(1).max(MAX_EXCLUDE_LENGTH))
+        .max(MAX_EXCLUDE_PATTERNS)
         .optional()
         .describe("Globs to leave out, such as `*.log` or `build/`."),
       pull: z
-        .array(z.string().min(1))
+        .array(z.string().min(1).max(1024))
+        .min(1)
+        .max(64)
         .optional()
-        .describe("Copy these Cube paths back into the project folder instead of sending files."),
+        .describe(
+          "Copy these Cube paths back into the project folder instead of sending files. Never anything under .git, node_modules, .husky, .vscode or .envrc.",
+        ),
     }),
     execute: async ({ delete: del, exclude, pull }, { abortSignal }) => {
       abortSignal?.throwIfAborted();
+      // A pull writes what the Cube sends onto this machine: refuse a path that could carry code
+      // (a `.git` with hooks or a config) before any connection work is done.
+      for (const p of pull ?? []) assertPullPath(p);
       const sync: SyncOptions = {};
       if (del !== undefined) sync.delete = del;
       if (exclude !== undefined) sync.exclude = exclude;

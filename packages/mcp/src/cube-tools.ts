@@ -3,7 +3,7 @@ import type { KrovaClient } from "@krovacloud/sdk";
 import { dockerHost } from "@krovacloud/sdk/docker";
 import { assertDeleteTarget, assertPullPath, assertRemoteRoot, type SyncOptions } from "@krovacloud/sdk/ssh";
 import { z } from "zod";
-import { execOnCube, withCubeShell } from "./cube-ssh.js";
+import { DEFAULT_MAX_LIST_READ, execOnCube, withCubeShell, withExecSlot } from "./cube-ssh.js";
 import { resolveSyncDir } from "./sync-root.js";
 import type { ToolContext, ToolDef } from "./tools.js";
 
@@ -174,17 +174,19 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
         throw new Error("Send exactly one of command and argv.");
       }
       const spaceId = spaceOf(args.spaceId, ctx);
-      return withCubeShell(client, spaceId, args.cubeId, ctx.ssh, (shell) =>
-        execOnCube(
-          shell,
-          {
-            command: args.command,
-            argv: args.argv,
-            cwd: args.cwd,
-            env: args.env,
-            timeoutSeconds: args.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
-          },
-          ctx.ssh,
+      return withExecSlot(ctx.ssh, () =>
+        withCubeShell(client, spaceId, args.cubeId, ctx.ssh, (shell) =>
+          execOnCube(
+            shell,
+            {
+              command: args.command,
+              argv: args.argv,
+              cwd: args.cwd,
+              env: args.env,
+              timeoutSeconds: args.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+            },
+            ctx.ssh,
+          ),
         ),
       );
     },
@@ -285,12 +287,15 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
     handler: (client, args, ctx) =>
       withCubeShell(client, spaceOf(args.spaceId, ctx), args.cubeId, ctx.ssh, async (shell) => {
         const path = args.path ?? ".";
-        const all = await shell.files.list(path);
+        // Stop reading a huge directory instead of holding all of it: `totalEntries` is then a lower bound.
+        const readLimit = Math.max(ctx.ssh?.maxListRead ?? DEFAULT_MAX_LIST_READ, 1);
+        const all = await shell.files.list(path, { maxEntries: readLimit });
         const max = args.maxEntries ?? DEFAULT_LIST_ENTRIES;
         return {
           path,
           entries: all.slice(0, max),
           totalEntries: all.length,
+          totalIsLowerBound: all.length >= readLimit,
           truncated: all.length > max,
         };
       }),
@@ -313,7 +318,7 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
   defineTool({
     name: "cube_sync",
     title: "Sync a Local Folder With a Cube",
-    description: `Copy a project folder from this machine to a folder on a Cube over its own SSH, sending only the files whose content changed (SHA-256), or copy result files back. The local folder is \`localPath\`, a path relative to the one folder the server's operator allows (KROVA_SYNC_ROOT); omit it for that folder itself. Absolute paths, \`..\` and links that lead out of it are refused, and you cannot name any other place on this machine. \`remotePath\` is the folder on the Cube, absolute or relative to the login directory (~ is not expanded); it is created if missing. Push sends git-tracked and untracked files that are not ignored (every file when the folder is not a git repo), never .git or node_modules, and skips symlinks. \`exclude\` takes globs to leave out. \`delete: true\` also removes files on the Cube that are not in the local list (never under .git or node_modules, never excluded or git-ignored files); it refuses the Cube's home directory, / and system folders, and it cannot be undone, so use it only on a folder that holds nothing but this project. \`pull\` (paths relative to remotePath, at most ${MAX_SYNC_LIST}) switches to copying those files or folders from the Cube into the local folder: it overwrites local files with the same names, so name only result files, and it refuses .git. A pull sends nothing and cannot be combined with delete. Needs KROVA_SSH_KEY_FILE and KROVA_SYNC_ROOT set on the server. ${UNTRUSTED}`,
+    description: `Copy a project folder from this machine to a folder on a Cube over its own SSH, sending only the files whose content changed (SHA-256), or copy result files back. The local folder is \`localPath\`, a path relative to the one folder the server's operator allows (KROVA_SYNC_ROOT); omit it for that folder itself. Absolute paths, \`..\` and links that lead out of it are refused, and you cannot name any other place on this machine. \`remotePath\` is the folder on the Cube, absolute or relative to the login directory (~ is not expanded); it is created if missing. Push sends git-tracked and untracked files that are not ignored (every file when the folder is not a git repo), never .git or node_modules, and skips symlinks. \`exclude\` takes globs to leave out. \`delete: true\` also removes files on the Cube that are not in the local list (never under .git or node_modules, never excluded or git-ignored files); it refuses the Cube's home directory, / and system folders, refuses when the local folder has no files to send, refuses (before changing anything) when it would remove more than 200 files, and it cannot be undone, so use it only on a folder that holds nothing but this project. \`pull\` (paths relative to remotePath, at most ${MAX_SYNC_LIST}) switches to copying those files or folders from the Cube into the local folder: it overwrites local files with the same names, so name only result files. A pull never writes anything under .git, node_modules, .husky, .vscode or .envrc (a path through them is refused, and files the Cube returns under them are dropped), does not follow a symbolic link in the local folder, and replaces a file only with a complete copy. A pull sends nothing and cannot be combined with delete. Needs KROVA_SSH_KEY_FILE and KROVA_SYNC_ROOT set on the server. ${UNTRUSTED}`,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -357,13 +362,10 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
         throw new Error("pull and delete cannot be combined: a pull never deletes anything.");
       }
       if (args.delete) assertDeleteTarget(remoteRoot);
-      for (const p of pull ?? []) {
-        // A pull writes what the Cube sends into this machine. Never into a git repository's
-        // own folder, where a hook would run the next time the user commits.
-        if (assertPullPath(p).split("/").includes(".git")) {
-          throw new Error(`A pull path cannot go into .git: ${JSON.stringify(p)}.`);
-        }
-      }
+      // A pull writes what the Cube sends into this machine. `assertPullPath` refuses a path
+      // under .git, node_modules, .husky, .vscode or .envrc (the engine also drops such files
+      // from what the Cube returns), where a hook or a config could run code later.
+      for (const p of pull ?? []) assertPullPath(p);
       const options: SyncOptions = {};
       if (args.exclude !== undefined) options.exclude = args.exclude;
       if (args.delete !== undefined) options.delete = args.delete;
@@ -410,9 +412,9 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
         .describe("Where the known_hosts text will be saved. Default ~/.config/krova/docker/known_hosts."),
       alias: z
         .string()
-        .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+        .regex(/^krova-[a-z0-9][a-z0-9-]{0,56}$/, "alias must start with krova-")
         .optional()
-        .describe("Host alias for the entry and the url. Default krova-<cube id>."),
+        .describe("Host alias for the entry and the url. Must start with krova-. Default krova-<cube id>."),
     },
     handler: async (client, args, ctx) => {
       const host = await dockerHost(client, spaceOf(args.spaceId, ctx), args.cubeId, {
