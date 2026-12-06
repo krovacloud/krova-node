@@ -678,8 +678,10 @@ export interface FileInfo {
   sizeBytes: number;
   /** When it was last changed, as an ISO 8601 time in UTC (second precision). */
   modifiedAt: string;
-  /** Permission bits, for example `0o644`. */
+  /** Permission bits as a number, for example `0o644` (which prints as 420). */
   mode: number;
+  /** The same bits as octal text, for example `"0644"`: what `ls` users and a JSON reader expect. */
+  permissions: string;
 }
 
 export interface ReadFileOptions {
@@ -711,6 +713,7 @@ function fileInfo(name: string, stats: Stats): FileInfo {
     sizeBytes: stats.size,
     modifiedAt: new Date(stats.mtime * 1000).toISOString(),
     mode: stats.mode & 0o7777,
+    permissions: (stats.mode & 0o7777).toString(8).padStart(4, "0"),
   };
 }
 

@@ -41,6 +41,9 @@ describe("files: list, stat, remove, bounded read", () => {
     assert.equal(a?.sizeBytes, 6);
     assert.equal(a?.modifiedAt, "2023-11-14T22:13:20.000Z");
     assert.equal(typeof a?.mode, "number");
+    // The same bits as text: JSON and a model read 0644 and cannot read 420.
+    assert.match(a?.permissions ?? "", /^0[0-7]{3}$/);
+    assert.equal(a?.permissions, (a?.mode ?? 0).toString(8).padStart(4, "0"));
   });
 
   test("list of a missing directory throws an SshError that names the path", async () => {

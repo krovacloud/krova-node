@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KrovaClient } from "@krovacloud/sdk";
@@ -157,6 +157,21 @@ export class CappedCapture {
 // Running a command
 // ---------------------------------------------------------------------------
 
+/**
+ * The log directory must be ours and closed to other users. On a shared /tmp another user
+ * could create it first, and then rename what is inside or swap it for a link to read the
+ * output of a command. Checked on POSIX only, where owners and modes mean something.
+ */
+function assertPrivateDir(dir: string): void {
+  if (process.platform === "win32") return;
+  const stats = lstatSync(dir);
+  if (!stats.isDirectory() || stats.uid !== process.getuid?.() || (stats.mode & 0o022) !== 0) {
+    throw new Error(
+      "The log directory for command output is not private to this user (it must be a real directory that you own and that others cannot write to). Remove it or move it.",
+    );
+  }
+}
+
 export interface ExecInput {
   command?: string | undefined;
   argv?: string[] | undefined;
@@ -206,6 +221,7 @@ export async function execOnCube(
   const maxLog = settings?.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
   const root = settings?.logDir ?? join(tmpdir(), "krova-mcp");
   mkdirSync(root, { recursive: true, mode: 0o700 });
+  assertPrivateDir(root);
   const logDir = mkdtempSync(join(root, "exec-")); // created 0700
 
   const sinks: Record<"stdout" | "stderr", Sink> = {

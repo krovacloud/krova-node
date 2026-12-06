@@ -62,6 +62,7 @@ const entry = (name: string, kind: FileInfo["kind"] = "file", sizeBytes = 1): Fi
   sizeBytes,
   modifiedAt: "2026-01-01T00:00:00.000Z",
   mode: 0o644,
+  permissions: "0644",
 });
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool generics are exercised by the real call sites; here we only drive execute().

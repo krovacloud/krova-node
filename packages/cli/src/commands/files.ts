@@ -27,7 +27,7 @@ export function filesCommand(): Command {
         if (rt.json) return printJSON(entries);
         printTable(
           ["NAME", "KIND", "SIZE", "MODIFIED", "MODE"],
-          entries.map((e) => [e.name, e.kind, String(e.sizeBytes), e.modifiedAt, e.mode.toString(8).padStart(4, "0")])
+          entries.map((e) => [e.name, e.kind, String(e.sizeBytes), e.modifiedAt, e.permissions])
         );
       } finally {
         await shell.close();

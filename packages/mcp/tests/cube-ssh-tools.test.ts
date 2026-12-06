@@ -227,6 +227,21 @@ describe("cube_exec", () => {
     }
   });
 
+  it("refuses a log directory that other users can write to, and runs nothing", { skip: process.platform === "win32" }, async () => {
+    // On a shared /tmp another user could create the directory first and swap what is in it.
+    const loose = mkdtempSync(join(tmpdir(), "krova-mcp-loose-"));
+    chmodSync(loose, 0o777);
+    const before = fx.commands.length;
+    try {
+      const r = await call("cube_exec", withCube({ command: "echo hi" }), { defaultSpaceId: fx.spaceId, ssh: { keyFile: fx.keyFile, logDir: loose } });
+      assert.equal(r.isError, true);
+      assert.match(r.text, /log directory/i);
+      assert.equal(fx.commands.length, before, "nothing ran");
+    } finally {
+      rmSync(loose, { recursive: true, force: true });
+    }
+  });
+
   it("keeps no log when nothing was cut", async () => {
     const before = readdirSync(logDir).length;
     await call("cube_exec", withCube({ command: "echo small" }));
