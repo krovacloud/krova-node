@@ -28,7 +28,10 @@ export const SERVER_INFO = {
  */
 export function createServer(client: KrovaClient, config: McpConfig): McpServer {
   const server = new McpServer(SERVER_INFO);
-  const ctx: ToolContext = { defaultSpaceId: config.defaultSpaceId };
+  const ctx: ToolContext = {
+    defaultSpaceId: config.defaultSpaceId,
+    ssh: { keyFile: config.sshKeyFile, passphrase: config.sshKeyPassphrase },
+  };
 
   for (const tool of TOOLS) {
     server.registerTool(
