@@ -46,6 +46,14 @@ export {
   type SyncTransport,
   syncDirectory,
 } from "./sync.js";
+export {
+  type RunJobClient,
+  RunJobError,
+  type RunJobOptions,
+  type RunJobResult,
+  type RunJobSpec,
+  runJob,
+} from "./run-job.js";
 
 // ssh2 is CommonJS; Node's named-export detection only finds some of its exports, so take them off the default.
 const { Client } = ssh2;

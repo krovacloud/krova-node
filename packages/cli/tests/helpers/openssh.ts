@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,8 @@ export interface OpenSsh {
   hostKeys: { type: string; key: string }[];
   /** A known_hosts file that pins this server, for the system `ssh`. */
   knownHostsFile: string;
+  /** Let one more public key (an OpenSSH `.pub` line) log in. */
+  authorizeKey(publicKey: string): void;
   close(): Promise<void>;
 }
 
@@ -129,6 +131,9 @@ export async function startOpenSsh(): Promise<OpenSsh | undefined> {
     identityFile,
     hostKeys: [{ type: "ssh-ed25519", key: hostKeyBlob }],
     knownHostsFile,
+    authorizeKey(publicKey) {
+      appendFileSync(authorized, `${publicKey.trim()}\n`);
+    },
     async close() {
       if (!exited) {
         child.kill("SIGTERM");
