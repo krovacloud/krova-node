@@ -57,6 +57,17 @@
         "default": "./dist/ssh.cjs"
       }
     },
+    "./docker": {
+      "types": "./dist/docker.d.ts",
+      "import": {
+        "types": "./dist/docker.d.ts",
+        "default": "./dist/docker.js"
+      },
+      "require": {
+        "types": "./dist/docker.d.cts",
+        "default": "./dist/docker.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
