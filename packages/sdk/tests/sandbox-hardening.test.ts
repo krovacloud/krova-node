@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   findSandboxCubes,
@@ -500,5 +502,115 @@ describe("status that must not run a spec's command", () => {
     assert.ok(s.notes.some((n) => /ready was not checked/.test(n)));
     assert.equal(s.ports?.[0]?.listening, false);
     assert.ok(!fx.commands.some((c) => c.includes("ran-ready")));
+  });
+
+  it("never logs in to, or runs a ready command on, a Cube that this key did not make (a label set by hand)", async () => {
+    fx.addCube({ name: "demo", labels: { sandbox: "demo" } });
+    const spec = specOf({ ready: 'touch "$HOME/ran-ready"', ports: [1] });
+    const s = await sandboxStatus(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: { privateKey: fx.privateKey }, spec });
+    assert.equal(s.checks, "skipped");
+    assert.equal(s.ready, null);
+    assert.ok(s.notes.some((n) => /sandbox-id/.test(n) && /nothing was logged in/.test(n)), s.notes.join(" | "));
+    assert.deepEqual(fx.commands, [], "no SSH command at all");
+    assert.ok(!fx.requests.some((r) => r.url.endsWith("/ssh")), "not even the SSH info was asked for");
+  });
+
+  it("with two Cubes under the label, the checks go to the one this key made", async () => {
+    fx.addCube({ name: "copy", labels: { sandbox: "demo" } });
+    fx.addCube({ name: "real", labels: owned("demo", "cube_2") });
+    const spec = specOf({ ports: [1] });
+    const s = await sandboxStatus(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: { privateKey: fx.privateKey }, spec });
+    assert.equal(s.checks, "done");
+    assert.ok(fx.requests.some((r) => r.url.endsWith("/cube_2/ssh")));
+    assert.ok(!fx.requests.some((r) => r.url.endsWith("/cube_1/ssh")));
+  });
+});
+
+describe("a Cube that up made but could not read back or bind", () => {
+  it("is deleted when the read-back after the create fails, and the error says so", async () => {
+    fx.failGet = 1;
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf() })),
+      (err: unknown) => err instanceof SandboxUpError && err.phase === "create-cube" && err.deleted === true && /could not be read back/.test(err.message),
+    );
+    assert.equal(fx.requests.filter((r) => r.method === "DELETE").length, 1);
+    assert.deepEqual(fx.commands, []);
+  });
+
+  it("says how to remove it when the delete fails too", async () => {
+    fx.failGet = 1;
+    fx.failDelete = true;
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf() })),
+      (err: unknown) => err instanceof SandboxUpError && err.deleted === false && /sandbox down removes it/.test(err.message),
+    );
+  });
+
+  it("down, given the key, removes a Cube left with sandbox-run and no sandbox-id once it is 15 minutes old, and not before", async () => {
+    fx.failRelabel = true;
+    await assert.rejects(sandboxUp(fx.client, upOptions({ spec: specOf(), keepOnFailure: true })), SandboxUpError);
+    const left = fx.cubes.get("cube_1");
+    assert.ok(left?.labels["sandbox-run"] && !left.labels["sandbox-id"], "the bind failed, so the Cube has only the run label");
+    // Too new: it may still be being bound by a run that is alive.
+    await assert.rejects(
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }),
+      (err: unknown) => err instanceof SandboxDownError && err.reason === "not-owned",
+    );
+    left.createdAt = new Date(Date.now() - 16 * 60_000).toISOString();
+    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() });
+    assert.deepEqual(r.cubes, [{ id: "cube_1", action: "delete" }]);
+  });
+
+  it("an old Cube with a run label is still not touched when it carries another key's sandbox-id, or no run label", async () => {
+    const old = new Date(Date.now() - 60 * 60_000).toISOString();
+    fx.addCube({ name: "a", labels: { sandbox: "demo", "sandbox-id": sandboxOwnerId(fx.spaceId, "demo", "other key", "cube_1"), "sandbox-run": "x" }, createdAt: old });
+    await assert.rejects(sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }), (e: unknown) => e instanceof SandboxDownError && e.reason === "not-owned");
+    fx.cubes.clear();
+    fx.addCube({ name: "b", labels: { sandbox: "demo" }, createdAt: old });
+    await assert.rejects(sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }), (e: unknown) => e instanceof SandboxDownError && e.reason === "not-owned");
+    assert.deepEqual(changes(), []);
+  });
+
+  it("the bind keeps a label that another tool added after the create, and drops only sandbox-run", async () => {
+    fx.afterCreate = (cube) => {
+      cube.labels = { ...cube.labels, "added-by": "another-tool" };
+    };
+    const r = await sandboxUp(fx.client, upOptions({ spec: specOf({ labels: { team: "x" } }) }));
+    const labels = fx.cubes.get(r.cubeId)?.labels;
+    assert.deepEqual(labels, { team: "x", "added-by": "another-tool", sandbox: "demo", "sandbox-id": sandboxOwnerId(fx.spaceId, "demo", fx.privateKey, r.cubeId) });
+  });
+});
+
+describe("waiting for a Cube another run is still binding", () => {
+  it("found by the list, it is waited for and then adopted once the bind has happened", async () => {
+    fx.addCube({ name: "demo", labels: { sandbox: "demo", "sandbox-run": "other-run" } });
+    setTimeout(() => {
+      const c = fx.cubes.get("cube_1");
+      if (c) c.labels = owned("demo", "cube_1");
+    }, 200);
+    const r = await sandboxUp(fx.client, upOptions({ spec: specOf(), ownershipWaitMs: 5000 }));
+    assert.deepEqual([r.created, r.cubeId], [false, "cube_1"]);
+    assert.ok(!fx.requests.some((q) => q.method !== "GET" && !q.url.endsWith("/cube_1/wake")), "nothing was changed");
+  });
+});
+
+describe("the owner id does not depend on how the key file was saved", () => {
+  const vectors = JSON.parse(readFileSync(join(import.meta.dirname, "..", "spec", "vectors.json"), "utf8")) as {
+    ownerId: { cases: { name: string; key: string; spaceId: string; sandbox: string; cubeId: string; id: string }[] };
+  };
+  for (const c of vectors.ownerId.cases) {
+    it(`vector: ${c.name}`, () => {
+      assert.equal(sandboxOwnerId(c.spaceId, c.sandbox, c.key, c.cubeId), c.id);
+      assert.equal(sandboxOwnerId(c.spaceId, c.sandbox, Buffer.from(c.key), c.cubeId), c.id, "the same as bytes");
+    });
+  }
+
+  it("another key, another name or another Cube gives another id", () => {
+    const base = vectors.ownerId.cases[0] as (typeof vectors.ownerId.cases)[number];
+    const id = sandboxOwnerId(base.spaceId, base.sandbox, base.key, base.cubeId);
+    assert.notEqual(id, sandboxOwnerId(base.spaceId, base.sandbox, base.key.replace("b3Bl", "b3Bm"), base.cubeId));
+    assert.notEqual(id, sandboxOwnerId(base.spaceId, "other", base.key, base.cubeId));
+    assert.notEqual(id, sandboxOwnerId(base.spaceId, base.sandbox, base.key, "cube_2"));
+    assert.notEqual(id, sandboxOwnerId("space_2", base.sandbox, base.key, base.cubeId));
   });
 });

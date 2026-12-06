@@ -164,10 +164,29 @@ export const SANDBOX_RUN_LABEL = "sandbox-run";
  * different Cube does not match. It does not reveal the key.
  */
 export function sandboxOwnerId(spaceId: string, name: string, privateKey: string | Uint8Array, cubeId: string): string {
-  return createHmac("sha256", Buffer.from(privateKey))
+  return createHmac("sha256", ownerKeyBytes(privateKey))
     .update(`krova-sandbox-id\0${spaceId}\0${name}\0${cubeId}`)
     .digest("hex")
     .slice(0, 32);
+}
+
+/**
+ * The bytes that key the HMAC. A key file that is PEM text (it starts with `-----BEGIN` after
+ * leading white space) is made independent of how it was saved: line endings CRLF and CR become
+ * LF, white space at the end of each line is removed, and white space (and blank lines) before
+ * the first and after the last line are removed. The result is UTF-8. Anything else is used as
+ * its bytes, unchanged. The key is NOT decoded or re-encoded: a key re-encrypted with
+ * `ssh-keygen -p` has other bytes and so another id, and `down` then leaves its Cube alone.
+ */
+export function ownerKeyBytes(privateKey: string | Uint8Array): Buffer {
+  const raw = Buffer.from(privateKey);
+  const text = raw.toString("utf8");
+  if (!/^\s*-----BEGIN /.test(text)) return raw;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t\f\v]+$/, ""));
+  while (lines.length > 0 && lines[0] === "") lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  if (lines.length > 0) lines[0] = (lines[0] as string).replace(/^[ \t\f\v]+/, "");
+  return Buffer.from(lines.join("\n"), "utf8");
 }
 
 /** True when this Cube carries the `sandbox-id` that this key works out for it. */
@@ -188,9 +207,13 @@ export async function findSandboxCubes(krova: KrovaClient, spaceId: string, name
 /** True when the Cube is protected from deletion. This tool never deletes or powers off such a Cube. */
 export const isProtectedCube = (c: Cube): boolean => c.terminationProtection === true;
 
-/** The labels a finished sandbox Cube carries: the spec's own, the name, and the id bound to this Cube. */
-export function finalLabels(spec: SandboxSpec, ownerId: string): Record<string, string> {
-  return { ...spec.labels, [SANDBOX_LABEL]: spec.name, [SANDBOX_ID_LABEL]: ownerId };
+/** The labels `up` writes when it binds a Cube: the labels the Cube has now, without `sandbox-run`, plus `sandbox=<name>` and `sandbox-id=<id>`. */
+export function boundLabels(current: Readonly<Record<string, string>>, name: string, ownerId: string): Record<string, string> {
+  const labels = { ...current };
+  delete labels[SANDBOX_RUN_LABEL];
+  labels[SANDBOX_LABEL] = name;
+  labels[SANDBOX_ID_LABEL] = ownerId;
+  return labels;
 }
 
 /** The create request. With `runId`, the Cube also carries `sandbox-run=<runId>` until `up` binds it. */
@@ -268,7 +291,7 @@ async function confirmOwned(krova: KrovaClient, spaceId: string, start: Cube, na
     if (!inCreation || Date.now() >= deadline || options.signal?.aborted) {
       throw new SandboxUpError({
         phase: "find",
-        message: `The Cube ${current.id} carries the label sandbox=${name} but not the ${SANDBOX_ID_LABEL} that sandbox up works out from this SSH key for this Cube, so it was not made by this tool with this key (a label can be set by hand or copied from another Cube). No secret was sent to it and nothing was changed. Choose another name, or use the key that made it.`,
+        message: `The Cube ${current.id} carries the label sandbox=${name} but not the ${SANDBOX_ID_LABEL} that sandbox up works out from this SSH key for this Cube, so it was not made by this tool with this key (a label can be set by hand or copied from another Cube). No secret was sent to it and nothing was changed. Choose another name, or use the key that made it. (If it is what an earlier sandbox up left unfinished, it has a sandbox-run label and no sandbox-id, and sandbox down removes it once it is 15 minutes old.)`,
         cubeId: current.id,
         deleted: false,
       });
@@ -410,12 +433,38 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
       seen = others[0];
       if (seen === undefined) made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
     }
+    /** Read a Cube this call just made. If that fails, the Cube would stay as `sandbox` + `sandbox-run` with no id for no one to claim: delete it (it is ours: the create answer carries this run's uuid). */
+    const readBack = async (m: Cube): Promise<Cube | undefined> => {
+      try {
+        return await readCube(krova, spaceId, m.id);
+      } catch (err) {
+        const ours = m.labels?.[SANDBOX_RUN_LABEL] === runId;
+        let deleted = false;
+        if (ours) {
+          try {
+            await krova.cubes.delete(spaceId, m.id);
+            deleted = true;
+          } catch {
+            // reported below
+          }
+        }
+        throw new SandboxUpError({
+          phase: "create-cube",
+          message: `The Cube ${m.id} was made but could not be read back (${describeError(err)}).${
+            deleted ? "" : " It could not be deleted either; sandbox down removes it (with the same SSH key) once it is 15 minutes old, or delete it by hand."
+          }`,
+          cubeId: m.id,
+          deleted,
+          kept: !deleted,
+        });
+      }
+    };
     if (seen === undefined && made !== undefined) {
-      seen = await readCube(krova, spaceId, made.id);
+      seen = await readBack(made);
       if (seen === undefined && options.idempotencyKey === undefined) {
         // The API answers one key with one Cube for 24 hours. After a `down` that Cube is gone: ask again with a fresh key.
         made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
-        seen = await readCube(krova, spaceId, made.id);
+        seen = await readBack(made);
       }
       if (seen === undefined) throw new Error(`The Cube ${made.id} that the API answered the create with cannot be read.`);
     }
@@ -437,7 +486,9 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     if (created) {
       // Bind the Cube to its owner: the id names this Cube, so a copy of it on another Cube does not match.
       phase = "create-cube";
-      await krova.cubes.setLabels(spaceId, cube.id, finalLabels(spec, sandboxOwnerId(spaceId, spec.name, options.ssh.privateKey, cube.id)));
+      // The API has no compare-and-set on labels and a PATCH replaces them all, so read the labels as they are now and keep any that another tool added since the create: the window is narrowed, not closed.
+      const current = await krova.cubes.get(spaceId, cube.id);
+      await krova.cubes.setLabels(spaceId, cube.id, boundLabels(current.labels ?? {}, spec.name, sandboxOwnerId(spaceId, spec.name, options.ssh.privateKey, cube.id)));
       phase = "boot";
     }
     // ---- Boot ----

@@ -353,14 +353,16 @@ describe("a spec from somewhere else cannot read this machine without approval",
     const file = spec(`version: 1\nname: demo\nsecrets:\n  KEY: {from: ${JSON.stringify(`file:${evil}`)}}\n`);
     const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() });
     nothingHappened(r);
-    assert.ok(!/[\p{Cc}\p{Zl}\p{Zp}]/u.test((r.stderr + r.stdout).replaceAll("\n", "")), "no control character reached the terminal");
-    /*  */
+    assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test((r.stderr + r.stdout).replaceAll("\n", "")), "no control character reached the terminal");
     assert.match(r.stderr, /x\?\[2J\?\[31mAPPROVED\?TOKEN/);
   });
 
   it("plain() turns every control character into ?", () => {
     assert.equal(plain("a\u001b[0mb\nc\u0000d\u007fe\u009bf g h"), "a?[0mb?c?d?e?f?g?h");
     assert.equal(plain("normal /path/to file-1.txt"), "normal /path/to file-1.txt");
+    // Bidi and zero-width characters can reorder or hide text in a terminal.
+    assert.equal(plain("a‮b⁦c​d﻿e"), "a?b?c?d?e");
+    assert.equal(plain("x y z"), "x?y?z");
   });
 
   it("files[].from outside the spec's folder is refused before any API call", async () => {

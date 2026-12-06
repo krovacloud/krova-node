@@ -1,5 +1,42 @@
 {
   "description": "Shared golden vectors for krova.yaml spec readers. The Node reader (@krovacloud/sdk) and the Python reader (krova-python, Kanbanica #131) assert the same file. Vectors are only ever added in version 1.",
+  "ownerId": {
+    "rule": "The sandbox-id label is the first 32 hex digits of HMAC-SHA256. The HMAC key is the SSH private key as UTF-8 bytes, normalized when it is PEM text (it starts with -----BEGIN after leading white space): CRLF and CR become LF, spaces, tabs, form feeds and vertical tabs at the end of each line are removed, spaces and tabs at the start of the first line are removed, and blank lines before the first and after the last line are removed (there is no final newline). Anything that is not PEM text is used as its bytes, unchanged. The message is the UTF-8 text \"krova-sandbox-id\\0\" + spaceId + \"\\0\" + name + \"\\0\" + cubeId, with NUL as the separator. The key is not decoded or re-encoded, so a key re-encrypted with ssh-keygen -p has another id.",
+    "cases": [
+      {
+        "name": "a PEM key with LF endings",
+        "key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACD0000000000000000000000000000000000000000000000000AAAAA\n-----END OPENSSH PRIVATE KEY-----\n",
+        "spaceId": "space_1",
+        "sandbox": "demo",
+        "cubeId": "cube_1",
+        "id": "81bef62fb29cbf877f0d3189b655dc90"
+      },
+      {
+        "name": "the same key saved with CRLF endings",
+        "key": "-----BEGIN OPENSSH PRIVATE KEY-----\r\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\r\nQyNTUxOQAAACD0000000000000000000000000000000000000000000000000AAAAA\r\n-----END OPENSSH PRIVATE KEY-----\r\n",
+        "spaceId": "space_1",
+        "sandbox": "demo",
+        "cubeId": "cube_1",
+        "id": "81bef62fb29cbf877f0d3189b655dc90"
+      },
+      {
+        "name": "the same key with blank lines around it and spaces at the end of each line",
+        "key": "\n\n-----BEGIN OPENSSH PRIVATE KEY-----  \nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW  \nQyNTUxOQAAACD0000000000000000000000000000000000000000000000000AAAAA  \n-----END OPENSSH PRIVATE KEY-----  \n\n",
+        "spaceId": "space_1",
+        "sandbox": "demo",
+        "cubeId": "cube_1",
+        "id": "81bef62fb29cbf877f0d3189b655dc90"
+      },
+      {
+        "name": "text that is not PEM is used exactly as given",
+        "key": "some other key\n",
+        "spaceId": "space_1",
+        "sandbox": "demo",
+        "cubeId": "cube_1",
+        "id": "ae57dc6eefd386a9783da57743582ce9"
+      }
+    ]
+  },
   "hash": {
     "algorithm": "h1",
     "rule": "The hash is the string \"h1-\" followed by the first 32 hex digits of the SHA-256 of the UTF-8 bytes of the canonical JSON of the baked inputs. The label value limit is 63 characters; the result has 35. A new algorithm gets a new prefix.",

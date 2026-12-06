@@ -2,7 +2,20 @@ import type { Cube, KrovaClient } from "../client.js";
 import { type CubeShell, connectCube, PortWaitTimeoutError } from "../ssh.js";
 import { maskSecrets } from "./secrets.js";
 import type { SandboxSpec } from "./types.js";
-import { checkReady, findSandboxCubes, isOwnedCube, isProtectedCube, SANDBOX_ID_LABEL, type SandboxSshKey } from "./up.js";
+import { checkReady, findSandboxCubes, isOwnedCube, isProtectedCube, SANDBOX_ID_LABEL, SANDBOX_RUN_LABEL, type SandboxSshKey } from "./up.js";
+
+/** How old a Cube with `sandbox-run` and no `sandbox-id` must be before `down` treats it as the leftover of an `up` that never bound it. */
+export const UNBOUND_LEFTOVER_MS = 15 * 60 * 1000;
+
+/**
+ * A Cube that `up` made and never bound (the read-back or the bind failed, or it was kept after a failure):
+ * it has the run label and no id, and is old enough that no `up` is still binding it.
+ */
+export function isUnboundLeftover(c: Cube, now = Date.now()): boolean {
+  if (c.labels?.[SANDBOX_RUN_LABEL] === undefined || c.labels?.[SANDBOX_ID_LABEL] !== undefined) return false;
+  const made = Date.parse(c.createdAt);
+  return Number.isFinite(made) && now - made > UNBOUND_LEFTOVER_MS;
+}
 
 export interface SandboxDownOptions {
   spaceId: string;
@@ -60,7 +73,9 @@ export class SandboxDownError extends Error {
  * termination protection (for delete and for `stop` alike); more than one Cube matches (unless
  * `allMatching`, which still never touches a protected one); or the only matching Cube does not
  * carry the `sandbox-id` that `ssh` works out for it. Without `ssh` (and without `labelOnly`) it
- * refuses at once.
+ * refuses at once. With `ssh`, a Cube that has a `sandbox-run` label and no `sandbox-id` and was
+ * made more than 15 minutes ago is also removed: it is what an `up` that failed before it bound
+ * the Cube leaves behind.
  */
 export async function sandboxDown(krova: KrovaClient, options: SandboxDownOptions): Promise<SandboxDownResult> {
   if (options.ssh === undefined && options.labelOnly !== true) {
@@ -75,7 +90,7 @@ export async function sandboxDown(krova: KrovaClient, options: SandboxDownOption
   const todo: Cube[] = [];
   for (const cube of found) {
     if (isProtectedCube(cube)) skipped.push({ id: cube.id, reason: "protected" });
-    else if (options.ssh !== undefined && !isOwnedCube(cube, options.spaceId, options.name, options.ssh.privateKey)) skipped.push({ id: cube.id, reason: "not-owned" });
+    else if (options.ssh !== undefined && !isOwnedCube(cube, options.spaceId, options.name, options.ssh.privateKey) && !isUnboundLeftover(cube)) skipped.push({ id: cube.id, reason: "not-owned" });
     else todo.push(cube);
   }
   if (found.length > 1 && !options.allMatching) {
@@ -172,11 +187,17 @@ export async function sandboxStatus(krova: KrovaClient, options: SandboxStatusOp
     ready: null,
     notes: [],
   };
-  const cube = cubes[0];
-  if (cubes.length > 1) result.notes.push(`${cubes.length} Cubes carry the label sandbox=${options.name}; the checks look at the first.`);
-  if (!cube) return result;
+  if (cubes.length > 1) result.notes.push(`${cubes.length} Cubes carry the label sandbox=${options.name}; the checks look only at one that this SSH key made.`);
+  if (cubes.length === 0) return result;
   if (!options.ssh || !options.spec) {
     result.notes.push("ready and ports were not checked: they need the SSH key and the spec.");
+    return result;
+  }
+  // The checks log in and may run the spec's commands: only on a Cube that this key made (the label alone can be set by hand on any Cube).
+  const privateKey = options.ssh.privateKey;
+  const cube = cubes.find((c) => isOwnedCube(c, options.spaceId, options.name, privateKey));
+  if (!cube) {
+    result.notes.push(`ready and ports were not checked: no Cube with the label sandbox=${options.name} carries the ${SANDBOX_ID_LABEL} that this SSH key works out for it, so nothing was logged in to.`);
     return result;
   }
   if (cube.state !== "running") {

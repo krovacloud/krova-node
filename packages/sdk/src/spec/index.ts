@@ -11,7 +11,8 @@ export {
 export { DURATION_PATTERN, durationMs } from "./duration.js";
 export {
   createBody,
-  finalLabels,
+  boundLabels,
+  ownerKeyBytes,
   findSandboxCubes,
   isOwnedCube,
   isProtectedCube,

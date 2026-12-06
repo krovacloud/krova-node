@@ -54,6 +54,10 @@ export interface SandboxFixture {
   failCreateWith?: { status: number; error: string };
   /** When set, the next create runs this (it may add a Cube, as another run's create would) and answers 422 idempotency_key_reused, once. */
   reuseOnce?: () => void;
+  /** How many GETs of a Cube answer 500 before it answers normally (the read-back after a create is the first GET). */
+  failGet: number;
+  /** Runs right after a create made a Cube, before the answer (another tool touching the new Cube). */
+  afterCreate?: (cube: FakeCube) => void;
   /** Make the fake sshd refuse every connection until this is cleared. */
   refuseSsh: boolean;
   /** Answer the Cube list with every Cube, whatever the label filter says, as an API that matches loosely would. */
@@ -115,7 +119,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   const commands: string[] = [];
   const connections = new Set<{ end(): void }>();
 
-  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false, failRelabel: false } as SandboxFixture;
+  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false, failRelabel: false, failGet: 0 } as SandboxFixture;
   const strangerHostKey = freshKeyPair().pair.public.trim().split(/\s+/)[1] as string;
 
   const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
@@ -254,6 +258,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           createdAt: fixture.createdAtOverride ?? new Date().toISOString(),
         });
         if (typeof idem === "string") idempotent.set(idem, { body: canonical, cube: { ...cube } });
+        fixture.afterCreate?.(cube);
         return send(res, 201, { cube: wire(cube) });
       }
       const m = /^\/api\/v1\/spaces\/[^/]+\/cubes\/([^/]+)(\/[a-z-]+)?$/.exec(path);
@@ -261,6 +266,10 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       if (!m || !cube) return send(res, 404, { error: "Cube not found" });
       const sub = m[2];
       if (req.method === "GET" && sub === undefined) {
+        if (fixture.failGet > 0) {
+          fixture.failGet -= 1;
+          return send(res, 500, { error: "temporarily unavailable" });
+        }
         if (cube.state === "pending") {
           const n = (polls.get(cube.id) ?? 0) + 1;
           polls.set(cube.id, n);

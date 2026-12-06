@@ -158,9 +158,8 @@ const collect = (value: string, previous: string[]): string[] => [...previous, v
 
 /** Text for a terminal: every control character (including ESC and line breaks) becomes `?`. */
 export function plain(text: string): string {
-  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, "?");
-  // Cc is the control characters (ESC, line breaks, C1), Zl and Zp the line and paragraph separators.
-  /*  */
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
+  // Cc is the control characters (ESC, line breaks, C1), Cf the format characters (bidi marks, zero-width), Zl and Zp the line and paragraph separators.
 }
 
 /** The sandbox name and, when there is one, its spec: from `--name`, or from the spec file. */
