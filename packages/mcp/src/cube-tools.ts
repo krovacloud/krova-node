@@ -1,7 +1,13 @@
 import { posix } from "node:path";
 import type { KrovaClient } from "@krovacloud/sdk";
 import { dockerHost } from "@krovacloud/sdk/docker";
-import { assertDeleteTarget, assertPullPath, assertRemoteRoot, type SyncOptions } from "@krovacloud/sdk/ssh";
+import {
+  assertDeleteTarget,
+  assertPullPath,
+  assertRemoteRoot,
+  compileExcludes,
+  type SyncOptions,
+} from "@krovacloud/sdk/ssh";
 import { z } from "zod";
 import { DEFAULT_MAX_LIST_READ, execOnCube, withCubeShell, withExecSlot } from "./cube-ssh.js";
 import { resolveSyncDir } from "./sync-root.js";
@@ -318,7 +324,7 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
   defineTool({
     name: "cube_sync",
     title: "Sync a Local Folder With a Cube",
-    description: `Copy a project folder from this machine to a folder on a Cube over its own SSH, sending only the files whose content changed (SHA-256), or copy result files back. The local folder is \`localPath\`, a path relative to the one folder the server's operator allows (KROVA_SYNC_ROOT); omit it for that folder itself. Absolute paths, \`..\` and links that lead out of it are refused, and you cannot name any other place on this machine. \`remotePath\` is the folder on the Cube, absolute or relative to the login directory (~ is not expanded); it is created if missing. Push sends git-tracked and untracked files that are not ignored (every file when the folder is not a git repo), never .git or node_modules, and skips symlinks. \`exclude\` takes globs to leave out. \`delete: true\` also removes files on the Cube that are not in the local list (never under .git or node_modules, never excluded or git-ignored files); it refuses the Cube's home directory, / and system folders, refuses when the local folder has no files to send, refuses (before changing anything) when it would remove more than 200 files, and it cannot be undone, so use it only on a folder that holds nothing but this project. \`pull\` (paths relative to remotePath, at most ${MAX_SYNC_LIST}) switches to copying those files or folders from the Cube into the local folder: it overwrites local files with the same names, so name only result files. A pull never writes anything under .git, node_modules, .husky, .vscode or .envrc (a path through them is refused, and files the Cube returns under them are dropped), does not follow a symbolic link in the local folder, and replaces a file only with a complete copy. A pull sends nothing and cannot be combined with delete. Needs KROVA_SSH_KEY_FILE and KROVA_SYNC_ROOT set on the server. ${UNTRUSTED}`,
+    description: `Copy a project folder from this machine to a folder on a Cube over its own SSH, sending only the files whose content changed (SHA-256), or copy result files back. The local folder is \`localPath\`, a path relative to the one folder the server's operator allows (KROVA_SYNC_ROOT); omit it for that folder itself. Absolute paths, \`..\` and links that lead out of it are refused, and you cannot name any other place on this machine. \`remotePath\` is the folder on the Cube, absolute or relative to the login directory (~ is not expanded); it is created if missing. Push sends git-tracked and untracked files that are not ignored (every file when the folder is not a git repo), never .git or node_modules, and skips symlinks. \`exclude\` takes globs to leave out. \`delete: true\` also removes files on the Cube that are not in the local list (never under .git or node_modules, never excluded or git-ignored files); it refuses the Cube's home directory, / and system folders, refuses when the local folder has no files to send, refuses (before changing anything) when it would remove more than 200 files, and it cannot be undone, so use it only on a folder that holds nothing but this project. \`pull\` (paths relative to remotePath, at most ${MAX_SYNC_LIST}) switches to copying those files or folders from the Cube into the local folder: it overwrites local files with the same names, so name only result files. A pull never writes anything under .git, node_modules, .husky, .vscode or .envrc (a path through them is refused, and files the Cube returns under them are dropped and listed under \`skipped\` with a reason), copies only files inside the paths you named, does not follow a symbolic link in the local folder, and replaces a file only with a complete copy. A pull sends nothing and cannot be combined with delete. Needs KROVA_SSH_KEY_FILE and KROVA_SYNC_ROOT set on the server. ${UNTRUSTED}`,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -336,6 +342,14 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
       exclude: z
         .array(z.string().min(1).max(256))
         .max(MAX_SYNC_LIST)
+        .superRefine((patterns, ctx) => {
+          // The engine's own limits (characters in all, `**` in a pattern), so a bad list is refused with the input.
+          try {
+            compileExcludes(patterns);
+          } catch (err) {
+            ctx.addIssue({ code: "custom", message: err instanceof Error ? err.message : String(err) });
+          }
+        })
         .optional()
         .describe("Globs to leave out, such as `*.log` or `build/`."),
       delete: z
@@ -381,7 +395,9 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
           unchanged: r.unchanged,
           deletedCount: r.deleted.length,
           deleted: r.deleted.slice(0, MAX_LISTED_FILES),
-          skippedSymlinks: r.skipped.length,
+          skippedSymlinks: r.direction === "push" ? r.skipped.length : 0,
+          skippedCount: r.skippedWhy.length,
+          skipped: r.skippedWhy.slice(0, MAX_LISTED_FILES),
         };
       });
     },

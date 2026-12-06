@@ -88,6 +88,7 @@ test("the sync listing prints a hostile file name without its escape sequences",
       unchanged: 0,
       deleted: [],
       skipped: [],
+      skippedWhy: [],
       source: undefined,
     },
     "web",
@@ -96,6 +97,30 @@ test("the sync listing prints a hostile file name without its escape sequences",
   // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
   assert.doesNotMatch(text.replace(/\n/g, ""), /[\u0000-\u001f\u007f-\u009f]/);
   assert.match(text, /cleared/);
+});
+
+test("a pull lists the files it did not copy, each with its reason", () => {
+  const text = describeSync(
+    {
+      direction: "pull",
+      transferred: ["out/ok.txt"],
+      unchanged: 0,
+      deleted: [],
+      skipped: ["out/.git/config", "out/a\u001b[2J:b"],
+      skippedWhy: [
+        { path: "out/.git/config", reason: "a name that is, or can mean, .git, which a pull never writes" },
+        { path: "out/a\u001b[2J:b", reason: "a colon in the name" },
+      ],
+      source: undefined,
+    },
+    "web",
+    "app",
+  );
+  assert.match(text, /2 files on the Cube not copied/);
+  assert.match(text, /skipped out\/\.git\/config: .*\.git/);
+  assert.match(text, /a colon in the name/);
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+  assert.doesNotMatch(text.replace(/\n/g, ""), /[\u0000-\u001f\u007f-\u009f]/);
 });
 
 // -- ~/.ssh/config --------------------------------------------------------------------------
@@ -159,25 +184,44 @@ describe("readStagedPull", () => {
     const staging = tmp();
     put(staging, { "out/a.txt": "a", "out/sub/b.txt": "b" });
     assert.deepEqual(
-      readStagedPull(staging, ["out/a.txt", "out/sub/b.txt"]).map((f) => f.rel),
+      readStagedPull(staging, ["out/a.txt", "out/sub/b.txt"], ["out"]).map((f) => f.rel),
       ["out/a.txt", "out/sub/b.txt"],
     );
-    assert.throws(() => readStagedPull(staging, ["out/a.txt"]), /not asked for/);
+    assert.throws(() => readStagedPull(staging, ["out/a.txt"], ["out"]), /not asked for/);
 
     const extra = tmp();
     put(extra, { "out/a.txt": "a", "evil.txt": "e" });
-    assert.throws(() => readStagedPull(extra, ["out/a.txt"]), /evil\.txt.*not asked for/);
+    assert.throws(() => readStagedPull(extra, ["out/a.txt"], ["out"]), /evil\.txt.*not asked for/);
 
     const hidden = tmp();
     put(hidden, { "out/a.txt": "a", "out/.git/config": "[core]" });
-    assert.throws(() => readStagedPull(hidden, ["out/a.txt"]), /not asked for/);
+    assert.throws(() => readStagedPull(hidden, ["out/a.txt"], ["out"]), /not asked for/);
   });
 
-  test("refuses a symlink even when its name was requested", { skip: process.platform === "win32" }, () => {
+  test("checks against what the caller requested, not against the list the Cube gave", () => {
+    const staging = tmp();
+    put(staging, { "out/a.txt": "a", "package.json": "{}", ".github/workflows/ci.yml": "on: push" });
+    // A lying Cube put its own extra files in the list, so they are in `files`, but nobody asked for them.
+    assert.throws(
+      () => readStagedPull(staging, ["out/a.txt", "package.json", ".github/workflows/ci.yml"], ["out"]),
+      /package\.json.*not asked for|ci\.yml.*not asked for/,
+    );
+    const onlyOut = tmp();
+    put(onlyOut, { "out/a.txt": "a" });
+    assert.deepEqual(
+      readStagedPull(onlyOut, ["out/a.txt"], ["out"]).map((f) => f.rel),
+      ["out/a.txt"],
+    );
+    const sibling = tmp();
+    put(sibling, { "outer/a.txt": "a" });
+    assert.throws(() => readStagedPull(sibling, ["outer/a.txt"], ["out"]), /not asked for/, "out is not outer");
+  });
+
+  test("refuses a symlink even when its name was requested",{ skip: process.platform === "win32" }, () => {
     const staging = tmp();
     put(staging, { "out/a.txt": "a" });
     symlinkSync("/etc/passwd", join(staging, "out", "link"));
-    assert.throws(() => readStagedPull(staging, ["out/a.txt", "out/link"]), /not a regular file/);
+    assert.throws(() => readStagedPull(staging, ["out/a.txt", "out/link"], ["out"]), /not a regular file/);
   });
 });
 

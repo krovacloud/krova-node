@@ -27,8 +27,8 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { constants as fsConstants, createReadStream } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 import { posix } from "node:path";
 import type { Readable } from "node:stream";
@@ -77,8 +77,13 @@ export interface SyncResult {
   unchanged: number;
   /** Push with `delete`: paths removed on the Cube. */
   deleted: string[];
-  /** Push only: local symlinks, which are not sent. */
+  /**
+   * Left out, as paths. Push: local symlinks, which are not sent. Pull: files the Cube listed that
+   * the name rules refuse to write (a `.git`, a name with a colon, a short name, ...).
+   */
   skipped: string[];
+  /** Why each path in `skipped` was left out, in the same order. */
+  skippedWhy: { path: string; reason: string }[];
   /** Push only: how the local list was built. */
   source: "git" | "walk" | undefined;
 }
@@ -95,8 +100,12 @@ export interface SyncTransport {
   exec(command: string, options?: { cwd?: string; stdin?: string }): Promise<SyncExecResult>;
   /** Copy local files (paths relative to `localRoot`, `/`-separated) to the same relative paths under `remoteRoot`, which exists. */
   push(remoteRoot: string, localRoot: string, files: readonly string[]): Promise<void>;
-  /** Copy remote files (paths relative to `remoteRoot`) to the same relative paths under `localRoot`. */
-  pull(remoteRoot: string, localRoot: string, files: readonly string[]): Promise<void>;
+  /**
+   * Copy remote files (paths relative to `remoteRoot`) to the same relative paths under `localRoot`.
+   * `requested` are the paths the caller asked for; every file is under one of them, and a transport
+   * that receives files from the Cube should check what arrives against `requested`, not against `files`.
+   */
+  pull(remoteRoot: string, localRoot: string, files: readonly string[], requested: readonly string[]): Promise<void>;
 }
 
 // Not imported from ssh.ts, which imports this file.
@@ -112,16 +121,24 @@ function q(arg: string): string {
 /** At most this many exclude patterns, each at most this many characters. */
 export const MAX_EXCLUDE_PATTERNS = 64;
 export const MAX_EXCLUDE_LENGTH = 256;
+/** At most this many characters across all patterns, and this many `**` in one pattern. */
+export const MAX_EXCLUDE_TOTAL = 4096;
+export const MAX_EXCLUDE_DOUBLE_STARS = 8;
+
+// What an edge of the automaton consumes.
+const EMPTY = 0; // nothing
+const LITERAL = 1; // the one character in `code`
+const NOT_SLASH = 2; // any character but `/`
+const ANY = 3; // any character
+const SLASH = 4; // `/`
 
 interface GlobEdge {
-  /** `null` is an edge that consumes nothing. */
-  test: ((ch: string) => boolean) | null;
+  kind: number;
+  code: number;
   to: number;
 }
 
-const notSlash = (ch: string) => ch !== "/";
-const anyChar = () => true;
-const isSlash = (ch: string) => ch === "/";
+const edge = (kind: number, to: number, code = 0): GlobEdge => ({ kind, code, to });
 
 /**
  * A glob as a small automaton, run over the text one character at a time with the set of states
@@ -131,63 +148,130 @@ const isSlash = (ch: string) => ch === "/";
  * `*` is any run without `/`, `**` any run, `**` and `/` together an optional run of folders,
  * `?` one character that is not `/`. Everything else is itself.
  */
-function compileGlob(glob: string): (text: string) => boolean {
+function compileGlob(glob: string): GlobMatcher {
   const edges: GlobEdge[][] = [[]];
   const node = (): number => edges.push([]) - 1;
   let cur = 0;
+  let afterFolders = false; // the last thing was `**/`, and a second one in a row adds nothing
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i] as string;
     if (c === "*") {
       const double = glob[i + 1] === "*";
       if (double && glob[i + 2] === "/") {
+        i += 2;
+        if (afterFolders) continue; // `**/**/` means what `**/` means
         // (?:.*/)?
         const loop = node();
         const after = node();
-        (edges[cur] as GlobEdge[]).push({ test: null, to: after }, { test: null, to: loop });
-        (edges[loop] as GlobEdge[]).push({ test: anyChar, to: loop }, { test: isSlash, to: after });
+        (edges[cur] as GlobEdge[]).push(edge(EMPTY, after), edge(EMPTY, loop));
+        (edges[loop] as GlobEdge[]).push(edge(ANY, loop), edge(SLASH, after));
         cur = after;
-        i += 2;
-      } else {
-        const next = node();
-        (edges[cur] as GlobEdge[]).push({ test: null, to: next });
-        (edges[next] as GlobEdge[]).push({ test: double ? anyChar : notSlash, to: next });
-        cur = next;
-        if (double) i += 1;
+        afterFolders = true;
+        continue;
       }
+      const next = node();
+      (edges[cur] as GlobEdge[]).push(edge(EMPTY, next));
+      (edges[next] as GlobEdge[]).push(edge(double ? ANY : NOT_SLASH, next));
+      cur = next;
+      if (double) i += 1;
     } else {
       const next = node();
-      (edges[cur] as GlobEdge[]).push({ test: c === "?" ? notSlash : (ch) => ch === c, to: next });
+      (edges[cur] as GlobEdge[]).push(c === "?" ? edge(NOT_SLASH, next) : edge(LITERAL, next, c.charCodeAt(0)));
       cur = next;
     }
+    afterFolders = false;
   }
   const accept = cur;
-  const close = (set: Set<number>): Set<number> => {
-    const stack = [...set];
+  const size = edges.length;
+  // The states reachable from each state without consuming anything, as flat arrays: the
+  // matcher below runs on plain integers, because it runs for every path of every sync.
+  const closureOf: number[][] = edges.map((_, start) => {
+    const seen = new Set<number>([start]);
+    const stack = [start];
     while (stack.length > 0) {
       const s = stack.pop() as number;
       for (const e of edges[s] as GlobEdge[]) {
-        if (e.test === null && !set.has(e.to)) {
-          set.add(e.to);
+        if (e.kind === EMPTY && !seen.has(e.to)) {
+          seen.add(e.to);
           stack.push(e.to);
         }
       }
     }
-    return set;
-  };
-  return (text) => {
-    let active = close(new Set([0]));
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i] as string;
-      const next = new Set<number>();
-      for (const s of active) {
-        for (const e of edges[s] as GlobEdge[]) if (e.test !== null && e.test(ch)) next.add(e.to);
-      }
-      if (next.size === 0) return false;
-      active = close(next);
+    return [...seen];
+  });
+  const closureStart = new Int32Array(size + 1);
+  const closureList: number[] = [];
+  closureOf.forEach((list, s) => {
+    closureStart[s] = closureList.length;
+    closureList.push(...list);
+  });
+  closureStart[size] = closureList.length;
+  const closure = Int32Array.from(closureList);
+  const edgeStart = new Int32Array(size + 1);
+  const kinds: number[] = [];
+  const codes: number[] = [];
+  const targets: number[] = [];
+  edges.forEach((list, s) => {
+    edgeStart[s] = kinds.length;
+    for (const e of list) {
+      if (e.kind === EMPTY) continue;
+      kinds.push(e.kind);
+      codes.push(e.code);
+      targets.push(e.to);
     }
-    return active.has(accept);
+  });
+  edgeStart[size] = kinds.length;
+  const edgeKind = Int8Array.from(kinds);
+  const edgeCode = Int32Array.from(codes);
+  const edgeTo = Int32Array.from(targets);
+  const SLASH_CODE = 47;
+  /**
+   * One pass over `text`. With `prefixes`, true when the pattern matches the whole text or the text
+   * up to any `/` (so a rule that names a folder excludes everything inside it); `includeEnd`
+   * says whether the whole text counts. Without `prefixes`, true only for a match of all of it.
+   */
+  return (text, prefixes = false, includeEnd = true) => {
+    const mark = new Int32Array(size);
+    let generation = 0;
+    let active = new Int32Array(size);
+    let next = new Int32Array(size);
+    let activeLen = 0;
+    let accepting = false;
+    for (let k = closureStart[0] as number; k < (closureStart[1] as number); k++) {
+      const t = closure[k] as number;
+      active[activeLen++] = t;
+      if (t === accept) accepting = true;
+    }
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charCodeAt(i);
+      if (prefixes && ch === SLASH_CODE && accepting) return true;
+      generation++;
+      let nextLen = 0;
+      accepting = false;
+      for (let a = 0; a < activeLen; a++) {
+        const s = active[a] as number;
+        for (let e = edgeStart[s] as number; e < (edgeStart[s + 1] as number); e++) {
+          const kind = edgeKind[e] as number;
+          if (kind === LITERAL ? edgeCode[e] !== ch : kind === NOT_SLASH ? ch === SLASH_CODE : kind === SLASH && ch !== SLASH_CODE) continue;
+          const to = edgeTo[e] as number;
+          for (let k = closureStart[to] as number; k < (closureStart[to + 1] as number); k++) {
+            const t = closure[k] as number;
+            if (mark[t] === generation) continue;
+            mark[t] = generation;
+            next[nextLen++] = t;
+            if (t === accept) accepting = true;
+          }
+        }
+      }
+      if (nextLen === 0) return false;
+      [active, next] = [next, active];
+      activeLen = nextLen;
+    }
+    return (!prefixes || includeEnd) && accepting;
   };
 }
+
+type GlobMatcher = (text: string, prefixes?: boolean, includeEnd?: boolean) => boolean;
 
 /**
  * Compile `exclude` patterns into a test on a sync-root-relative path (`/`-separated). A
@@ -197,12 +281,19 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
   if (patterns.length > MAX_EXCLUDE_PATTERNS) {
     throw new TypeError(`Give at most ${MAX_EXCLUDE_PATTERNS} exclude patterns.`);
   }
+  const total = patterns.reduce((n, p) => n + (typeof p === "string" ? p.length : 0), 0);
+  if (total > MAX_EXCLUDE_TOTAL) {
+    throw new TypeError(`The exclude patterns can have at most ${MAX_EXCLUDE_TOTAL} characters in all.`);
+  }
   const rules = patterns.map((raw) => {
     if (typeof raw !== "string" || raw.trim() === "") {
       throw new TypeError("An exclude pattern cannot be empty.");
     }
     if (raw.length > MAX_EXCLUDE_LENGTH) {
       throw new TypeError(`An exclude pattern can have at most ${MAX_EXCLUDE_LENGTH} characters.`);
+    }
+    if ((raw.match(/\*\*/g) ?? []).length > MAX_EXCLUDE_DOUBLE_STARS) {
+      throw new TypeError(`An exclude pattern can have at most ${MAX_EXCLUDE_DOUBLE_STARS} ** in it.`);
     }
     if (raw.includes("\0")) throw new TypeError("An exclude pattern cannot contain a NUL byte.");
     if (raw.startsWith("!")) {
@@ -218,15 +309,16 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
     return { dirOnly, anchored, matches: compileGlob(p) };
   });
   return (relPath) => {
+    // A path nobody could have is not matched (a Cube can list anything); it is never sent or deleted anyway.
+    if (relPath.length > MAX_MATCHED_PATH) return false;
     const segments = relPath.split("/");
     for (const rule of rules) {
-      // A directory-only rule can match any segment but the last: the last is the file itself.
-      const last = rule.dirOnly ? segments.length - 1 : segments.length;
       if (rule.anchored) {
-        for (let n = 1; n <= last; n++) {
-          if (rule.matches(segments.slice(0, n).join("/"))) return true;
-        }
+        // The pattern may match the whole path or any folder above it, in one pass. A
+        // directory-only rule leaves out the whole path: the last name is the file itself.
+        if (rule.matches(relPath, true, !rule.dirOnly)) return true;
       } else {
+        const last = rule.dirOnly ? segments.length - 1 : segments.length;
         for (let n = 0; n < last; n++) {
           if (rule.matches(segments[n] as string)) return true;
         }
@@ -235,6 +327,9 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
     return false;
   };
 }
+
+/** A path longer than this is not looked at by `exclude` (PATH_MAX on Linux is 4096). */
+const MAX_MATCHED_PATH = 4096;
 
 // ---------------------------------------------------------------------------
 // Path rules
@@ -303,7 +398,7 @@ export function assertPullPath(path: string): string {
   }
   if (pullBlockedSegment(clean) !== undefined) {
     throw new SyncError(
-      `Cannot pull ${JSON.stringify(path)}: a path with ${PULL_BLOCKED.join(", ")} in it is never copied back to this machine.`,
+      `Cannot pull ${JSON.stringify(path)}: a path with ${PULL_BLOCKED.join(", ")} (in any spelling, including Windows short names), or a name with a colon, in it is never copied back to this machine.`,
     );
   }
   return clean;
@@ -325,9 +420,19 @@ export function pullBlockedSegment(relPath: string): string | undefined {
   for (const segment of relPath.split(/[\\/]/)) {
     // Case-insensitive file systems, trailing dots and spaces (Windows), and the 8.3 name of .git.
     const s = segment.replace(IGNORABLE_IN_NAMES, "").toLowerCase().replace(/[. ]+$/, "");
-    if (s === "git~1") return ".git";
+    // NTFS alternate data streams and `::$INDEX_ALLOCATION` open a folder by another name
+    // (`.git::$INDEX_ALLOCATION` is `.git`). A colon is blocked everywhere, on every platform.
+    if (s.includes(":")) return ":";
     const hit = PULL_BLOCKED.find((b) => b === s);
     if (hit !== undefined) return hit;
+    // 8.3 short names (`GIT~1`, `NODE_M~1`, `HUSKY~2`): blocked when what comes before the `~` is
+    // the start of a blocked name, a little more than the real short names, to be safe.
+    const short = /^\.?([^~]+)~\d+(?:\..*)?$/.exec(s);
+    if (short !== null) {
+      const stem = short[1] as string;
+      const blocked = PULL_BLOCKED.find((b) => b.replace(/^\./, "").startsWith(stem));
+      if (blocked !== undefined) return blocked;
+    }
   }
   return undefined;
 }
@@ -372,7 +477,14 @@ const GIT_NEUTRAL_CONFIG = [
 ];
 
 function gitEnvironment(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_OPTIONAL_LOCKS: "0" };
+  // LC_ALL=C: the message "not a git repository" is read to tell that case from a real failure.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_PAGER: "cat",
+    GIT_OPTIONAL_LOCKS: "0",
+    LC_ALL: "C",
+  };
   for (const name of [
     "GIT_EXTERNAL_DIFF",
     "GIT_SSH",
@@ -417,8 +529,17 @@ async function gitFileList(dir: string): Promise<string[] | undefined> {
   try {
     const out = await runGit(dir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
     return out.toString("utf8").split("\0").filter(Boolean);
-  } catch {
-    return undefined; // not a repository, or no git on this machine
+  } catch (err) {
+    // The plain directory walk ignores .gitignore, so it is only right when there is no git list to
+    // honor: no git program on this machine, or a folder that is not a repository. Any other
+    // failure (a "dubious ownership" repository, a broken one) must not quietly list the files
+    // .gitignore keeps out, such as a `.env`.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    const message = err instanceof Error ? err.message : String(err);
+    if (/not a git repository/i.test(message)) return undefined;
+    throw new SyncError(
+      `git could not list the files in ${JSON.stringify(dir)}, so nothing was sent (a plain listing would ignore .gitignore): ${message}`,
+    );
   }
 }
 
@@ -630,8 +751,26 @@ async function pushDirectory(
     unchanged: local.files.length - changed.length,
     deleted,
     skipped: local.skipped,
+    skippedWhy: local.skipped.map((path) => ({ path, reason: "symbolic link (links are not sent)" })),
     source: local.source,
   };
+}
+
+/**
+ * True when `rel` is one of the requested paths or a file inside a requested folder. The check is
+ * against the paths that were asked for, never against a list the Cube supplied. `requested` are
+ * cleaned paths (see `assertPullPath`). `out/x` is not under `out2`, and `a/../b` is under nothing.
+ */
+export function isUnderPullPath(rel: string, requested: readonly string[]): boolean {
+  if (rel.split("/").includes("..")) return false;
+  return requested.some((w) => rel === w || rel.startsWith(`${w}/`));
+}
+
+/** Why a listed file was not pulled. `blocked` is what `pullBlockedSegment` found, or "" for an unusable name. */
+function pullSkipReason(blocked: string): string {
+  if (blocked === "") return "not a plain relative name";
+  if (blocked === ":") return "a colon in the name (a Windows stream name), which a pull never writes";
+  return `a name that is, or can mean, ${blocked}, which a pull never writes`;
 }
 
 async function pullPaths(
@@ -647,15 +786,38 @@ async function pullPaths(
     await transport.exec(`find ${wanted.map((p) => q(`./${p}`)).join(" ")} -type f -print0`, { cwd: root }),
     `find ${wanted.join(", ")} on the Cube`,
   );
-  // What the Cube lists is not trusted: a pulled folder can hold a `.git` with a config that runs
-  // a command, hooks, or a link. Only plain relative names that are not blocked come back.
-  const files = [...new Set(out.split("\0").filter(Boolean).map((p) => p.replace(/^\.\//, "")))]
-    .filter((p) => isCleanRelative(p) && pullBlockedSegment(p) === undefined)
-    .sort();
+  // What the Cube lists is not trusted. A Cube that answers `find` with a file nobody asked for
+  // (a `package.json`, a CI workflow, a pre-commit config) is lying, and that is an error that
+  // names the entry, not something to skip: nothing is copied. Inside what was asked for, only
+  // plain relative names that are not blocked come back (a pulled folder can hold a `.git`
+  // with a config that runs a command, hooks, or a link).
+  const listed = [...new Set(out.split("\0").filter(Boolean).map((p) => p.replace(/^\.\//, "")))];
+  for (const entry of listed) {
+    if (!isUnderPullPath(entry, wanted)) {
+      throw new SyncError(
+        `The Cube listed ${JSON.stringify(entry)}, which is not under what you asked to pull (${wanted.join(", ")}). Nothing was copied.`,
+      );
+    }
+  }
+  const files: string[] = [];
+  const skippedWhy: { path: string; reason: string }[] = [];
+  for (const entry of listed.sort()) {
+    const blocked = isCleanRelative(entry) ? pullBlockedSegment(entry) : "";
+    if (blocked === undefined) files.push(entry);
+    else skippedWhy.push({ path: entry, reason: pullSkipReason(blocked) });
+  }
   const localRoot = resolvePath(localDir);
   await mkdir(localRoot, { recursive: true });
-  if (files.length > 0) await transport.pull(root, localRoot, files);
-  return { direction: "pull", transferred: files, unchanged: 0, deleted: [], skipped: [], source: undefined };
+  if (files.length > 0) await transport.pull(root, localRoot, files, wanted);
+  return {
+    direction: "pull",
+    transferred: files,
+    unchanged: 0,
+    deleted: [],
+    skipped: skippedWhy.map((s) => s.path),
+    skippedWhy,
+    source: undefined,
+  };
 }
 
 /**
@@ -694,26 +856,31 @@ async function ensureLocalFolder(localRoot: string, rel: string): Promise<string
 
 /**
  * Write `source` to `rel` under `localRoot` without ever touching the file that is there until
- * the whole copy has arrived: the bytes go to a new file next to it (created with `wx`, so it
- * cannot be a link or an existing file), and only a finished copy is renamed over the target.
- * A failed copy removes its own temporary file and leaves the old file alone. A link at the
- * target is replaced, not followed; a folder at the target is an error. `beforeCommit` runs
- * after the last byte and before the rename; throw from it to cancel. `mode` is the permission
- * bits of a new file (default 0o666, less the process umask).
+ * the whole copy has arrived: the bytes go to a new file next to it (created with O_EXCL and
+ * O_NOFOLLOW, so it cannot be an existing file or reached through a link), and only a finished
+ * copy is renamed over the target. Just before the rename the folder is looked up again, and a
+ * folder that now leads somewhere else, or a temporary file that is no longer the one that was
+ * made, cancels the write. What remains: a swap in the instant between that last check and the
+ * rename itself, which needs a local attacker who can write in the folder; Node has no
+ * `renameat` on a folder handle to close it. A failed copy removes its own temporary file and
+ * leaves the old file alone. A link at the target is replaced, not followed; a folder at the
+ * target is an error. `beforeCommit` runs after the last byte and before the rename; throw from
+ * it to cancel. `mode` is the permission bits of a new file (default 0o666, less the process
+ * umask). `tempName` is for tests: the name of the temporary file.
  */
 export async function writeLocalFile(
   localRoot: string,
   rel: string,
   source: Readable,
-  options: { beforeCommit?: () => Promise<void>; mode?: number } = {},
+  options: { beforeCommit?: () => Promise<void>; mode?: number; tempName?: string } = {},
 ): Promise<void> {
-  const { beforeCommit, mode = 0o666 } = options;
+  const { beforeCommit, mode = 0o666, tempName } = options;
   // A refusal below can happen before anything reads `source`; an error on it then has nobody
   // to report to, and must not become an unhandled one.
   source.on("error", () => {});
   try {
     if (!isCleanRelative(rel)) throw new SyncError(`Cannot write ${JSON.stringify(rel)}: not a plain relative path.`);
-    await writeLocalFileChecked(localRoot, rel, source, beforeCommit, mode);
+    await writeLocalFileChecked(localRoot, rel, source, beforeCommit, mode, tempName);
   } catch (err) {
     source.destroy();
     throw err;
@@ -726,22 +893,37 @@ async function writeLocalFileChecked(
   source: Readable,
   beforeCommit: (() => Promise<void>) | undefined,
   mode: number,
+  tempName: string | undefined,
 ): Promise<void> {
   const dir = await ensureLocalFolder(localRoot, rel);
+  // Where the folder really is now. Checked again after the last byte: if the path leads
+  // somewhere else by then, a folder was swapped for a link and nothing is renamed.
+  const realDir = await realpath(dir);
+  const name = tempName ?? `.krova-pull-${randomBytes(8).toString("hex")}.tmp`;
   const target = join(dir, rel.split("/").at(-1) as string);
-  const temp = join(dir, `.krova-pull-${randomBytes(8).toString("hex")}.tmp`);
+  const temp = join(dir, name);
   let handle: Awaited<ReturnType<typeof open>> | undefined;
+  let created = false;
   try {
-    handle = await open(temp, "wx", mode & 0o777);
+    // Create-only, and never through a link, even a link in the last place.
+    handle = await open(temp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode & 0o777);
+    created = true;
+    const made = await handle.stat();
     await pipeline(source, handle.createWriteStream());
     handle = undefined; // the stream closed it
     if (beforeCommit) await beforeCommit();
+    const now = await realpath(dir).catch(() => undefined);
+    const still = await lstat(temp).catch(() => undefined);
+    if (now !== realDir || !still?.isFile() || still.ino !== made.ino || still.dev !== made.dev) {
+      throw new SyncError(`Cannot write ${rel}: the local folder changed while the file was being copied, so nothing was moved into place.`);
+    }
     const existing = await lstat(target).catch(() => undefined);
     if (existing?.isDirectory()) throw new SyncError(`Cannot write ${rel}: a folder with that name is in the way.`);
     await rename(temp, target);
   } catch (err) {
     await handle?.close().catch(() => {});
-    await rm(temp, { force: true });
+    // Remove only a file this call made, and only at the place it was first checked.
+    if (created) await rm(join(realDir, name), { force: true });
     throw err;
   }
 }

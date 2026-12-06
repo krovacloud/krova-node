@@ -41,6 +41,16 @@ function listLines(prefix: string, paths: readonly string[]): string {
   return shown.join("");
 }
 
+/** The files a pull left out, with the reason for each (they come from the Cube, so they are cleaned for the terminal). */
+function listSkipped(result: SyncResult): string {
+  if (result.skippedWhy.length === 0) return "";
+  const shown = result.skippedWhy
+    .slice(0, LIST_LIMIT)
+    .map((s) => `  skipped ${sanitizeForTerminal(s.path)}: ${sanitizeForTerminal(s.reason)}\n`);
+  if (result.skippedWhy.length > LIST_LIMIT) shown.push(`  ... and ${result.skippedWhy.length - LIST_LIMIT} more skipped\n`);
+  return `${plural(result.skippedWhy.length, "file")} on the Cube not copied:\n${shown.join("")}`;
+}
+
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -48,7 +58,7 @@ function plural(n: number, word: string): string {
 export function describeSync(result: SyncResult, cube: string, remotePath: string): string {
   if (result.direction === "pull") {
     const head = `Copied ${plural(result.transferred.length, "file")} back from ${cube}:${remotePath}\n`;
-    return head + listLines("<-", result.transferred);
+    return head + listLines("<-", result.transferred) + listSkipped(result);
   }
   const parts = [`${result.unchanged} unchanged`];
   if (result.deleted.length > 0) parts.push(`${result.deleted.length} deleted`);
@@ -90,8 +100,9 @@ export function syncCommand(): Command {
       const remotePath = path ?? defaultRemotePath(localDir);
 
       // Refuse before any request: the SDK engine repeats these checks, but this keeps a bad target from costing a round trip.
-      const { assertDeleteTarget, assertRemoteRoot, syncDirectory } = await import("@krovacloud/sdk/ssh");
+      const { assertDeleteTarget, assertRemoteRoot, compileExcludes, syncDirectory } = await import("@krovacloud/sdk/ssh");
       if (opts.delete) assertDeleteTarget(assertRemoteRoot(remotePath));
+      compileExcludes(exclude); // the pattern limits (count, length, characters in all, ** in one)
 
       const rt = getRuntime(cmd);
       const { info, knownHosts } = await resolveSshTarget(cmd, cube, { requireHostKeys: true });

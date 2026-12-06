@@ -194,6 +194,15 @@ describe("registry and gating", () => {
     assert.equal(schema.safeParse({ cubeId: "cube_1", remotePath: "w" }).success, true);
   });
 
+  it("refuses exclude lists the engine would refuse (** count, total characters) at the schema", () => {
+    const schema = z.object(tool("cube_sync").inputSchema);
+    const ok = (exclude: string[]) => schema.safeParse({ cubeId: "cube_1", remotePath: "w", exclude }).success;
+    assert.equal(ok([`${"**/".repeat(8)}x`]), true);
+    assert.equal(ok([`${"**/".repeat(85)}x`]), false, "85 ** in one pattern");
+    assert.equal(ok(Array.from({ length: 17 }, () => "a".repeat(256))), false, "more than 4096 characters in all");
+    assert.equal(ok(Array.from({ length: 16 }, () => "a".repeat(256))), true);
+  });
+
   async function listed(config: Parameters<typeof createServer>[1]): Promise<string[]> {
     const krova = new KrovaClient({ apiKey: "kro_test", baseUrl: "http://127.0.0.1:1/unused" });
     const server = createServer(krova, config);
@@ -343,6 +352,44 @@ describe("cube_sync against a Cube", () => {
     assert.deepEqual(r.json.transferred, ["out/report.txt"]);
     assert.equal(readFileSync(join(root, "res", "out", "report.txt"), "utf8"), "report");
     assert.equal(readFileSync(join(outside, "secret.txt"), "utf8"), "outside-secret");
+  });
+
+  it("a pull reports the files it refused to write, with a reason", async () => {
+    project("rep", { "src.txt": "s" });
+    mkdirSync(join(fx.home, "work", "rep", "out", ".git"), { recursive: true });
+    writeFileSync(join(fx.home, "work", "rep", "out", "ok.txt"), "ok");
+    writeFileSync(join(fx.home, "work", "rep", "out", ".git", "config"), "[core]");
+    const r = await call({ localPath: "rep", remotePath: "work/rep", pull: ["out"] });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(r.json.transferred, ["out/ok.txt"]);
+    assert.equal(r.json.skippedCount, 1);
+    assert.equal(r.json.skipped[0].path, "out/.git/config");
+    assert.match(r.json.skipped[0].reason, /\.git/);
+    assert.equal(existsSync(join(root, "rep", "out", ".git")), false);
+  });
+
+  it("a Cube whose find lists files nobody asked for is an error, and none of them is written", async () => {
+    project("liar", { "src.txt": "s" });
+    for (const [rel, content] of [["out/ok.txt", "ok"], ["package.json", "{}"], [".github/workflows/ci.yml", "on: push"]] as const) {
+      mkdirSync(join(fx.home, "work", "liar", ...rel.split("/").slice(0, -1)), { recursive: true });
+      writeFileSync(join(fx.home, "work", "liar", ...rel.split("/")), content);
+    }
+    // The fixture starts each command with the PATH this process has at that moment.
+    const bin = mkdtempSync(join(tmpdir(), "krova-mcp-fakebin-"));
+    writeFileSync(join(bin, "find"), "#!/bin/sh\nprintf '%s\\0' ./out/ok.txt ./package.json ./.github/workflows/ci.yml\n", { mode: 0o755 });
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}:${savedPath}`;
+    try {
+      const r = await call({ localPath: "liar", remotePath: "work/liar", pull: ["out"] });
+      assert.equal(r.isError, true, r.text);
+      assert.match(r.text, /package\.json|not under what you asked/);
+    } finally {
+      process.env.PATH = savedPath;
+      rmSync(bin, { recursive: true, force: true });
+    }
+    assert.equal(existsSync(join(root, "liar", "package.json")), false);
+    assert.equal(existsSync(join(root, "liar", ".github")), false);
+    assert.equal(existsSync(join(root, "liar", "out", "ok.txt")), false, "nothing at all is copied");
   });
 
   it("closes the SSH connection after each call", async () => {
