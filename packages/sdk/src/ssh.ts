@@ -28,6 +28,24 @@ import { StringDecoder } from "node:string_decoder";
 import ssh2, { type ClientChannel, type SFTPWrapper, type Client as SshClient } from "ssh2";
 import type { CubeSshInfo } from "./client.js";
 import { COMMAND_PRELUDE, HOOK_BACKOFF, HOOK_SENDER, sh } from "./process-hook-sender.js";
+import { type SyncOptions, type SyncResult, shellSyncTransport, syncDirectory } from "./sync.js";
+
+export {
+  assertDeleteTarget,
+  assertPullPath,
+  assertRemoteRoot,
+  compileExcludes,
+  listLocalFiles,
+  type LocalFiles,
+  shellSyncTransport,
+  type SyncExecResult,
+  SyncError,
+  type SyncOptions,
+  type SyncResult,
+  type SyncShell,
+  type SyncTransport,
+  syncDirectory,
+} from "./sync.js";
 
 // ssh2 is CommonJS; Node's named-export detection only finds some of its exports, so take them off the default.
 const { Client } = ssh2;
@@ -441,7 +459,11 @@ export class CubeShell {
     client.on("close", () => {
       this.#closed = true;
     });
-    this.files = new CubeFiles(() => this.#sftp());
+    this.files = new CubeFiles(
+      () => this.#sftp(),
+      (localDir, remotePath, options) =>
+        syncDirectory(shellSyncTransport(this), localDir, remotePath, options),
+    );
     this.processes = new CubeProcesses((line, options) => {
       try {
         this.#assertOpen();
@@ -663,10 +685,33 @@ export class CubeShell {
 /** File transfer over the connection's SFTP subsystem. Remote paths are literal: `~` and `$VAR` are not expanded. */
 export class CubeFiles {
   readonly #sftp: () => Promise<SFTPWrapper>;
+  readonly #sync: (
+    localDir: string,
+    remotePath: string,
+    options: SyncOptions,
+  ) => Promise<SyncResult>;
 
   /** @internal */
-  constructor(sftp: () => Promise<SFTPWrapper>) {
+  constructor(
+    sftp: () => Promise<SFTPWrapper>,
+    sync: (localDir: string, remotePath: string, options: SyncOptions) => Promise<SyncResult> = () =>
+      Promise.reject(new SshError("sync is not available on this connection.")),
+  ) {
     this.#sftp = sftp;
+    this.#sync = sync;
+  }
+
+  /**
+   * Copy a local folder to `remotePath` on the Cube, sending only what changed: the files
+   * `git ls-files` lists (or a directory walk outside a git repository), minus `.git`,
+   * `node_modules` and `options.exclude`, compared by SHA-256. With `options.delete`, files on
+   * the Cube that are not in the local list are removed (never `/` or the home directory).
+   * With `options.pull`, copies those files or folders from the Cube back into `localDir`
+   * instead. The full rules are in the header of `sync.ts`; the CLI's `krova sync` follows
+   * the same ones.
+   */
+  sync(localDir: string, remotePath: string, options: SyncOptions = {}): Promise<SyncResult> {
+    return this.#sync(localDir, remotePath, options);
   }
 
   /** Create or overwrite `remotePath` with `data` (strings are UTF-8). */

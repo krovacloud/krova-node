@@ -286,7 +286,7 @@ export interface CpOperands {
 
 /** Split `<cube>:<path>`. A prefix with a slash in it (`./a:b`, `/tmp/x:y`) is
  *  a local path, and on Windows a one-letter prefix is a drive letter. */
-function splitRemote(arg: string): { cube: string; path: string } | undefined {
+export function splitRemote(arg: string): { cube: string; path: string } | undefined {
   const i = arg.indexOf(":");
   if (i <= 0) return undefined;
   const cube = arg.slice(0, i);
