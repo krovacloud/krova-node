@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ssh2 from "ssh2";
 import { KrovaClient } from "../../src/client.js";
+import { freshKeyPair } from "./keys.js";
 import type { RealSshd } from "./real-sshd.js";
 
-const { Server: SshServer, utils } = ssh2;
+const { Server: SshServer } = ssh2;
 
 /** A Cube as this fixture's API keeps it. */
 export interface FakeCube {
@@ -64,21 +65,6 @@ export interface SandboxFixture {
   /** Add a Cube without going through POST, as if made earlier. */
   addCube(patch: Partial<FakeCube> & { name: string }): FakeCube;
   close(): Promise<void>;
-}
-
-/**
- * An ed25519 pair whose public half ssh2 can read back. `generateKeyPairSync` now and then
- * returns one it cannot ("Malformed OpenSSH public key"), which made a run fail at random.
- */
-function freshKeyPair(): { pair: ReturnType<typeof utils.generateKeyPairSync>; parsed: Exclude<ReturnType<typeof utils.parseKey>, Error> } {
-  let last: unknown;
-  for (let i = 0; i < 20; i += 1) {
-    const pair = utils.generateKeyPairSync("ed25519");
-    const parsed = utils.parseKey(pair.public);
-    if (!(parsed instanceof Error) && !(utils.parseKey(pair.private) instanceof Error)) return { pair, parsed };
-    last = parsed;
-  }
-  throw last;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {

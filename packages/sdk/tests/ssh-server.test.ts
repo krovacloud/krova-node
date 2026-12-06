@@ -15,22 +15,21 @@ import {
   RunTimeoutError,
   SshError,
 } from "../src/ssh.js";
+import { freshKeyPair } from "./helpers/keys.js";
 
-const { Server, utils } = ssh2;
+const { Server } = ssh2;
 
 // An in-process ssh2 server on 127.0.0.1 that runs `exec` requests with /bin/sh,
 // so the SDK's quoting is exercised by a real shell. Keys are generated here and
 // never written anywhere.
-const hostPair = utils.generateKeyPairSync("ed25519");
-const otherHostPair = utils.generateKeyPairSync("ed25519");
-const clientPair = utils.generateKeyPairSync("ed25519");
-const strangerPair = utils.generateKeyPairSync("ed25519");
+const hostPair = freshKeyPair().pair;
+const otherHostPair = freshKeyPair().pair;
+const { pair: clientPair, parsed } = freshKeyPair();
+const strangerPair = freshKeyPair().pair;
 
 const pubBlob = (openssh: string) => openssh.trim().split(/\s+/)[1] as string;
 const goodHostKeys = [{ type: "ssh-ed25519", key: pubBlob(hostPair.public) }];
 
-const parsed = utils.parseKey(clientPair.public);
-if (parsed instanceof Error) throw parsed;
 const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
 
 let server: InstanceType<typeof Server>;

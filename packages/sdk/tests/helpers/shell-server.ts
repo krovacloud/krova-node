@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import ssh2 from "ssh2";
 import { type CubeShell, connectSsh } from "../../src/ssh.js";
+import { freshKeyPair } from "./keys.js";
 import { serveSftp } from "./sftp-fs.js";
 
 const { Server, utils } = ssh2;
@@ -104,10 +105,8 @@ function findOnPath(name: string): string | undefined {
 }
 
 export async function startShellServer(options: ShellServerOptions = {}): Promise<ShellServer> {
-  const hostPair = utils.generateKeyPairSync("ed25519");
-  const clientPair = utils.generateKeyPairSync("ed25519");
-  const parsed = utils.parseKey(clientPair.public);
-  if (parsed instanceof Error) throw parsed;
+  const hostPair = freshKeyPair().pair;
+  const { pair: clientPair, parsed } = freshKeyPair();
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
   const allowedKeys = [allowedKey];
 
