@@ -100,6 +100,16 @@ describe("files: list, stat, remove, bounded read", () => {
     assert.equal(Buffer.from(data).toString("utf8"), "bravo");
   });
 
+  test("read of a missing file throws an SshError that names the path", async () => {
+    await assert.rejects(
+      () => shell.files.read("proj/missing.txt"),
+      (err: unknown) =>
+        err instanceof SshError &&
+        /proj\/missing\.txt/.test(err.message) &&
+        /no such file/.test(err.message),
+    );
+  });
+
   test("read rejects a maxBytes that is not a positive whole number", async () => {
     for (const bad of [0, -1, 1.5, Number.NaN]) {
       await assert.rejects(() => shell.files.read("proj/a.txt", { maxBytes: bad }), TypeError);

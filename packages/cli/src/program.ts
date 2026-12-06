@@ -6,7 +6,9 @@ import { imagesCommand, pricingCommand, regionsCommand } from "./commands/catalo
 import { completionCommand } from "./commands/completion.js";
 import { contextCommand } from "./commands/context.js";
 import { cubesCommand, rootGetCommand, rootListCommand } from "./commands/cubes.js";
+import { dockerContextCommand, dockerEnvCommand } from "./commands/docker.js";
 import { domainsCommand } from "./commands/domains.js";
+import { filesCommand } from "./commands/files.js";
 import { importsCommand } from "./commands/imports.js";
 import { loginCommand } from "./commands/login.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
@@ -74,6 +76,9 @@ export function buildProgram(): Command {
   program.addCommand(mysqlCommand());
   program.addCommand(execCommand());
   program.addCommand(cpCommand());
+  program.addCommand(filesCommand());
+  program.addCommand(dockerContextCommand());
+  program.addCommand(dockerEnvCommand());
   program.addCommand(rootListCommand()); // `krova list` (alias `ls`)
   program.addCommand(rootGetCommand()); // `krova get`
   program.addCommand(regionsCommand());

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CubeSshInfo } from "../src/client.js";
-import { buildDockerHost, dockerHost } from "../src/docker.js";
+import { buildDockerHost, defaultDockerAlias, dockerHost } from "../src/docker.js";
 import { SshError } from "../src/ssh.js";
 
 const KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests0123456789abcdefghij";
@@ -97,6 +97,21 @@ describe("buildDockerHost", () => {
     assert.equal(buildDockerHost(info, "x", { ...base, alias: "krova-web" }).alias, "krova-web");
     for (const a of ["", "-x", "a b", "a\nb", "A", "a".repeat(64)]) {
       assert.throws(() => buildDockerHost(info, "x", { ...base, alias: a }), TypeError, a);
+    }
+  });
+});
+
+describe("defaultDockerAlias", () => {
+  test("is the alias buildDockerHost uses when none is given", () => {
+    assert.equal(defaultDockerAlias("cube_Abc123"), "krova-cube-abc123");
+    assert.equal(buildDockerHost(info, "cube_Abc123", base).alias, defaultDockerAlias("cube_Abc123"));
+  });
+
+  test("always fits the alias rules, however long or odd the id", () => {
+    for (const id of ["a".repeat(200), "__x__", "X Y/Z", "", "ünï"]) {
+      const alias = defaultDockerAlias(id);
+      assert.match(alias, /^[a-z0-9][a-z0-9-]{0,62}$/, JSON.stringify(id));
+      assert.doesNotThrow(() => buildDockerHost(info, id, base), JSON.stringify(id));
     }
   });
 });

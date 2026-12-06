@@ -78,7 +78,8 @@ function assertConfigPath(label: string, path: unknown): asserts path is string 
   }
 }
 
-function defaultAlias(cubeId: string): string {
+/** The alias used when `DockerHostOptions.alias` is not given: `krova-` and the Cube id, lowercased, with anything but `a-z0-9` turned into `-`. */
+export function defaultDockerAlias(cubeId: string): string {
   const slug = cubeId
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -96,7 +97,7 @@ export function buildDockerHost(
   cubeId: string,
   options: DockerHostOptions,
 ): DockerHost {
-  const alias = options.alias ?? defaultAlias(cubeId);
+  const alias = options.alias ?? defaultDockerAlias(cubeId);
   if (typeof alias !== "string" || !ALIAS.test(alias)) {
     throw new TypeError(
       "alias must be 1 to 63 characters of a-z, 0-9 and -, and not start with -.",

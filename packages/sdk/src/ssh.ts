@@ -715,10 +715,15 @@ function fileInfo(name: string, stats: Stats): FileInfo {
 }
 
 // SFTP status 2 is NO_SUCH_FILE and 3 is PERMISSION_DENIED (draft-ietf-secsh-filexfer-02, 7).
+// The library's read streams report the same two as "ENOENT" and "EACCES".
 function sftpError(action: string, path: string, err: Error): SshError {
   const code = (err as { code?: unknown }).code;
   const why =
-    code === 2 ? "no such file or directory" : code === 3 ? "permission denied" : err.message;
+    code === 2 || code === "ENOENT"
+      ? "no such file or directory"
+      : code === 3 || code === "EACCES" || code === "EPERM"
+        ? "permission denied"
+        : err.message;
   return new SshError(`Cannot ${action} ${path}: ${why}.`);
 }
 
@@ -761,7 +766,7 @@ export class CubeFiles {
         maxBytes === undefined ? undefined : { start: 0, end: maxBytes - 1 },
       );
       rs.on("data", (chunk: Buffer) => chunks.push(chunk));
-      rs.once("error", reject);
+      rs.once("error", (err: Error) => reject(sftpError("read", remotePath, err)));
       rs.once("close", () => resolve(new Uint8Array(Buffer.concat(chunks))));
     });
   }
