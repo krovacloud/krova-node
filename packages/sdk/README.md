@@ -514,6 +514,53 @@ const { exitCode, signal } = await proc.wait();
 - `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. `kill` works after `closeStdin()` too, and does nothing once the command has ended.
 - A spawned command lives as long as the connection. For work that must outlive it, use `shell.processes`.
 
+### Sync a folder
+
+`shell.files.sync(localDir, remotePath, { exclude?, delete?, pull? })` copies a local folder to the Cube and sends only the files whose content changed. The CLI's `krova sync` runs the same rules.
+
+```ts
+const first = await shell.files.sync("./my-app", "/srv/app", { exclude: ["*.log", "tmp/"] });
+// { direction: "push", transferred: [...], unchanged: 0, deleted: [], skipped: [], source: "git" }
+const second = await shell.files.sync("./my-app", "/srv/app", { exclude: ["*.log", "tmp/"] });
+// second.transferred is [] when nothing changed
+
+// Copy result files back into ./my-app (this sends nothing and deletes nothing):
+await shell.files.sync("./my-app", "/srv/app", { pull: ["reports", "coverage/lcov.info"] });
+```
+
+- Which files: `git ls-files --cached --others --exclude-standard` run in `localDir` (tracked files, plus untracked ones that are not ignored), or a directory walk when `localDir` is not a git repository or there is no `git`. `.git` and `node_modules` are never sent, at any depth. The walk does not read `.gitignore`; use `exclude`. A symlink is skipped and listed in `skipped`, never followed. Files deleted from disk but still tracked are left out.
+- What is compared: a file is sent when the Cube has no regular file at that path or its SHA-256 differs. Size and modification time are not compared, so touching a file does not resend it. A sent file gets the local permission bits (the execute bit survives); a file whose content already matches is left alone.
+- `exclude` patterns: a pattern without a slash matches that name at any depth (`*.log`, `tmp`); one with a slash is anchored to the sync root (`build/out`, `/dist`, `docs/**/*.md`); a trailing slash means directories only. `*` stops at a slash, `**` does not, `?` is one character, and `!` negation is refused.
+- `delete: true` removes regular files and symlinks on the Cube that are not in the local list. It never removes anything under `.git` or `node_modules`, a file an `exclude` pattern matches, or (in a git repo) a file the local ignore rules ignore, so build output made on the Cube survives. Empty directories stay. `/`, the home directory (`.`, `~`, `$HOME`, `/root`, `/home/<user>`) and the system folders (`/etc`, `/usr`, `/var` and the like) are refused as the target, before anything is sent.
+- `pull` takes paths relative to `remotePath` (files or folders; no `..`, no absolute paths) and copies them to the same relative place under `localDir`. It cannot be combined with `delete`. A path that is not on the Cube rejects, and the error names it.
+- `remotePath` is a path relative to the login directory or absolute. A path starting with `~` is refused, because it is not expanded. The Cube needs `sh`, `xargs`, `sha256sum`, `find`, `cat`, `mkdir`, `chmod` and `mv`.
+- Bytes move with `cat` over exec channels, four at a time, each file written to a temporary name and renamed into place. There is no block-level delta: a changed file is sent whole.
+- Errors are `SyncError`; the engine (`syncDirectory`, `listLocalFiles`, `compileExcludes`) is exported for code that has its own transport.
+
+### Run a command on a throwaway Cube
+
+`runJob(krova, spec, command, options)` creates a sandbox Cube, syncs a folder to it, runs the command in that folder with its output streamed, copies result files back, and deletes the Cube, also when something fails or you abort. `krova run` calls it.
+
+```ts
+import { KrovaClient } from "@krovacloud/sdk";
+import { runJob } from "@krovacloud/sdk/ssh";
+
+const krova = new KrovaClient({ apiKey: process.env.KROVA_API_KEY! });
+const result = await runJob(
+  krova,
+  { spaceId, image: "ubuntu-24.04", vcpu: 2, ramGb: 4, localDir: "./my-app" },
+  "npm ci && npm test",
+  { pull: ["reports"], onStdout: (c) => process.stdout.write(c) },
+);
+process.exitCode = result.exitCode ?? 1;
+```
+
+- `spec`: `spaceId`, then either `cubeId` (an existing Cube: it needs `privateKey`, and it is never deleted) or `image` or `snapshotId` for a new one, with `name`, `vcpu` (1), `ramGb` (1), `diskGb` (10), `region`, `deleteAfterMinutes` (120, 5 to 43200), `localDir` (`.`), `remotePath` (`krova-job`, where the command runs), `exclude`, `privateKey`, `passphrase`, `sshPublicKey` and `pollIntervalMs`. With no `privateKey` a key pair is made for the job: the public half goes into the new Cube and the private half stays in the process.
+- `options`: `pull`, `keep` (leave a Cube you created running; its `deleteAfterMinutes` deadline still applies), `env`, `timeoutMs`, `waitTimeoutMs` (300000), `signal`, `onStdout`, `onStderr`, `onStatus`.
+- The new Cube is a sandbox Cube: Krova deletes it at the `deleteAfterMinutes` deadline even if your process dies, and it keeps no snapshots or backup.
+- The result carries the command's `exitCode` (and `signal`), `stdout`, `stderr`, `sync`, `pulled`, the `cubeId`, and whether the Cube was `deleted`. A failed copy back is `pullError` and never changes `exitCode`. A failed delete is `deleteError`: the Cube is still there and still bills until its deadline.
+- Everything is checked before a Cube is made (the command, the image or snapshot, the local folder, the paths), because a Cube bills. After that, a failure or an abort rejects with a `RunJobError` that carries `cubeId`, `deleted`, `deleteError` and `aborted`, and `cause` is the original error.
+
 ### Background processes
 
 `shell.processes` runs commands that keep running after the connection closes, and lets a client that dropped read the output again from where it stopped. Each process runs under `setsid nohup` and keeps `out`, `err`, `pid`, `exit` and `name` files in `~/.krova/proc/<id>/` on the Cube (the directory is mode 0700; the start time is the `pid` file's modification time). The Python SDK uses the same layout, so either one can read what the other started.

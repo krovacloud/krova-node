@@ -4,6 +4,12 @@ All notable changes to `@krovacloud/ai-sdk` are documented here. This project ad
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## Unreleased
+
+### Added
+
+- `krovaSyncTool({ shell, localDir, remotePath })` makes a `krova_sync` tool that copies one fixed local folder to one fixed folder on the Cube, sending only changed files, or copies result files back (`pull`). The model picks `delete`, `exclude` and `pull`; it cannot name a folder. `krovaRunJobTool({ krova, spaceId, localDir, image, ... })` makes a `krova_run_job` tool that runs a command on a new throwaway Cube with `runJob` from `@krovacloud/sdk/ssh`: it takes `command`, `pull`, `env` and `timeoutSeconds`, and returns the exit code, the output (capped like `krova_run`), the pulled paths and whether the Cube was deleted. Both need the `@krovacloud/sdk` that has `files.sync` and `runJob`.
+
 ## 0.1.1
 
 ### Fixed

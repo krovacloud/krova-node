@@ -160,6 +160,21 @@ krova cp -r <cube>:/var/log ./logs     # download a directory
 
 Tunnels listen on `127.0.0.1` only. `psql`, `redis` and `mysql` open a tunnel on a free local port, run the client (`psql`, `redis-cli` or `mysql`, which must be installed), and close the tunnel when it exits, with the client's exit code. They never take a password as a flag; the client prompts for it. `exec` joins the words after `--` and the remote shell runs them, like `ssh`. Put global flags such as `--space` before the `--`. In `cp`, exactly one side is `<cube>:<path>`; a remote path can't start with `-`. Write a local name that contains a colon as `./a:b`, or `cp` reads the part before the colon as a Cube. These commands refuse to run when Krova has no recorded host key for the Cube yet (`krova ssh` still connects, with ssh's own host-key prompt).
 
+### Sync a project and run it on a throwaway Cube
+
+```sh
+krova sync <cube>:/srv/app             # copy the current folder, sending only files whose content changed
+krova sync <cube> ./my-app --watch     # remote folder `my-app`; sync again on every local change
+krova sync <cube>:/srv/app --delete --exclude '*.log' --exclude 'tmp/'
+krova sync <cube>:/srv/app --pull reports coverage/lcov.info    # copy result files back
+krova run --image ubuntu-24.04 --pull reports -- sh -c 'npm ci && npm test'
+krova run --cube <cube> -i ~/.ssh/id_ed25519 --dir /srv/app -- make test
+```
+
+`krova sync <cube>[:path] [localDir]` copies `localDir` (default: the current folder) to the Cube over the same pinned-host-key SSH as `exec` and `cp`, using `rsync -az` and falling back to `tar` over ssh when rsync is missing on either side. With no `:path` the folder on the Cube is named after `localDir` and sits in the login directory. What moves: the files `git ls-files` lists (tracked, plus untracked and not ignored), or a directory walk outside a git repository (the walk does not read `.gitignore`; use `--exclude`), never `.git` or `node_modules`; symlinks are skipped. A file is sent when its SHA-256 differs from the Cube's, so a second sync sends only what changed and touching a file does not resend it. `--delete` removes files on the Cube that are not in the list, but never `.git`, `node_modules`, an `--exclude` match or (in a git repo) a locally ignored file, and it refuses `/`, a home directory and system folders as the target. `--exclude` takes globs, repeatable: `*.log` anywhere, `build/out` from the root, `tmp/` for directories. `--pull <path...>` copies those files or folders (relative to the Cube folder) back into `localDir` instead, sends nothing and cannot be combined with `--delete` or `--watch`; put it last on the line. `--watch` keeps syncing until Ctrl-C. `--json` prints the result. The same rules apply in `@krovacloud/sdk/ssh` (`shell.files.sync`).
+
+`krova run [options] -- <command...>` runs one command on a throwaway Cube and exits with the command's exit code. It creates a sandbox Cube (from `--image` or `--from-snapshot`; `--vcpu`, `--ram`, `--disk`, `--region` and `--name` as in `cubes create`) that Krova deletes by itself after `--delete-after` (default 2h, even if this process dies), waits for it, syncs the current folder to `--dir` (default `krova-job`, `--exclude` as above), runs the command there with its output streamed (`--env KEY=VALUE`, `--run-timeout <seconds>`), copies the `--pull` paths back whether the command passed or failed, and deletes the Cube, also on a failure and on Ctrl-C (exit 130). Without `-i` a key is made for the run; with `-i <private key file>` that key becomes the Cube's key, which is what lets you log in to a Cube you `--keep`. `--cube <cube> -i <file>` runs on an existing Cube instead and never deletes it. `--wait-timeout <seconds>` (default 300) limits the wait for the Cube. A Cube that could not be deleted is named on stderr and keeps billing until its deadline. `--json` prints one result object instead of streaming. The words after `--` are the program and its arguments, each passed exactly as typed (unlike `krova exec`, which joins them for the remote shell), so use `sh -c '...'` for `&&`, pipes and variables.
+
 ## Domains, snapshots & TCP mappings
 
 Manage a Cube's attached resources. All take a `<cube>` name or ID and support

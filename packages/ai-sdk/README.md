@@ -54,6 +54,23 @@ const shell = await connectCube(krova, spaceId, cubeId, { privateKey });
 const tools = krovaTools({ shell, maxOutputBytes: 8192 });
 ```
 
+## Project sync and one-shot jobs
+
+Two more tools, made separately because they read and write a folder on the machine that runs your code. You pick the folders; the model cannot.
+
+```ts
+import { krovaRunJobTool, krovaSyncTool } from "@krovacloud/ai-sdk";
+
+// Copy ./my-app to /srv/app on a Cube you hold a connection to, or copy results back.
+const krova_sync = krovaSyncTool({ shell, localDir: "./my-app", remotePath: "/srv/app" });
+
+// Run a command on a new throwaway Cube: copy ./my-app, run, copy results back, delete the Cube.
+const krova_run_job = krovaRunJobTool({ krova, spaceId, localDir: "./my-app", image: "ubuntu-24.04" });
+```
+
+- `krova_sync` takes `delete`, `exclude` and `pull`. It sends only files whose content changed (git-tracked and untracked files that are not ignored, never `.git` or `node_modules`), and returns exact counts with the first 100 paths. `delete` never touches `.git`, `node_modules`, excluded or git-ignored files and refuses `/` and home directories. `pull` copies the named Cube paths back and cannot be combined with `delete`.
+- `krova_run_job` takes `command`, `pull`, `env` and `timeoutSeconds`, and returns `exitCode`, `stdout`, `stderr` (capped like `krova_run`), `pulled`, `cubeId` and `deleted`. Everything about the Cube (`image` or `snapshotId`, `vcpu`, `ramGb`, `diskGb`, `region`, `deleteAfterMinutes`, which is 120 by default and deletes the Cube even if your process dies) is an option you set. The Cube is deleted after every call; set `keep: true` to leave it. When `deleted` is false the Cube still bills until its deadline, so show that to the user. Each call makes and bills a new Cube.
+
 ## Not covered
 
 - Creating, starting, stopping or deleting Cubes. Use the [Krova MCP server](../mcp) or the SDK for that.

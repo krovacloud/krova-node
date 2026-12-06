@@ -48,6 +48,15 @@ Name Cubes after the task so the user can tell them apart in `list_cubes`.
 
 Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new billable Cube, so confirm it like any other create.
 
+## Sync a project and run it (Krova CLI)
+
+If you have a shell and the `krova` CLI is installed and logged in, these commands move a project to a Cube and run it there. They are not MCP tools. They use the Cube's own SSH with host keys pinned by Krova.
+
+- `krova sync <cube>:<path>` copies the current folder to the Cube and sends only the files whose content changed (git-tracked plus untracked, not ignored; never `.git` or `node_modules`). Run it again after an edit and only the edit is sent. `--exclude <glob>` leaves files out. `--pull <path...>` copies result files, such as test reports, back from the Cube.
+- `--delete` removes files on the Cube that are not in your project. Use it only on a folder you own on the Cube, only when the user wants the Cube to mirror the project, and never as the way to "clean up" a Cube.
+- `krova run --image <slug> --pull <path> -- <command>` runs one command on a new throwaway Cube, prints its output, copies the `--pull` paths back and deletes the Cube, and exits with the command's exit code. Use `sh -c '...'` for `&&` and pipes. It makes and bills a new Cube, so confirm it like any other create, and give `--delete-after` a short deadline for a short job (the default is 2h). If the output says a Cube was not deleted, tell the user its id and that it bills until its deadline. `--keep` leaves the Cube running: say so, and delete it when the task is done.
+- Without a CLI, the same is possible from code: `shell.files.sync` and `runJob` in `@krovacloud/sdk/ssh`, or `krovaSyncTool` and `krovaRunJobTool` in `@krovacloud/ai-sdk`.
+
 ## Cost and cleanup
 
 - A running Cube bills for vCPU, RAM and disk. `get_cube` returns `costPerHour`. Tell the user the figure when you create a Cube.

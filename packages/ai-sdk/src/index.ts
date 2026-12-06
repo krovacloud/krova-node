@@ -1,4 +1,14 @@
 export type {
+  KrovaRunJobToolOptions,
+  KrovaSyncShell,
+  KrovaSyncToolOptions,
+  RunJobToolInput,
+  RunJobToolOutput,
+  SyncToolInput,
+  SyncToolOutput,
+} from "./job-tools.js";
+export { krovaRunJobTool, krovaSyncTool } from "./job-tools.js";
+export type {
   CreateKrovaSandboxOptions,
   KrovaSandbox,
   KrovaShell,
