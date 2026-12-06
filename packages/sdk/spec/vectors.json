@@ -1,0 +1,109 @@
+{
+  "description": "Shared golden vectors for krova.yaml spec readers. The Node reader (@krovacloud/sdk) and the Python reader (krova-python, Kanbanica #131) assert the same file. Vectors are only ever added in version 1.",
+  "hash": {
+    "algorithm": "h1",
+    "rule": "The hash is the string \"h1-\" followed by the first 32 hex digits of the SHA-256 of the UTF-8 bytes of the canonical JSON of the baked inputs. The label value limit is 63 characters; the result has 35. A new algorithm gets a new prefix.",
+    "inputs": "From the spec after defaults are applied: version; image (default ubuntu-24.04); resources.diskGb (default 20), written as {\"resources\":{\"diskGb\":N}}; setupEnv when it has at least one entry; files, only those with phase setup, in the order written, each as {\"mode\": mode (default \"0644\"), \"path\": path, \"sha256\": hex SHA-256 of the file bytes, from content (UTF-8) or from the file named by from}, and only when there is at least one; setup when present. Nothing else is hashed: not env, secrets, ttl, idle, labels, region, resources.vcpu or ramGb, create, start, ready, test, timeouts, services, ports, sync, workdir, x- keys, name, template or extends.",
+    "canonicalJson": "Keys of every map sorted by Unicode code point (not by UTF-16 code unit), no whitespace, strings escaped as JSON requires and no more (non-ASCII characters are written as themselves, and / is not escaped), UTF-8 output, and integers only: a number with a fraction or an exponent is refused.",
+    "cases": [
+      {
+        "name": "the smallest spec",
+        "spec": { "version": 1 },
+        "canonical": "{\"image\":\"ubuntu-24.04\",\"resources\":{\"diskGb\":20},\"version\":1}",
+        "hash": "h1-56cfe204ea58778efa6bf33e70b8ce63"
+      },
+      {
+        "name": "setup, setupEnv, a baked file, a bigger disk",
+        "spec": {
+          "version": 1,
+          "image": "debian-12",
+          "resources": { "diskGb": 40, "vcpu": 8 },
+          "setupEnv": { "B": "2", "A": "1" },
+          "files": [
+            { "path": "/etc/motd", "content": "hello\n", "phase": "setup" },
+            { "path": "~/x", "content": "y" }
+          ],
+          "setup": "apt-get update && apt-get install -y git"
+        },
+        "canonical": "{\"files\":[{\"mode\":\"0644\",\"path\":\"/etc/motd\",\"sha256\":\"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"}],\"image\":\"debian-12\",\"resources\":{\"diskGb\":40},\"setup\":\"apt-get update && apt-get install -y git\",\"setupEnv\":{\"A\":\"1\",\"B\":\"2\"},\"version\":1}",
+        "hash": "h1-2d2f18ce2811ca7a8b3aa32f28359895"
+      },
+      {
+        "name": "a list command with non-ASCII text, a quote, a newline and a slash",
+        "spec": { "version": 1, "setup": ["echo", "héllo \"q\"\nline", "a/b"] },
+        "canonical": "{\"image\":\"ubuntu-24.04\",\"resources\":{\"diskGb\":20},\"setup\":[\"echo\",\"héllo \\\"q\\\"\\nline\",\"a/b\"],\"version\":1}",
+        "hash": "h1-764b75892e25c35b4c1cc8fb08873b36"
+      },
+      {
+        "name": "keys sort by code point: U+FF5E before U+1F600, though UTF-16 says the reverse",
+        "spec": { "version": 1, "setup": { "😀": "echo 3", "～": "echo 2", "a": "echo 1" } },
+        "canonical": "{\"image\":\"ubuntu-24.04\",\"resources\":{\"diskGb\":20},\"setup\":{\"a\":\"echo 1\",\"～\":\"echo 2\",\"😀\":\"echo 3\"},\"version\":1}",
+        "hash": "h1-7ece664b00d896d418b8241537b6b69e"
+      },
+      {
+        "name": "a baked file read from a local file hashes by its bytes, like content",
+        "spec": { "version": 1, "files": [{ "path": "/a", "from": "local/a.txt", "phase": "setup" }] },
+        "fileContents": { "local/a.txt": "hello\n" },
+        "canonical": "{\"files\":[{\"mode\":\"0644\",\"path\":\"/a\",\"sha256\":\"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"}],\"image\":\"ubuntu-24.04\",\"resources\":{\"diskGb\":20},\"version\":1}",
+        "hash": "h1-bf855fcbcd0acf2ef0123e785b88e278"
+      },
+      {
+        "name": "inputs that are not baked do not change the hash",
+        "spec": {
+          "version": 1,
+          "name": "other-name",
+          "ttl": "2h",
+          "idle": { "after": "30m" },
+          "labels": { "team": "ml" },
+          "region": "us-east",
+          "resources": { "vcpu": 16, "ramGb": 32 },
+          "env": { "A": "1" },
+          "secrets": ["TOKEN"],
+          "files": [{ "path": "/b", "content": "x", "phase": "create" }],
+          "create": "echo create",
+          "start": "echo start",
+          "ready": { "port": 80 },
+          "test": "echo test",
+          "timeouts": { "ready": "9m" },
+          "ports": [80],
+          "workdir": "~/other",
+          "x-acme-note": { "anything": true }
+        },
+        "canonical": "{\"image\":\"ubuntu-24.04\",\"resources\":{\"diskGb\":20},\"version\":1}",
+        "hash": "h1-56cfe204ea58778efa6bf33e70b8ce63"
+      }
+    ],
+    "canonicalJsonCases": [
+      { "value": { "b": 1, "a": [true, null, "x"] }, "canonical": "{\"a\":[true,null,\"x\"],\"b\":1}" },
+      { "value": { "k": "tab\there", "d": "del\u007f", "c": "\u0001" }, "canonical": "{\"c\":\"\\u0001\",\"d\":\"del\u007f\",\"k\":\"tab\\there\"}" },
+      { "value": { "u": "\u2028 é 😀" }, "canonical": "{\"u\":\"\u2028 é 😀\"}" },
+      { "value": { "n": -0 }, "canonical": "{\"n\":0}" },
+      { "value": { "n": 1.5 }, "error": "not an integer" }
+    ]
+  },
+  "validation": {
+    "note": "Each case is a spec as parsed from YAML or JSON. valid says whether a strict reader accepts it; for an invalid one, path is the JSON pointer of the first problem. Messages are not part of the vectors.",
+    "cases": [
+      { "name": "the smallest spec", "spec": { "version": 1 }, "defaultName": "demo", "valid": true },
+      { "name": "no version", "spec": { "name": "a" }, "valid": false, "path": "/version" },
+      { "name": "a newer version", "spec": { "version": 2 }, "valid": false, "path": "/version" },
+      { "name": "an unknown key", "spec": { "version": 1, "name": "a", "imag": "x" }, "valid": false, "path": "/imag" },
+      { "name": "an x- key", "spec": { "version": 1, "name": "a", "x-acme-owner": "me" }, "valid": true },
+      { "name": "a reserved key", "spec": { "version": 1, "name": "a", "gpu": 1 }, "valid": false, "path": "/gpu" },
+      { "name": "a bare number as a duration", "spec": { "version": 1, "name": "a", "ttl": 3600 }, "valid": false, "path": "/ttl" },
+      { "name": "ttl under 5m", "spec": { "version": 1, "name": "a", "ttl": "4m" }, "valid": false, "path": "/ttl" },
+      { "name": "ttl null", "spec": { "version": 1, "name": "a", "ttl": null }, "valid": true },
+      { "name": "idle under 10m", "spec": { "version": 1, "name": "a", "idle": { "after": "9m" } }, "valid": false, "path": "/idle/after" },
+      { "name": "image and template", "spec": { "version": 1, "name": "a", "image": "x", "template": "y" }, "valid": false, "path": "/template" },
+      { "name": "a secret that is also an env name", "spec": { "version": 1, "name": "a", "env": { "T": "1" }, "secrets": ["T"] }, "valid": false, "path": "/secrets/T" },
+      { "name": "an env name with KROVA_", "spec": { "version": 1, "name": "a", "env": { "KROVA_X": "1" } }, "valid": false, "path": "/env/KROVA_X" },
+      { "name": "a mode that is a number", "spec": { "version": 1, "name": "a", "files": [{ "path": "x", "content": "y", "mode": 644 }] }, "valid": false, "path": "/files/0/mode" },
+      { "name": "a file with neither content nor from", "spec": { "version": 1, "name": "a", "files": [{ "path": "x" }] }, "valid": false, "path": "/files/0" },
+      { "name": "a public port", "spec": { "version": 1, "name": "a", "ports": [{ "port": 80, "visibility": "public" }] }, "valid": false, "path": "/ports/0/visibility" },
+      { "name": "a label key sandbox", "spec": { "version": 1, "name": "a", "labels": { "sandbox": "x" } }, "valid": false, "path": "/labels/sandbox" },
+      { "name": "a name with a space", "spec": { "version": 1, "name": "a b" }, "valid": false, "path": "/name" },
+      { "name": "a name of 64 characters", "spec": { "version": 1, "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, "valid": false, "path": "/name" },
+      { "name": "no name and no default", "spec": { "version": 1 }, "valid": false, "path": "/name" }
+    ]
+  }
+}
