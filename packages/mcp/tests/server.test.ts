@@ -17,8 +17,8 @@ import { TOOLS } from "../src/tools.js";
 describe("MCP server (in-memory transport)", () => {
   it("advertises all tools with JSON schemas over tools/list", async () => {
     const krova = new KrovaClient({ apiKey: "kro_test", baseUrl: "http://127.0.0.1:1/unused" });
-    // With an SSH key configured, the tools that run commands and move files are listed too, and
-    // with a sync root as well, cube_sync.
+    // With an SSH key configured, the tools that run commands and move files (and sandbox_up) are
+    // listed too, and with a sync root as well, cube_sync.
     const server = createServer(krova, {
       apiKey: "kro_test",
       sshKeyFile: "/not/read/at/startup",
@@ -78,7 +78,9 @@ describe("MCP server (in-memory transport)", () => {
       }
       assert.ok(names.includes("cube_docker_host"), "cube_docker_host needs no key and stays");
       assert.ok(names.includes("list_cubes"));
-      assert.equal(names.length, TOOLS.length - 6);
+      assert.ok(!names.includes("sandbox_up"), "sandbox_up is not listed without a key");
+      assert.ok(names.includes("sandbox_status") && names.includes("sandbox_down"), "the REST-only sandbox tools stay");
+      assert.equal(names.length, TOOLS.length - 7);
     } finally {
       await client.close();
       await server.close();

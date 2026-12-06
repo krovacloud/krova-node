@@ -9,11 +9,14 @@ import { KrovaClient } from "@krovacloud/sdk";
  * - `KROVA_SPACE_ID` (optional) — a default Space id so tools can omit `spaceId`.
  * - `KROVA_SSH_KEY_FILE` (optional) — path of a private key file whose public key is in the
  *   Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`,
- *   `cube_read_file`, ...) log in with it. Without it they answer with how to set it up.
+ *   `cube_read_file`, ...) and `sandbox_up` log in with it. Without it they answer with how to set
+ *   it up, or are not offered.
  * - `KROVA_SSH_KEY_PASSPHRASE` (optional) — for an encrypted key.
  * - `KROVA_SYNC_ROOT` (optional) — an absolute path of the one local folder `cube_sync` may copy
  *   from and into. A tool call names a folder inside it, relative to it. Without it (or without
  *   the key) `cube_sync` is not offered.
+ * - `KROVA_SANDBOX_SECRET_ENV` (optional) — comma-separated names of the environment variables
+ *   that `sandbox_up` may read as secrets and send to a Cube. A spec cannot name any other.
  */
 export interface McpConfig {
   apiKey: string;
@@ -22,6 +25,7 @@ export interface McpConfig {
   sshKeyFile?: string;
   sshKeyPassphrase?: string;
   syncRoot?: string;
+  sandboxSecretEnv?: string[];
 }
 
 /**
@@ -45,7 +49,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
 
   const syncRoot = env.KROVA_SYNC_ROOT?.trim() || undefined;
 
-  return { apiKey, baseUrl, defaultSpaceId, sshKeyFile, sshKeyPassphrase, syncRoot };
+  const sandboxSecretEnv = (env.KROVA_SANDBOX_SECRET_ENV ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter((n) => n !== "");
+  for (const n of sandboxSecretEnv) {
+    if (!/^(?!KROVA_)[A-Za-z_][A-Za-z0-9_]*$/.test(n)) {
+      throw new Error(
+        `KROVA_SANDBOX_SECRET_ENV names an environment variable that is not allowed: ${JSON.stringify(n)}. Use names of letters, digits and underscores, and never one that starts with KROVA_.`,
+      );
+    }
+  }
+
+  return {
+    apiKey,
+    baseUrl,
+    defaultSpaceId,
+    sshKeyFile,
+    sshKeyPassphrase,
+    syncRoot,
+    ...(sandboxSecretEnv.length > 0 ? { sandboxSecretEnv } : {}),
+  };
 }
 
 /** Construct a {@link KrovaClient} from the loaded configuration. */

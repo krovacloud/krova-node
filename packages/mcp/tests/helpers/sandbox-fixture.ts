@@ -1,0 +1,272 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import ssh2 from "ssh2";
+import { KrovaClient } from "@krovacloud/sdk";
+
+const { Server: SshServer, utils } = ssh2;
+
+/** A Cube as this fixture's API keeps it. */
+export interface FakeCube {
+  id: string;
+  name: string;
+  state: string;
+  operation: string | null;
+  labels: Record<string, string>;
+  image: string;
+  resources: { vcpu: number; ramGb: number; diskGb: number };
+  sshUser: string;
+  lastError: { code: string; message: string } | null;
+  deleteAt: string | null;
+  createdAt: string;
+}
+
+export interface RecordedRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+export interface SandboxFixture {
+  client: KrovaClient;
+  spaceId: string;
+  /** Every API request, with its headers and body, in order. */
+  requests: RecordedRequest[];
+  /** Every Cube the fake API holds. */
+  cubes: Map<string, FakeCube>;
+  /** The private key the fake Cube's sshd accepts, and its public line. */
+  privateKey: string;
+  publicKey: string;
+  /** The HOME every command runs with. */
+  home: string;
+  /** Every exec command line the fake sshd received, in order. */
+  commands: string[];
+  /** How many GETs a new Cube answers `pending` for before it reports `running`. */
+  bootPolls: number;
+  /** When set, the next create answers this status instead of making a Cube. */
+  failCreateWith?: { status: number; error: string };
+  /** Make the fake sshd refuse every connection until this is cleared. */
+  refuseSsh: boolean;
+  /** Add a Cube without going through POST, as if made earlier. */
+  addCube(patch: Partial<FakeCube> & { name: string }): FakeCube;
+  close(): Promise<void>;
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+}
+
+function send(res: ServerResponse, status: number, payload: unknown): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(payload));
+}
+
+/** The Cube as the API shows it. */
+const wire = (c: FakeCube) => ({
+  ...c,
+  publicIpv4: null,
+  costPerHour: 0.01,
+  terminationProtection: false,
+  idleTimeoutMinutes: null,
+  lastActiveAt: null,
+  deleteAfter: null,
+  deleteWhenStopped: false,
+  idleAction: "stop",
+  autoSnapshots: true,
+  backupOnDelete: true,
+  sandbox: false,
+  updatedAt: c.createdAt,
+});
+
+/**
+ * A fake Krova API (Cube list, create, get, delete, wake, power-off, SSH info) and a fake
+ * Cube's sshd in one: an in-process ssh2 server that runs each `exec` with a real `/bin/sh`
+ * with `HOME` set to a temp folder, so a test can look at the files `sandbox up` leaves there.
+ */
+export async function startSandboxFixture(): Promise<SandboxFixture> {
+  const hostPair = utils.generateKeyPairSync("ed25519");
+  const clientPair = utils.generateKeyPairSync("ed25519");
+  const parsed = utils.parseKey(clientPair.public);
+  if (parsed instanceof Error) throw parsed;
+  const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
+  const home = mkdtempSync(join(tmpdir(), "krova-sbx-home-"));
+  const commands: string[] = [];
+  const connections = new Set<{ end(): void }>();
+
+  const fixture = { refuseSsh: false } as SandboxFixture;
+
+  const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
+    connections.add(conn);
+    conn.on("close", () => connections.delete(conn));
+    conn.on("error", () => {});
+    conn.on("authentication", (ctx) => {
+      if (fixture.refuseSsh) return ctx.reject();
+      if (ctx.method !== "publickey" || ctx.key.algo !== allowedKey.type) return ctx.reject();
+      if (!ctx.key.data.equals(allowedKey.getPublicSSH())) return ctx.reject();
+      if (ctx.signature && allowedKey.verify(ctx.blob as Buffer, ctx.signature, ctx.hashAlgo) !== true) return ctx.reject();
+      ctx.accept();
+    });
+    conn.on("ready", () => {
+      conn.on("session", (accept) => {
+        const session = accept();
+        let child: ReturnType<typeof spawn> | undefined;
+        const killGroup = (signal: NodeJS.Signals) => {
+          if (child?.pid === undefined) return;
+          try {
+            process.kill(-child.pid, signal);
+          } catch {
+            // already gone
+          }
+        };
+        session.on("eof", () => {
+          (session as unknown as { _ending: boolean })._ending = false;
+        });
+        session.on("signal", (acceptSignal, _reject, info) => {
+          acceptSignal?.();
+          killGroup(`SIG${info.name}` as NodeJS.Signals);
+        });
+        session.on("exec", (acceptExec, _reject, info) => {
+          commands.push(info.command);
+          const stream = acceptExec();
+          child = spawn("/bin/sh", ["-c", info.command], {
+            stdio: "pipe",
+            detached: true,
+            cwd: home,
+            env: { ...process.env, HOME: home, SHELL: "/bin/sh" },
+          });
+          child.stdout?.pipe(stream, { end: false });
+          child.stderr?.pipe(stream.stderr, { end: false });
+          stream.pipe(child.stdin as NodeJS.WritableStream);
+          child.stdin?.on("error", () => {});
+          child.on("close", (code, signal) => {
+            if (signal) stream.exit(signal.replace(/^SIG/, ""));
+            else stream.exit(code ?? 1);
+            stream.end();
+          });
+          stream.on("close", () => killGroup("SIGKILL"));
+        });
+      });
+    });
+  });
+  await new Promise<void>((resolve) => sshServer.listen(0, "127.0.0.1", resolve));
+  const sshPort = (sshServer.address() as AddressInfo).port;
+
+  const spaceId = "space_1";
+  const requests: RecordedRequest[] = [];
+  const cubes = new Map<string, FakeCube>();
+  const polls = new Map<string, number>();
+  let counter = 0;
+
+  const addCube = (patch: Partial<FakeCube> & { name: string }): FakeCube => {
+    counter += 1;
+    const cube: FakeCube = {
+      id: `cube_${counter}`,
+      state: "running",
+      operation: null,
+      labels: {},
+      image: "ubuntu-24.04",
+      resources: { vcpu: 2, ramGb: 4, diskGb: 20 },
+      sshUser: "ubuntu",
+      lastError: null,
+      deleteAt: null,
+      createdAt: "2026-12-06T00:00:00.000Z",
+      ...patch,
+    };
+    cubes.set(cube.id, cube);
+    return cube;
+  };
+
+  const base = `/api/v1/spaces/${spaceId}`;
+  const api: Server = createServer((req, res) => {
+    void (async () => {
+      const body = await readBody(req);
+      const url = req.url ?? "";
+      requests.push({ method: req.method ?? "", url, headers: req.headers, body });
+      const u = new URL(url, "http://x");
+      const path = u.pathname;
+      if (req.method === "GET" && path === `${base}/cubes`) {
+        const want = u.searchParams.getAll("label").map((t) => t.split(/=(.*)/s).slice(0, 2) as [string, string]);
+        const list = [...cubes.values()].filter((c) => want.every(([k, v]) => c.labels[k] === v));
+        return send(res, 200, { cubes: list.map(wire), pagination: { page: 1, limit: 100, total: list.length, totalPages: 1 } });
+      }
+      if (req.method === "POST" && path === `${base}/cubes`) {
+        if (fixture.failCreateWith) {
+          const f = fixture.failCreateWith;
+          return send(res, f.status, { error: f.error });
+        }
+        const input = JSON.parse(body) as Record<string, unknown>;
+        const cube = addCube({
+          name: String(input.name),
+          state: "pending",
+          labels: (input.labels as Record<string, string>) ?? {},
+          image: String(input.image ?? "snapshot-image"),
+          resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
+        });
+        return send(res, 201, { cube: wire(cube) });
+      }
+      const m = /^\/api\/v1\/spaces\/[^/]+\/cubes\/([^/]+)(\/[a-z-]+)?$/.exec(path);
+      const cube = m?.[1] ? cubes.get(m[1]) : undefined;
+      if (!m || !cube) return send(res, 404, { error: "Cube not found" });
+      const sub = m[2];
+      if (req.method === "GET" && sub === undefined) {
+        if (cube.state === "pending") {
+          const n = (polls.get(cube.id) ?? 0) + 1;
+          polls.set(cube.id, n);
+          if (n > fixture.bootPolls) cube.state = "running";
+        }
+        return send(res, 200, { cube: wire(cube) });
+      }
+      if (req.method === "GET" && sub === "/ssh") {
+        return send(res, 200, {
+          host: "127.0.0.1",
+          port: sshPort,
+          user: cube.sshUser,
+          hostKeys: [{ type: "ssh-ed25519", key: hostPair.public.trim().split(/\s+/)[1] as string }],
+        });
+      }
+      if (req.method === "DELETE" && sub === undefined) {
+        cube.operation = "deleting";
+        return send(res, 200, { success: true, cube: wire(cube) });
+      }
+      if (req.method === "POST" && sub === "/wake") {
+        cube.state = "running";
+        return send(res, 200, { success: true });
+      }
+      if (req.method === "POST" && sub === "/power-off") {
+        cube.state = "stopped";
+        return send(res, 200, { success: true });
+      }
+      return send(res, 404, { error: "not found" });
+    })();
+  });
+  await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+  const apiPort = (api.address() as AddressInfo).port;
+
+  Object.assign(fixture, {
+    client: new KrovaClient({ apiKey: "kro_test_key", baseUrl: `http://127.0.0.1:${apiPort}/api/v1`, maxRetries: 0 }),
+    spaceId,
+    requests,
+    cubes,
+    privateKey: clientPair.private,
+    publicKey: clientPair.public.trim(),
+    home,
+    commands,
+    bootPolls: 1,
+    addCube,
+    async close() {
+      for (const c of connections) c.end();
+      await new Promise<void>((resolve) => sshServer.close(() => resolve()));
+      await new Promise<void>((resolve) => api.close(() => resolve()));
+      rmSync(home, { recursive: true, force: true });
+    },
+  });
+  return fixture;
+}
