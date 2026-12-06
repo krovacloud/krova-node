@@ -407,6 +407,13 @@ export interface RunResult {
   exitCode: number | null;
   /** Signal name (for example `SIGTERM`) when the command was killed by one. */
   signal?: string;
+  /**
+   * `true` when the command's channel closed with neither an exit status nor a signal: the
+   * connection dropped (or the Cube's sshd died) while the command ran. Then `exitCode` is `null`,
+   * the output is only what arrived before the drop, and the command may still be running on the
+   * Cube. Absent otherwise.
+   */
+  connectionLost?: true;
 }
 
 export interface ConnectSshOptions {
@@ -420,6 +427,12 @@ export interface ConnectSshOptions {
   hostKeys: readonly HostKey[];
   /** Handshake timeout in milliseconds. Default 20000. */
   readyTimeoutMs?: number;
+  /**
+   * How often an SSH keepalive goes to the server, in milliseconds. Default 10000; 0 turns it off.
+   * After 3 unanswered keepalives the connection is dropped, so a Cube that froze or a network that
+   * went away ends a running command (as `connectionLost`) instead of hanging it for ever.
+   */
+  keepaliveIntervalMs?: number;
   /** Abort: drops the connection (also a half-open one) and rejects with an {@link SshError}. */
   signal?: AbortSignal;
 }
@@ -461,6 +474,7 @@ interface RawResult {
   stderr: Buffer;
   exitCode: number | null;
   signal?: string;
+  connectionLost?: true;
 }
 
 /** Runs one built command line and returns its output as raw bytes. @internal */
@@ -549,6 +563,7 @@ export class CubeShell {
         exitCode: raw.exitCode,
       };
       if (raw.signal !== undefined) result.signal = raw.signal;
+      if (raw.connectionLost) result.connectionLost = true;
       return result;
     });
   }
@@ -624,6 +639,7 @@ export class CubeShell {
             exitCode: typeof code === "number" ? code : null,
           };
           if (typeof signal === "string" && signal !== "") result.signal = signal;
+          else if (result.exitCode === null) result.connectionLost = true;
           resolve(result);
         });
         if (options.stdin !== undefined) stream.end(toBuffer(options.stdin));
@@ -703,11 +719,26 @@ export class CubeShell {
     });
   }
 
-  /** Close the connection. Safe to call twice. */
-  close(): Promise<void> {
+  /**
+   * Close the connection. Safe to call twice. A polite close waits for the Cube to answer, so
+   * on a frozen host or a partition it would wait for ever; after `timeoutMs` (default 3000) the
+   * socket is destroyed and this resolves anyway.
+   */
+  close(options: { timeoutMs?: number } = {}): Promise<void> {
     if (this.#closed) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      this.#client.once("close", () => resolve());
+      const timer = setTimeout(() => {
+        this.#closed = true;
+        // `client.destroy()` does nothing once `end()` has been called (the socket is no longer
+        // writable), so the socket itself is destroyed too. `_sock` is ssh2's own field.
+        this.#client.destroy();
+        (this.#client as unknown as { _sock?: { destroy(): void } })._sock?.destroy();
+        resolve();
+      }, options.timeoutMs ?? 3000);
+      this.#client.once("close", () => {
+        clearTimeout(timer);
+        resolve();
+      });
       this.#client.end();
     });
   }
@@ -1947,12 +1978,14 @@ export async function connectSsh(options: ConnectSshOptions): Promise<CubeShell>
     }
     if (signal?.aborted) throw abortedError();
     try {
-      return await connectOnce(options, target.address);
+      // The time left, not the whole budget: the wait for the record and the handshake share it.
+      return await connectOnce(options, target.address, Math.max(1, deadline - Date.now()));
     } catch (err) {
-      // An IPv6 address picked only because the A record was not there: on a network with no IPv6
-      // route it cannot be reached. That is a miss, not a verdict. Look the name up again.
+      // An address that cannot be reached (no route, refused) is a miss, not a verdict, for a host
+      // name: the record may be stale or only the AAAA may have answered. Look the name up again.
+      // A literal IP address has nothing to look up again.
       const unreachable = UNREACHABLE.has(((err as { cause?: { code?: string } }).cause?.code) ?? "");
-      if (!target.ipv6Fallback || !unreachable || signal?.aborted || Date.now() >= deadline) throw err;
+      if (!target.retryable || !unreachable || signal?.aborted || Date.now() + RELOOKUP_MS >= deadline) throw err;
       await abortableSleep(RELOOKUP_MS, signal);
     }
   }
@@ -1960,11 +1993,11 @@ export async function connectSsh(options: ConnectSshOptions): Promise<CubeShell>
 
 const abortedError = () => new SshError("The SSH connection was aborted.");
 
-/** The longest `connectSsh` waits for an A record when only an AAAA record answers. */
+/** The longest `connectSsh` waits for DNS to give an A record (or any record) for a host name. */
 const IPV4_GRACE_MS = 20_000;
-/** How often the A record is asked for again while waiting for it. */
+/** How often DNS is asked again while waiting for a record. */
 const RELOOKUP_MS = 250;
-/** Socket errors that mean "no route or nothing there": retryable when the address was an AAAA fallback. */
+/** Socket errors that mean "no route or nothing there": a host name is looked up again after one. */
 const UNREACHABLE = new Set(["EHOSTUNREACH", "ENETUNREACH", "ECONNREFUSED", "EADDRNOTAVAIL"]);
 
 function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -1982,8 +2015,8 @@ function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<vo
   });
 }
 
-/** One connection attempt to `address`. The pinned host keys decide, whatever address it is. */
-function connectOnce(options: ConnectSshOptions, address: string): Promise<CubeShell> {
+/** One connection attempt to `address`, giving up after `timeoutMs`. The pinned host keys decide, whatever address it is. */
+function connectOnce(options: ConnectSshOptions, address: string, timeoutMs: number): Promise<CubeShell> {
   const { host, username, hostKeys, passphrase, signal } = options;
   const port = options.port ?? 22;
   return new Promise<CubeShell>((resolve, reject) => {
@@ -2026,7 +2059,10 @@ function connectOnce(options: ConnectSshOptions, address: string): Promise<CubeS
         username,
         privateKey: toBuffer(options.privateKey),
         ...(passphrase !== undefined ? { passphrase } : {}),
-        readyTimeout: options.readyTimeoutMs ?? 20_000,
+        readyTimeout: timeoutMs,
+        // Notice a dead connection: after 3 keepalives with no answer ssh2 drops the socket.
+        keepaliveInterval: options.keepaliveIntervalMs ?? 10_000,
+        keepaliveCountMax: 3,
         // The key is checked against the pinned list whatever the address came from; the name
         // `host` is only used in the error text.
         hostVerifier: (presented: Buffer) => {
@@ -2048,10 +2084,10 @@ function connectOnce(options: ConnectSshOptions, address: string): Promise<CubeS
   });
 }
 
-/** Where to connect for a host name, and whether it is an IPv6 address taken only because no A record answered. */
+/** Where to connect for a host name, and whether a failed connection there is worth a new lookup (true for a host name, false for an IP address). */
 interface ConnectTarget {
   address: string;
-  ipv6Fallback: boolean;
+  retryable: boolean;
 }
 
 const NO_RECORD = new Set(["ENOTFOUND", "ENODATA"]);
@@ -2076,30 +2112,38 @@ function isLocalName(host: string): boolean {
  * the AAAA answers, the A record is asked for again every 250 ms for up to `graceMs` before the
  * AAAA address is used.
  *
- * An IP address is returned as is. A name that only the OS can know (no dot, `.local`) and a DNS
- * server that does not answer are left to `dns.lookup`, as before. Rejects with a `code`
- * of `ENOTFOUND` when DNS says the name has no address.
+ * DNS is the main path, but it cannot see a hosts file, split DNS or a DNS64/NAT64 network. So when
+ * neither record type has an answer for the whole `graceMs` (both are asked for again every
+ * 250 ms), or the DNS server cannot be asked at all, the OS resolver (`dns.lookup`) is asked once
+ * as the last resort. By then the name has had no record for the whole window, so a negative
+ * cache entry the lookup might leave behind costs little.
+ *
+ * An IP address and a name that only the OS can know (no dot, `.local`) are returned as is.
+ * Rejects with a `code` of `ENOTFOUND` when neither DNS nor the OS has an address.
  */
 async function resolveConnectHost(
   host: string,
   options: { graceMs: number; signal?: AbortSignal },
 ): Promise<ConnectTarget> {
-  if (isIP(host) !== 0 || isLocalName(host)) return { address: host, ipv6Fallback: false };
-  const firstA = await tryResolve(dnsPromises.resolve4, host);
-  if (firstA.address !== undefined) return { address: firstA.address, ipv6Fallback: false };
-  const aaaa = await tryResolve(dnsPromises.resolve6, host);
-  if (aaaa.address === undefined) {
-    if (!(firstA.definitive && aaaa.definitive)) return { address: host, ipv6Fallback: false }; // the DNS server could not be asked: let the OS try
+  if (isIP(host) !== 0 || isLocalName(host)) return { address: host, retryable: false };
+  let a = await tryResolve(dnsPromises.resolve4, host);
+  if (a.address !== undefined) return { address: a.address, retryable: true };
+  let aaaa = await tryResolve(dnsPromises.resolve6, host);
+  // Wait for the A record (or, when nothing answers yet, for any record), unless DNS could not be asked.
+  const until = Date.now() + options.graceMs;
+  while (a.definitive && aaaa.definitive && Date.now() < until) {
+    await abortableSleep(Math.min(RELOOKUP_MS, Math.max(0, until - Date.now())), options.signal);
+    a = await tryResolve(dnsPromises.resolve4, host);
+    if (a.address !== undefined) return { address: a.address, retryable: true };
+    if (aaaa.address === undefined) aaaa = await tryResolve(dnsPromises.resolve6, host);
+  }
+  if (aaaa.address !== undefined) return { address: aaaa.address, retryable: true };
+  try {
+    const found = await dnsPromises.lookup(host);
+    return { address: found.address, retryable: true };
+  } catch {
     throw Object.assign(new Error(`could not find an address for ${host} (ENOTFOUND)`), { code: "ENOTFOUND" });
   }
-  // Only an AAAA answered. Give the A record time to come back before using it.
-  const until = Date.now() + options.graceMs;
-  while (firstA.definitive && Date.now() < until) {
-    await abortableSleep(Math.min(RELOOKUP_MS, Math.max(0, until - Date.now())), options.signal);
-    const again = await tryResolve(dnsPromises.resolve4, host);
-    if (again.address !== undefined) return { address: again.address, ipv6Fallback: false };
-  }
-  return { address: aaaa.address, ipv6Fallback: true };
 }
 
 async function tryResolve(

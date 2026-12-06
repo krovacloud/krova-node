@@ -4,6 +4,8 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ## Unreleased
 
+- `krova run`: when the connection to the Cube drops while the command runs, it says so (`lost the connection to Cube <id> ... the job was cut off`) and exits 255, as `ssh` does for a connection error. Before, it exited 1 with no message. A Cube the run created is deleted as before; one given with `--cube` is left alone, and the message says the command may still be running on it. A normal run now prints `Cube <id> deleted` when it deletes the Cube.
+
 ### Security
 
 Found in a review that treats the Cube as hostile:

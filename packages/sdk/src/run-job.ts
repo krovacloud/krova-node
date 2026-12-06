@@ -101,9 +101,16 @@ export interface RunJobResult {
   deleteAt: string | null | undefined;
   /** Set when deleting the Cube failed: the Cube still exists and still bills until its deadline. */
   deleteError?: string;
-  /** The command's exit status; `null` when a signal ended it. */
+  /** The command's exit status; `null` when a signal ended it, or when `connectionLost` is true. */
   exitCode: number | null;
   signal?: string;
+  /**
+   * True when the connection to the Cube dropped while the command ran: the job was cut off, the
+   * output is only what arrived before the drop, nothing was copied back, and the command may
+   * still be running on the Cube. A Cube this call created is still deleted (`deleted`); one that
+   * existed before is left alone. Absent otherwise.
+   */
+  connectionLost?: true;
   stdout: string;
   stderr: string;
   /** What the copy to the Cube did. */
@@ -316,8 +323,13 @@ export async function runJob(
 
     result = { exitCode: run.exitCode, stdout: run.stdout, stderr: run.stderr, sync };
     if (run.signal !== undefined) result.signal = run.signal;
+    if (run.connectionLost) {
+      // The connection dropped under the command: it was cut off, and nothing can be copied back.
+      result.connectionLost = true;
+      status(`lost the connection to Cube ${id} while the command was running`);
+    }
 
-    if (pull.length > 0) {
+    if (pull.length > 0 && !run.connectionLost) {
       status(`pulling ${pull.join(", ")}`);
       try {
         result.pulled = await guard(shell.files.sync(localDir, remotePath, { pull }));

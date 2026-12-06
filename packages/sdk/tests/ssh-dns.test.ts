@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import nodeDns from "node:dns";
+import { after, before, mock, test } from "node:test";
 import { connectSsh, HostKeyMismatchError, RunJobError, type RunJobClient, runJob } from "../src/ssh.js";
 import { type DnsStub, startDnsStub } from "./helpers/dns-stub.js";
 import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
@@ -64,7 +65,10 @@ test("connectSsh by name still pins the host key", async () => {
 });
 
 test("connectSsh by name that has no record says so and does not hang", async () => {
-  await assert.rejects(connectSsh(connectOptions("never-published.cubes.invalid")), /never-published\.cubes\.invalid/);
+  await assert.rejects(
+    connectSsh({ ...connectOptions("never-published.cubes.invalid"), readyTimeoutMs: 600 }),
+    /never-published\.cubes\.invalid/,
+  );
 });
 
 // -- A record first, AAAA only as a last resort --
@@ -126,6 +130,89 @@ test("connectSsh uses the AAAA address when no A record comes within the wait", 
       /SSH connection failed/,
     );
     assert.ok(connections >= 1, "it connected to the AAAA address after waiting for an A record");
+  } finally {
+    hole.close();
+  }
+});
+
+// -- the OS resolver as the last resort, a dead A address, and the time budget --
+
+test("connectSsh asks the OS resolver once, as the last resort, when DNS has no record for the whole wait", async () => {
+  const name = "hosts-only.cubes.invalid";
+  const lookup = mock.method(nodeDns.promises, "lookup", async () => ({ address: "127.0.0.1", family: 4 }));
+  try {
+    const shell = await connectSsh({ ...connectOptions(name), readyTimeoutMs: 2000 });
+    await shell.close();
+    assert.equal(lookup.mock.callCount(), 1, "dns.lookup ran once");
+    assert.ok(dns.queries(name, "A") >= 2 && dns.queries(name, "AAAA") >= 2, "both record types were asked for through the whole wait");
+  } finally {
+    lookup.mock.restore();
+  }
+});
+
+test("connectSsh does not ask the OS resolver while DNS has an answer", async () => {
+  const name = "dns-has-it.cubes.invalid";
+  dns.publish(name, "127.0.0.1");
+  const lookup = mock.method(nodeDns.promises, "lookup", async () => {
+    throw new Error("must not be called");
+  });
+  try {
+    const shell = await connectSsh(connectOptions(name));
+    await shell.close();
+    assert.equal(lookup.mock.callCount(), 0);
+  } finally {
+    lookup.mock.restore();
+  }
+});
+
+test("connectSsh reports a name that DNS and the OS resolver both lack", async () => {
+  const name = "nowhere.cubes.invalid";
+  const lookup = mock.method(nodeDns.promises, "lookup", async () => {
+    throw Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
+  });
+  try {
+    await assert.rejects(connectSsh({ ...connectOptions(name), readyTimeoutMs: 600 }), /nowhere\.cubes\.invalid/);
+    assert.equal(lookup.mock.callCount(), 1);
+  } finally {
+    lookup.mock.restore();
+  }
+});
+
+test("connectSsh looks the name up again when the A address cannot be reached", async () => {
+  const name = "dead-a.cubes.invalid";
+  // 127.0.0.2 is a loopback address nothing listens on: the connection is refused (or not assignable).
+  dns.publish(name, "127.0.0.2");
+  setTimeout(() => dns.publish(name, "127.0.0.1"), 400);
+  const shell = await connectSsh({ ...connectOptions(name), readyTimeoutMs: 5000 });
+  await shell.close();
+  assert.ok(dns.queries(name, "A") >= 2, "the lookup ran again after the refused connection");
+});
+
+test("connectSsh gives up on an A address that never works once the time it was given has gone", async () => {
+  const name = "dead-forever.cubes.invalid";
+  dns.publish(name, "127.0.0.2");
+  const started = Date.now();
+  await assert.rejects(connectSsh({ ...connectOptions(name), readyTimeoutMs: 1000 }), /SSH connection failed/);
+  const took = Date.now() - started;
+  assert.ok(took >= 500 && took < 2500, `took ${took} ms`);
+});
+
+test("connectSsh: the time it was given is a cap for the wait for the record and the handshake together", async () => {
+  const hole = createServer((s) => {
+    s.on("error", () => {});
+    s.resume();
+  });
+  await new Promise<void>((resolve) => hole.listen(0, "127.0.0.1", resolve));
+  const name = "slow-record.cubes.invalid";
+  setTimeout(() => dns.publish(name, "127.0.0.1"), 400);
+  const started = Date.now();
+  try {
+    await assert.rejects(
+      connectSsh({ ...connectOptions(name), port: (hole.address() as AddressInfo).port, readyTimeoutMs: 1000 }),
+      /SSH connection failed/,
+    );
+    // Before: about 400 ms for the record plus a full 1000 ms handshake wait.
+    assert.ok(Date.now() - started < 1250, `took ${Date.now() - started} ms`);
   } finally {
     hole.close();
   }
