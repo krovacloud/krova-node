@@ -83,6 +83,22 @@ describe("files ls", () => {
     assert.match(entries[0]?.modifiedAt ?? "", /Z$/);
   });
 
+  test("a file name with terminal escape sequences cannot move the cursor, set a title or clear the screen", async () => {
+    const dir = join(fx.home, "escapes");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "red\u001b[31mtext\u001b]0;pwned\u0007.txt"), "x");
+    writeFileSync(join(dir, "bell\u0007\u009b2J.txt"), "x");
+    const r = await runCli(["files", "ls", "web", dir, "-i", fx.keyFile]);
+    assert.equal(r.code, 0, r.stderr);
+    const text = r.stdout.toString();
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+    assert.doesNotMatch(text, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/, "no control character reaches the terminal");
+    assert.match(text, /red/);
+    // --json keeps the real names: it is data, and JSON escapes control characters itself.
+    const json = await runCli(["files", "ls", "web", dir, "-i", fx.keyFile, "--json"]);
+    assert.ok(json.stdout.toString().includes("\\u001b[31m"));
+  });
+
   test("a Cube given by ID works the same as by name", async () => {
     const r = await runCli(["files", "ls", "cube_1", join(fx.home, "proj"), "-i", fx.keyFile, "--json"]);
     assert.equal(r.code, 0, r.stderr);

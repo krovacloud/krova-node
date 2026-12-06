@@ -7,9 +7,20 @@
 // for them to ~/.ssh/config. Nothing here rewrites a line of the user's own ssh config.
 
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import type { Command } from "commander";
 import type { DockerHost } from "@krovacloud/sdk/docker";
@@ -63,15 +74,43 @@ export function addInclude(file: string, line: string): "added" | "present" {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   let existing = "";
   let mode = 0o600;
+  // A config that is a link (a dotfiles manager) is changed where it really lives.
+  let target = file;
   if (existsSync(file)) {
-    existing = readFileSync(file, "utf8");
-    mode = statSync(file).mode & 0o777;
+    target = realpathSync(file);
+    existing = readFileSync(target, "utf8");
+    mode = statSync(target).mode & 0o777;
   }
-  if (existing.split(/\r?\n/).some((l) => l.trim() === line)) return "present";
+  if (includeIsAtTop(existing, line)) return "present";
   const backup = `${file}.krova-backup`;
-  if (existing !== "" && !existsSync(backup)) writeFileSync(backup, existing, { mode: 0o600 });
-  writeFileSync(file, `${line}\n\n${existing}`, { mode });
+  if (existing !== "" && !existsSync(backup)) writeFileSync(backup, existing, { mode: 0o600, flag: "wx" });
+  // Write the whole new file beside the old one and rename it over: a crash or a full disk
+  // leaves the old config as it was, never half of a new one.
+  const temp = join(dirname(target), `.${basename(target)}.krova-${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
+  try {
+    writeFileSync(temp, `${line}\n\n${existing}`, { mode, flag: "wx" });
+    chmodSync(temp, mode);
+    renameSync(temp, target);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
   return "added";
+}
+
+/**
+ * True when `line` is in `text` where ssh applies it to every host: before the first `Host` or
+ * `Match` line. The same line inside a `Host` block only applies to that host, so it does not
+ * count as present.
+ */
+export function includeIsAtTop(text: string, line: string): boolean {
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (l === "" || l.startsWith("#")) continue;
+    if (l === line) return true;
+    if (/^(host|match)(\s|=|$)/i.test(l)) return false;
+  }
+  return false;
 }
 
 export interface PrepareOptions {
@@ -117,7 +156,7 @@ export async function prepareDockerHost(
 function alreadyIncluded(line: string): "present" | "not-added" {
   try {
     const text = readFileSync(join(homedir(), ".ssh", "config"), "utf8");
-    return text.split(/\r?\n/).some((l) => l.trim() === line) ? "present" : "not-added";
+    return includeIsAtTop(text, line) ? "present" : "not-added";
   } catch {
     return "not-added";
   }

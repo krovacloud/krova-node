@@ -4,6 +4,16 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ## Unreleased
 
+### Security
+
+Found in a review that treats the Cube as hostile:
+
+- `krova sync --pull` no longer lets rsync write into the local folder. rsync runs with `--no-links --no-perms --no-owner --no-group --no-devices --no-specials` into a fresh staging folder; only the regular files that were asked for are accepted (a symlink, a device, a file nobody asked for or a `.git` is an error and nothing is copied), and each one is written into the folder through the SDK's safe writer: no symbolic link in the local folder is followed, a new file is renamed into place, and a failed copy leaves the old file. Without rsync (or when it fails) each file is read with `cat` over ssh; no archive is unpacked on this machine any more (before, `tar -x` ran here on whatever the Cube sent). Nothing under `.git`, `node_modules`, `.husky`, `.vscode` or `.envrc` is ever pulled. A pull keeps the execute bit but no longer copies other permission bits.
+- The tar fallback for a push puts `./` in front of every name, so a file called `--version` or `-C` is a name and not a tar option.
+- `krova sync --delete` refuses a local folder with no files to send, and more than 200 files to remove; `--max-delete <n>` raises the limit. Both checks run before anything is sent.
+- `krova files ls` and the `krova sync` listing print file names with terminal escape sequences removed and other control characters shown as `?` (tables everywhere get the same treatment; `--json` is unchanged).
+- `krova docker-context --add-include` writes `~/.ssh/config` through a temporary file and a rename (a link is followed to the real file and kept, the mode is kept), and an `Include` line inside a `Host` or `Match` block no longer counts as already present.
+
 ### Added
 
 - `krova sync <cube>[:path] [localDir]` copies a local folder to a Cube over the CLI's pinned-host-key SSH and sends only the files whose content changed (SHA-256), using the same engine as `shell.files.sync` in `@krovacloud/sdk/ssh`. The list is `git ls-files --cached --others --exclude-standard` (a directory walk outside git), never `.git` or `node_modules`, with symlinks skipped; bytes move with `rsync -az`, or `tar` over ssh when rsync is missing or fails. `--exclude <glob>` (repeatable), `--delete` (removes files not in the list, never `.git`, `node_modules`, excluded or git-ignored files, and refuses `/`, a home directory and system folders), `--pull <path...>` (copies result files back, sends nothing, not with `--delete` or `--watch`), `--watch` (sync again on each local change), `-i <file>` and `--json`. With no `:path` the folder on the Cube is named after the local one. Not run against a real Cube yet: tested against a local OpenSSH server.

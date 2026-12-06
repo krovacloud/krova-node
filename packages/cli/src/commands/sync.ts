@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import type { SyncResult } from "@krovacloud/sdk/ssh";
 import { Command } from "commander";
 
-import { printJSON } from "../lib/output.js";
+import { printJSON, sanitizeForTerminal } from "../lib/output.js";
 import { getRuntime } from "../lib/runtime.js";
 import { resolveSshTarget, splitRemote } from "../lib/ssh.js";
 import { sshSyncTransport } from "../lib/sync-transport.js";
@@ -35,7 +35,8 @@ function collectOption(value: string, previous: string[] | undefined): string[] 
 const LIST_LIMIT = 20;
 
 function listLines(prefix: string, paths: readonly string[]): string {
-  const shown = paths.slice(0, LIST_LIMIT).map((p) => `  ${prefix} ${p}\n`);
+  // File names can come from the Cube, so they are printed with terminal escapes removed.
+  const shown = paths.slice(0, LIST_LIMIT).map((p) => `  ${prefix} ${sanitizeForTerminal(p)}\n`);
   if (paths.length > LIST_LIMIT) shown.push(`  ... and ${paths.length - LIST_LIMIT} more\n`);
   return shown.join("");
 }
@@ -65,6 +66,7 @@ export function syncCommand(): Command {
     )
     .option("--pull <path...>", "copy these files or folders, named relative to the Cube folder, back into localDir (sends nothing; put it last)")
     .option("--delete", "remove files on the Cube that are not in the local list (never /, a home directory or a system folder; not .git, node_modules, excluded or git-ignored files)")
+    .option("--max-delete <n>", "with --delete: refuse to remove more than this many files on the Cube (default 200; 0 removes none)")
     .option("--exclude <pattern>", "leave out files matching this glob, repeatable (`*.log` anywhere, `build/out` from the root, `tmp/` directories)", collectOption)
     .option("--watch", "keep running and sync again whenever a local file changes (Ctrl-C to stop)")
     .option("-i, --identity <file>", "SSH identity (private key) file, passed to ssh -i")
@@ -77,6 +79,12 @@ export function syncCommand(): Command {
       }
       if (pull.length > 0 && opts.watch) {
         throw new Error("--watch only pushes; it cannot be combined with --pull");
+      }
+      let maxDeletes: number | undefined;
+      if (opts.maxDelete !== undefined) {
+        if (!opts.delete) throw new Error("--max-delete only goes with --delete");
+        if (!/^\d+$/.test(String(opts.maxDelete))) throw new Error("--max-delete needs a whole number of 0 or more");
+        maxDeletes = Number(opts.maxDelete);
       }
       const localDir = resolve(localArg);
       const remotePath = path ?? defaultRemotePath(localDir);
@@ -92,6 +100,7 @@ export function syncCommand(): Command {
         syncDirectory(transport, localDir, remotePath, {
           exclude,
           delete: Boolean(opts.delete),
+          ...(maxDeletes === undefined ? {} : { maxDeletes }),
           pull,
         });
 

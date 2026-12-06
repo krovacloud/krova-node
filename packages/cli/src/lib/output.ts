@@ -41,7 +41,34 @@ export function mappingConnectTarget(mapping: {
     : String(mapping.hostPort);
 }
 
-export function printTable(header: string[], rows: string[][]): void {
+/**
+ * Text that came from a Cube or from the API (a file name, a label) is data, and a terminal
+ * treats some of it as commands: a colour change, a moved cursor, a cleared screen, a changed
+ * window title. This drops whole escape sequences (CSI and OSC, with their text) and turns every
+ * other control character, tabs and newlines included, into `?`, so the line shows what the
+ * name looks like and does nothing else. Use it for anything printed to a terminal that is not
+ * `--json` (JSON escapes control characters itself).
+ */
+export function sanitizeForTerminal(text: string): string {
+  return (
+    text
+      // OSC: ESC ] ... BEL or ESC \ (also the C1 form)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+      .replace(/(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)?/g, "")
+      // CSI: ESC [ params intermediates final (also the C1 form)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+      .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+      // any other ESC pair
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+      .replace(/\u001b[@-Z\\-_]/g, "")
+      // whatever control characters are left
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "?")
+  );
+}
+
+export function printTable(header: string[], rawRows: string[][]): void {
+  const rows = rawRows.map((r) => r.map((c) => sanitizeForTerminal(c ?? "")));
   const widths = header.map((h, i) =>
     Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length))
   );

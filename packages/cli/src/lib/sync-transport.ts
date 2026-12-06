@@ -4,9 +4,13 @@
 // engine (`@krovacloud/sdk/ssh`, sync.ts), so this file only moves what it is told to.
 
 import { type ChildProcess, spawn } from "node:child_process";
+import { createReadStream, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { isIP } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Readable } from "node:stream";
 
-import type { SyncExecResult, SyncTransport } from "@krovacloud/sdk/ssh";
+import { type SyncExecResult, type SyncTransport, writeLocalFile } from "@krovacloud/sdk/ssh";
 
 import { buildSSHArgs, type SshInfo } from "./ssh.js";
 
@@ -91,6 +95,34 @@ function fail(what: string, r: Finished): never {
   throw new Error(`${what}: ${r.stderr.trim() || `exit code ${r.code}`}`);
 }
 
+/**
+ * What rsync left in a fresh staging folder during a pull. The Cube is the sender and is not
+ * trusted: it can add a symlink, a device, a file nobody asked for, or a `.git`. Only regular
+ * files whose path is in `requested` (and the folders above them) are accepted; anything else
+ * is an error and nothing from this pull is kept. Returns each file with its permission bits.
+ */
+export function readStagedPull(staging: string, requested: readonly string[]): { rel: string; mode: number }[] {
+  const allowed = new Set(requested);
+  const found: { rel: string; mode: number }[] = [];
+  const visit = (rel: string): void => {
+    for (const entry of readdirSync(join(staging, rel))) {
+      const next = rel === "" ? entry : `${rel}/${entry}`;
+      const info = lstatSync(join(staging, next));
+      if (info.isDirectory()) {
+        visit(next);
+      } else if (!info.isFile()) {
+        throw new Error(`The Cube sent ${JSON.stringify(next)}, which is not a regular file. Nothing was copied.`);
+      } else if (!allowed.has(next)) {
+        throw new Error(`The Cube sent ${JSON.stringify(next)}, which was not asked for. Nothing was copied.`);
+      } else {
+        found.push({ rel: next, mode: info.mode & 0o777 });
+      }
+    }
+  };
+  visit("");
+  return found.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+}
+
 export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = {}): SyncTransport {
   const sshBin = tools.ssh ?? "ssh";
   const rsyncBin = tools.rsync ?? "rsync";
@@ -106,12 +138,39 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
   const inFolder = (cwd: string | undefined, command: string) =>
     cwd === undefined ? command : `cd -- ${shQuote(cwd)} && {\n${command}\n}`;
 
+  // One name per line for `tar -T -`. Each name gets `./` in front, so a file called `--version`
+  // or `-C` is a name for tar and never an option (a `-T` list line that starts with `-` is read as one).
   const names = (files: readonly string[]): string => {
     if (files.some((f) => f.includes("\n"))) {
       throw new Error("a file name with a newline cannot be copied without rsync");
     }
-    return `${files.join("\n")}\n`;
+    return `${files.map((f) => `./${f}`).join("\n")}\n`;
   };
+
+  /** Copy one file back with `cat` over ssh into a temporary file, and rename it into place only when the command succeeded. */
+  async function pullOne(remoteRoot: string, localRoot: string, rel: string): Promise<void> {
+    const child = spawn(sshBin, sshArgs(inFolder(remoteRoot, `cat -- ${shQuote(`./${rel}`)}`)), {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const errors: Buffer[] = [];
+    child.stderr?.on("data", (c: Buffer) => errors.push(c));
+    const ended = new Promise<{ code: number | null; error?: NodeJS.ErrnoException }>((resolve) => {
+      child.once("error", (error: NodeJS.ErrnoException) => resolve({ code: null, error }));
+      child.once("close", (code) => resolve({ code }));
+    });
+    await writeLocalFile(localRoot, rel, child.stdout as Readable, {
+      beforeCommit: async () => {
+        const r = await ended;
+        if (r.error) throw r.error.code === "ENOENT" ? new MissingProgramError(sshBin) : r.error;
+        if (r.code !== 0) {
+          throw new Error(`could not copy ${rel} back: ${Buffer.concat(errors).toString("utf8").trim() || `exit code ${r.code}`}`);
+        }
+      },
+    }).catch((err) => {
+      child.kill();
+      throw err;
+    });
+  }
 
   /** Spawn tar with its stdout feeding ssh's stdin (push) or ssh's stdout feeding tar's stdin (pull). */
   async function tarPipe(
@@ -164,31 +223,52 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
       );
     },
 
+    /**
+     * The Cube sends the bytes, and a Cube is not trusted. rsync writes into a fresh staging
+     * folder, never into `localRoot`, and told not to take links, permissions, owners or devices
+     * (the options also go to the sender). Then `readStagedPull` accepts only the regular files
+     * that were asked for, and each is written into `localRoot` through the SDK's safe writer
+     * (no link followed, temporary file and rename). Without rsync, or when it fails, each file
+     * is read with `cat` over ssh: no archive is ever unpacked here, so there is no link or
+     * hard link or absolute name to be careful about.
+     */
     async pull(remoteRoot, localRoot, files) {
-      const list = `${files.join("\0")}\0`;
+      const staging = mkdtempSync(join(tmpdir(), "krova-pull-"));
       try {
-        const r = await runProgram(
-          rsyncBin,
-          [
-            "-az",
-            "--protect-args",
-            "--from0",
-            "--files-from=-",
-            "-e",
-            rshCommand(sshBin, target),
-            `${rsyncHost(target.info)}:${remoteRoot}/`,
-            `${localRoot}/`,
-          ],
-          list,
-        );
-        if (r.code === 0) return;
-      } catch (err) {
-        if (!(err instanceof MissingProgramError)) throw err;
+        try {
+          const r = await runProgram(
+            rsyncBin,
+            [
+              "-az",
+              "--no-links",
+              "--no-perms",
+              "--no-owner",
+              "--no-group",
+              "--no-devices",
+              "--no-specials",
+              "--protect-args",
+              "--from0",
+              "--files-from=-",
+              "-e",
+              rshCommand(sshBin, target),
+              `${rsyncHost(target.info)}:${remoteRoot}/`,
+              `${staging}/`,
+            ],
+            `${files.join("\0")}\0`,
+          );
+          if (r.code === 0) {
+            for (const { rel, mode } of readStagedPull(staging, files)) {
+              await writeLocalFile(localRoot, rel, createReadStream(join(staging, rel)), { mode });
+            }
+            return;
+          }
+        } catch (err) {
+          if (!(err instanceof MissingProgramError)) throw err;
+        }
+        for (const rel of files) await pullOne(remoteRoot, localRoot, rel);
+      } finally {
+        rmSync(staging, { recursive: true, force: true });
       }
-      await tarPipe(
-        { program: sshBin, args: sshArgs(inFolder(remoteRoot, "tar -c -f - -T -")), stdin: names(files) },
-        { program: tarBin, args: ["-x", "-o", "-f", "-", "-C", localRoot] },
-      );
     },
   };
 }
