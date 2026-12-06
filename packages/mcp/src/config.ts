@@ -11,6 +11,9 @@ import { KrovaClient } from "@krovacloud/sdk";
  *   Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`,
  *   `cube_read_file`, ...) log in with it. Without it they answer with how to set it up.
  * - `KROVA_SSH_KEY_PASSPHRASE` (optional) — for an encrypted key.
+ * - `KROVA_SYNC_ROOT` (optional) — an absolute path of the one local folder `cube_sync` may copy
+ *   from and into. A tool call names a folder inside it, relative to it. Without it (or without
+ *   the key) `cube_sync` is not offered.
  */
 export interface McpConfig {
   apiKey: string;
@@ -18,6 +21,7 @@ export interface McpConfig {
   defaultSpaceId?: string;
   sshKeyFile?: string;
   sshKeyPassphrase?: string;
+  syncRoot?: string;
 }
 
 /**
@@ -39,7 +43,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   // Not trimmed: a passphrase may begin or end with a space.
   const sshKeyPassphrase = env.KROVA_SSH_KEY_PASSPHRASE || undefined;
 
-  return { apiKey, baseUrl, defaultSpaceId, sshKeyFile, sshKeyPassphrase };
+  const syncRoot = env.KROVA_SYNC_ROOT?.trim() || undefined;
+
+  return { apiKey, baseUrl, defaultSpaceId, sshKeyFile, sshKeyPassphrase, syncRoot };
 }
 
 /** Construct a {@link KrovaClient} from the loaded configuration. */

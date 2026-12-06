@@ -17,8 +17,13 @@ import { TOOLS } from "../src/tools.js";
 describe("MCP server (in-memory transport)", () => {
   it("advertises all tools with JSON schemas over tools/list", async () => {
     const krova = new KrovaClient({ apiKey: "kro_test", baseUrl: "http://127.0.0.1:1/unused" });
-    // With an SSH key configured, the tools that run commands and move files are listed too.
-    const server = createServer(krova, { apiKey: "kro_test", sshKeyFile: "/not/read/at/startup" });
+    // With an SSH key configured, the tools that run commands and move files are listed too, and
+    // with a sync root as well, cube_sync.
+    const server = createServer(krova, {
+      apiKey: "kro_test",
+      sshKeyFile: "/not/read/at/startup",
+      syncRoot: "/not/read/at/startup",
+    });
 
     const client = new Client({ name: "test-client", version: "0.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -68,12 +73,12 @@ describe("MCP server (in-memory transport)", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
       const names = (await client.listTools()).tools.map((t) => t.name);
-      for (const needsKey of ["cube_exec", "cube_read_file", "cube_write_file", "cube_list_files", "cube_remove_file"]) {
+      for (const needsKey of ["cube_exec", "cube_read_file", "cube_write_file", "cube_list_files", "cube_remove_file", "cube_sync"]) {
         assert.ok(!names.includes(needsKey), `${needsKey} is not listed without a key`);
       }
       assert.ok(names.includes("cube_docker_host"), "cube_docker_host needs no key and stays");
       assert.ok(names.includes("list_cubes"));
-      assert.equal(names.length, TOOLS.length - 5);
+      assert.equal(names.length, TOOLS.length - 6);
     } finally {
       await client.close();
       await server.close();

@@ -8,6 +8,8 @@ export interface ToolContext {
   defaultSpaceId?: string;
   /** SSH key and limits for the tools that act inside a Cube (`cube_exec` and the file tools). */
   ssh?: SshSettings;
+  /** `KROVA_SYNC_ROOT`: the one local folder `cube_sync` may copy from and into. */
+  syncRoot?: string | undefined;
 }
 
 /**

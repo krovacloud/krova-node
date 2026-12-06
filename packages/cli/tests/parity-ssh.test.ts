@@ -53,6 +53,9 @@ test("every SDK function an entry names exists", () => {
       const [first, second] = path.split(".") as [string, string | undefined];
       if (module === "docker") {
         assert.equal(typeof (docker as Record<string, unknown>)[first], "function", `${name}: docker ${first}`);
+      } else if (module === "ssh" && second === undefined) {
+        // A plain function, such as `runJob`.
+        assert.equal(typeof (ssh as unknown as Record<string, unknown>)[first], "function", `${name}: ssh ${first}`);
       } else if (module === "ssh") {
         const cls = (ssh as unknown as Record<string, { prototype?: Record<string, unknown> }>)[first];
         assert.ok(cls?.prototype && second, `${name}: ssh ${first} is a class`);

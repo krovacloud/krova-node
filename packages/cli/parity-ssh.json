@@ -42,6 +42,22 @@
       "skill": "cube_remove_file",
       "python": { "skip": "not in krova-python yet" }
     },
+    "files.sync": {
+      "sdk": ["ssh:CubeFiles.sync"],
+      "cli": "sync",
+      "mcp": "cube_sync",
+      "aiSdk": { "skip": "offered as the factory krovaSyncTool, which needs a fixed local folder and a connected shell, so it is not part of krovaTools" },
+      "skill": "cube_sync",
+      "python": { "skip": "not in krova-python yet" }
+    },
+    "run.job": {
+      "sdk": ["ssh:runJob"],
+      "cli": "run",
+      "mcp": { "skip": "left out on purpose: the MCP server does not create a Cube and run a command on it in one tool call. Use krova run, runJob or krovaRunJobTool" },
+      "aiSdk": { "skip": "offered as the factory krovaRunJobTool, which needs a client and a fixed local folder, so it is not part of krovaTools" },
+      "skill": "runJob",
+      "python": { "skip": "not in krova-python yet" }
+    },
     "docker.host": {
       "sdk": ["docker:dockerHost", "docker:buildDockerHost", "docker:defaultDockerAlias"],
       "cli": ["docker-env", "docker-context"],

@@ -135,6 +135,7 @@ describe("tool registry", () => {
       "cube_write_file",
       "cube_list_files",
       "cube_remove_file",
+      "cube_sync", // cube-sync.test.ts
       "cube_docker_host",
     ].sort();
     assert.deepEqual(TOOLS.map((t) => t.name).sort(), expected);
