@@ -1,4 +1,5 @@
 import { type CubeShell, RunTimeoutError, shellQuote } from "../ssh.js";
+import type { Masker } from "./secrets.js";
 import type { Command } from "./types.js";
 
 /**
@@ -68,39 +69,55 @@ export interface RunScriptOptions {
   env?: Record<string, string>;
   /** Called with each piece of output, already masked. */
   onOutput?: (stream: "stdout" | "stderr", text: string) => void;
-  mask: (text: string) => string;
+  mask: Masker;
   commandName?: string;
 }
 
 /**
  * Run a script with `/bin/sh -c` and fail with a {@link RemoteCommandError} unless it exits 0.
- * Output reaches `onOutput` and the error only after masking.
+ * Output reaches `onOutput` and the error only after masking. Streamed output is masked with a
+ * rolling buffer, so a value split across two chunks is still found; the buffer is flushed when
+ * the command ends.
  */
 export async function runScript(shell: CubeShell, script: string, options: RunScriptOptions): Promise<{ stdout: string }> {
   let result: Awaited<ReturnType<CubeShell["run"]>>;
+  const out = options.onOutput ? options.mask.stream() : undefined;
+  const err = options.onOutput ? options.mask.stream() : undefined;
+  const emit = (stream: "stdout" | "stderr", text: string) => {
+    if (text !== "") options.onOutput?.(stream, text);
+  };
   try {
     result = await shell.run(["/bin/sh", "-c", script], {
       timeoutMs: options.timeoutMs,
       ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
-      ...(options.onOutput
+      ...(out && err
         ? {
-            onStdout: (c: string) => options.onOutput?.("stdout", options.mask(c)),
-            onStderr: (c: string) => options.onOutput?.("stderr", options.mask(c)),
+            onStdout: (c: string) => emit("stdout", out.push(c)),
+            onStderr: (c: string) => emit("stderr", err.push(c)),
           }
         : {}),
     });
-  } catch (err) {
-    if (err instanceof RunTimeoutError) {
+  } catch (error) {
+    if (out && err) {
+      emit("stdout", out.flush());
+      emit("stderr", err.flush());
+    }
+    if (error instanceof RunTimeoutError) {
       throw new RemoteCommandError({ exitCode: null, timedOut: true, tail: "", commandName: options.commandName ?? "", timeoutMs: options.timeoutMs });
     }
-    throw err;
+    throw error;
+  }
+  if (out && err) {
+    emit("stdout", out.flush());
+    emit("stderr", err.flush());
   }
   if (result.exitCode !== 0) {
     throw new RemoteCommandError({
       exitCode: result.exitCode,
       timedOut: false,
-      tail: options.mask(tailOf(result.stderr.trim() ? result.stderr : result.stdout)),
+      // Mask the whole text first, then keep its end: cutting first could split a value in half.
+      tail: tailOf(options.mask(result.stderr.trim() ? result.stderr : result.stdout)),
       commandName: options.commandName ?? "",
       ...(result.signal !== undefined ? { signal: result.signal } : {}),
     });
@@ -119,8 +136,9 @@ export function writeFileScript(path: string, mode: string): string {
     'd=$(dirname "$p")',
     'if mkdir -p "$d" 2>/dev/null && [ -w "$d" ]; then S=; else S="sudo -n"; fi',
     '$S mkdir -p "$d" || exit 1',
-    `$S sh -c 'umask 077; cat > "$1"' sh "$p.krova-tmp" || exit 1`,
-    `$S chmod ${mode} "$p.krova-tmp" && $S mv -f "$p.krova-tmp" "$p"`,
+    'tmp="$p.krova-tmp.$$"',
+    `$S sh -c 'umask 077; cat > "$1"' sh "$tmp" || exit 1`,
+    `$S chmod ${mode} "$tmp" && $S mv -f "$tmp" "$p"`,
   ].join("\n");
 }
 
@@ -136,10 +154,12 @@ export const PREPARE_SCRIPT = [
 /** The script that stores `stdin` as `~/.krova/<name>` with mode 0600. */
 export function writeKrovaFileScript(name: string): string {
   const target = `"$HOME/${KROVA_DIR}/${name}"`;
+  // The temporary name holds this shell's pid, so two runs at once do not write one file.
   return [
     "umask 077",
-    `cat > ${target}.new || exit 1`,
-    `chmod 600 ${target}.new && mv -f ${target}.new ${target}`,
+    `t=${target}.new.$$`,
+    'cat > "$t" || exit 1',
+    `chmod 600 "$t" && mv -f "$t" ${target}`,
   ].join("\n");
 }
 

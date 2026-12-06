@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -58,6 +58,65 @@ describe("loadSpecFile", () => {
     assert.equal(spec.files[0]?.from, join(root, "paths", "data/a.txt"));
     assert.equal(spec.secrets.find((s) => s.name === "T")?.from, `file:${join(root, "paths", "keys/t")}`);
     assert.equal(spec.secrets.find((s) => s.name === "U")?.from, "ENVNAME");
+  });
+});
+
+describe("files[].from stays inside the spec's folder", () => {
+  const refuse = (file: string, what: RegExp) =>
+    assert.throws(
+      () => loadSpecFile(file),
+      (err: unknown) => err instanceof SpecError && /\/files\/0\/from/.test(JSON.stringify(err.issues)) && what.test(err.message),
+    );
+
+  it("refuses an absolute path outside the folder", () => {
+    const file = write("conf1/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: /etc/passwd, phase: setup}\n");
+    refuse(file, /outside the folder of the spec file/);
+  });
+
+  it("refuses .. that leaves the folder", () => {
+    write("conf2/secret.txt", "x");
+    const file = write("conf2/sub/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: ../secret.txt, phase: setup}\n");
+    refuse(file, /outside the folder/);
+  });
+
+  it("refuses a symbolic link that leads out of the folder", () => {
+    write("conf3/outside/key.txt", "private");
+    mkdirSync(join(root, "conf3", "inside"), { recursive: true });
+    symlinkSync(join(root, "conf3", "outside", "key.txt"), join(root, "conf3", "inside", "link.txt"));
+    const file = write("conf3/inside/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: link.txt, phase: setup}\n");
+    refuse(file, /symbolic link/);
+  });
+
+  it("refuses a link to a folder that leads out", () => {
+    write("conf4/outside/key.txt", "private");
+    mkdirSync(join(root, "conf4", "inside"), { recursive: true });
+    symlinkSync(join(root, "conf4", "outside"), join(root, "conf4", "inside", "dir"));
+    const file = write("conf4/inside/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: dir/key.txt, phase: setup}\n");
+    refuse(file, /outside the folder/);
+  });
+
+  it("accepts a file in the folder, in a sub folder, by an absolute path inside it, and a link that stays inside", () => {
+    write("conf5/a.txt", "a");
+    write("conf5/sub/b.txt", "b");
+    symlinkSync(join(root, "conf5", "a.txt"), join(root, "conf5", "same.txt"));
+    const abs = join(root, "conf5", "a.txt");
+    const file = write(
+      "conf5/krova.yaml",
+      `version: 1\nname: c\nfiles:\n  - {path: /a, from: a.txt, phase: setup}\n  - {path: /b, from: sub/b.txt, phase: setup}\n  - {path: /c, from: ${abs}, phase: setup}\n  - {path: /d, from: same.txt, phase: setup}\n`,
+    );
+    const { spec } = loadSpecFile(file);
+    assert.equal(spec.files.length, 4);
+    for (const f of spec.files) assert.equal(Buffer.from(readBakedFile(f)).length, 1);
+  });
+
+  it("applies to a file named by a base spec, relative to the base's own folder", () => {
+    write("conf6/base/assets/x.txt", "x");
+    write("conf6/base/base.yaml", "version: 1\nfiles:\n  - {path: /a, from: assets/x.txt, phase: setup}\n");
+    const file = write("conf6/app/krova.yaml", "version: 1\nname: c\nextends: ../base/base.yaml\n");
+    assert.equal(loadSpecFile(file).spec.files.length, 1);
+    write("conf6/base/bad.yaml", "version: 1\nfiles:\n  - {path: /a, from: ../app/krova.yaml, phase: setup}\n");
+    const bad = write("conf6/app/krova2.yaml", "version: 1\nname: c\nextends: ../base/bad.yaml\n");
+    assert.throws(() => loadSpecFile(bad), /outside the folder/);
   });
 });
 

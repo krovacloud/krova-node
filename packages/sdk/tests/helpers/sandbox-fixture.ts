@@ -23,6 +23,7 @@ export interface FakeCube {
   lastError: { code: string; message: string } | null;
   deleteAt: string | null;
   createdAt: string;
+  terminationProtection: boolean;
 }
 
 export interface RecordedRequest {
@@ -52,6 +53,14 @@ export interface SandboxFixture {
   failCreateWith?: { status: number; error: string };
   /** Make the fake sshd refuse every connection until this is cleared. */
   refuseSsh: boolean;
+  /** Answer the Cube list with every Cube, whatever the label filter says, as an API that matches loosely would. */
+  ignoreLabelFilter: boolean;
+  /** Answer the SSH info with a host key the fake sshd does not present. */
+  wrongHostKey: boolean;
+  /** Answer a delete with a server error. */
+  failDelete: boolean;
+  /** How many GETs of the SSH info answer an empty host key list, as for a Cube whose keys are not captured yet. */
+  emptyHostKeys: number;
   /** Add a Cube without going through POST, as if made earlier. */
   addCube(patch: Partial<FakeCube> & { name: string }): FakeCube;
   close(): Promise<void>;
@@ -66,7 +75,7 @@ function freshKeyPair(): { pair: ReturnType<typeof utils.generateKeyPairSync>; p
   for (let i = 0; i < 20; i += 1) {
     const pair = utils.generateKeyPairSync("ed25519");
     const parsed = utils.parseKey(pair.public);
-    if (!(parsed instanceof Error)) return { pair, parsed };
+    if (!(parsed instanceof Error) && !(utils.parseKey(pair.private) instanceof Error)) return { pair, parsed };
     last = parsed;
   }
   throw last;
@@ -90,7 +99,6 @@ const wire = (c: FakeCube) => ({
   ...c,
   publicIpv4: null,
   costPerHour: 0.01,
-  terminationProtection: false,
   idleTimeoutMinutes: null,
   lastActiveAt: null,
   deleteAfter: null,
@@ -108,14 +116,15 @@ const wire = (c: FakeCube) => ({
  * with `HOME` set to a temp folder, so a test can look at the files `sandbox up` leaves there.
  */
 export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Promise<SandboxFixture> {
-  const hostPair = utils.generateKeyPairSync("ed25519");
+  const hostPair = freshKeyPair().pair;
   const { pair: clientPair, parsed } = freshKeyPair();
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
   const home = mkdtempSync(join(tmpdir(), "krova-sbx-home-"));
   const commands: string[] = [];
   const connections = new Set<{ end(): void }>();
 
-  const fixture = { refuseSsh: false } as SandboxFixture;
+  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false } as SandboxFixture;
+  const strangerHostKey = freshKeyPair().pair.public.trim().split(/\s+/)[1] as string;
 
   const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
     connections.add(conn);
@@ -177,6 +186,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   const requests: RecordedRequest[] = [];
   const cubes = new Map<string, FakeCube>();
   const polls = new Map<string, number>();
+  const idempotent = new Map<string, FakeCube>();
   let counter = 0;
 
   const addCube = (patch: Partial<FakeCube> & { name: string }): FakeCube => {
@@ -192,6 +202,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       lastError: null,
       deleteAt: null,
       createdAt: "2026-12-06T00:00:00.000Z",
+      terminationProtection: false,
       ...patch,
     };
     cubes.set(cube.id, cube);
@@ -208,7 +219,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       const path = u.pathname;
       if (req.method === "GET" && path === `${base}/cubes`) {
         const want = u.searchParams.getAll("label").map((t) => t.split(/=(.*)/s).slice(0, 2) as [string, string]);
-        const list = [...cubes.values()].filter((c) => want.every(([k, v]) => c.labels[k] === v));
+        const list = [...cubes.values()].filter((c) => fixture.ignoreLabelFilter || want.every(([k, v]) => c.labels[k] === v));
         return send(res, 200, { cubes: list.map(wire), pagination: { page: 1, limit: 100, total: list.length, totalPages: 1 } });
       }
       if (req.method === "POST" && path === `${base}/cubes`) {
@@ -216,6 +227,10 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           const f = fixture.failCreateWith;
           return send(res, f.status, { error: f.error });
         }
+        // The API answers one Idempotency-Key with the one Cube it made first, even after that Cube is gone.
+        const idem = req.headers["idempotency-key"];
+        const replayOf = typeof idem === "string" ? idempotent.get(idem) : undefined;
+        if (replayOf !== undefined) return send(res, 201, { cube: wire(replayOf) });
         const input = JSON.parse(body) as Record<string, unknown>;
         const cube = addCube({
           name: String(input.name),
@@ -223,7 +238,9 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           labels: (input.labels as Record<string, string>) ?? {},
           image: String(input.image ?? "snapshot-image"),
           resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
+          createdAt: new Date().toISOString(),
         });
+        if (typeof idem === "string") idempotent.set(idem, { ...cube });
         return send(res, 201, { cube: wire(cube) });
       }
       const m = /^\/api\/v1\/spaces\/[^/]+\/cubes\/([^/]+)(\/[a-z-]+)?$/.exec(path);
@@ -239,14 +256,21 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
         return send(res, 200, { cube: wire(cube) });
       }
       if (req.method === "GET" && sub === "/ssh") {
+        const keys = options.sshd?.hostKeys ?? [{ type: "ssh-ed25519", key: hostPair.public.trim().split(/\s+/)[1] as string }];
+        let hostKeys = fixture.wrongHostKey ? [{ type: "ssh-ed25519", key: strangerHostKey }] : keys;
+        if (fixture.emptyHostKeys > 0) {
+          fixture.emptyHostKeys -= 1;
+          hostKeys = [];
+        }
         return send(res, 200, {
           host: "127.0.0.1",
           port: options.sshd?.port ?? sshPort,
           user: options.sshd?.username ?? cube.sshUser,
-          hostKeys: options.sshd?.hostKeys ?? [{ type: "ssh-ed25519", key: hostPair.public.trim().split(/\s+/)[1] as string }],
+          hostKeys,
         });
       }
       if (req.method === "DELETE" && sub === undefined) {
+        if (fixture.failDelete) return send(res, 500, { error: "delete failed" });
         cube.operation = "deleting";
         return send(res, 200, { success: true, cube: wire(cube) });
       }

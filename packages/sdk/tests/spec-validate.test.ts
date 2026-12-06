@@ -243,6 +243,7 @@ describe("validateSpec: types and values", () => {
     refuses({ ...base, labels: { team: "a b" } }, "/labels/team", /pattern|label/i);
     refuses({ ...base, labels: { team: 1 } }, "/labels/team", /must be a string/);
     refuses({ ...base, labels: { sandbox: "x" } }, "/labels/sandbox", /reserved/);
+    refuses({ ...base, labels: { "sandbox-id": "x" } }, "/labels/sandbox-id", /reserved/);
     refuses({ ...base, labels: { "krova.x": "x" } }, "/labels/krova.x", /reserved/);
   });
   it("checks env names, size and the KROVA_ prefix", () => {
@@ -346,7 +347,7 @@ describe("parseSpecText", () => {
     assert.throws(() => parseSpecText(""), SpecError);
     assert.throws(() => parseSpecText("# only a comment\n"), SpecError);
   });
-  it("refuses text over 1 MB", () => {
-    assert.throws(() => parseSpecText(`version: 1\n# ${"x".repeat(1_100_000)}\n`), /too large/);
+  it("refuses text over 256 KB", () => {
+    assert.throws(() => parseSpecText(`version: 1\n# ${"x".repeat(270_000)}\n`), /too large/);
   });
 });

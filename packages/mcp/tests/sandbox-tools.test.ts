@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
@@ -204,11 +204,36 @@ describe("sandbox_down and sandbox_status (REST only, no key needed)", () => {
     assert.deepEqual(fx.requests, []);
   });
 
-  it("status with a spec and a key also checks ready", async () => {
+  it("status with a spec and a key checks ports, and never runs the spec's ready command (so it stays read-only)", async () => {
     const c = await connect({ sshKeyFile: keyFile, sandboxSecretEnv: ["SBX_TOKEN"] });
     await call(c, "sandbox_up", { spec: GOOD });
-    const r = JSON.parse((await call(c, "sandbox_status", { name: "mcpbox", spec: GOOD })).text) as { checks: string; ready: boolean };
-    assert.deepEqual([r.checks, r.ready], ["done", true]);
+    fx.commands.length = 0;
+    const probe = { ...GOOD, ready: 'touch "$HOME/ran-ready"; echo "leak $SBX_TOKEN"', ports: [1] };
+    const r = JSON.parse((await call(c, "sandbox_status", { name: "mcpbox", spec: probe })).text) as {
+      checks: string;
+      ready: boolean | null;
+      ports: { port: number }[];
+      notes: string[];
+    };
+    assert.deepEqual([r.checks, r.ready, r.ports.length], ["done", null, 1]);
+    assert.ok(r.notes.some((n) => /ready was not checked/.test(n)));
+    assert.ok(!fx.commands.some((cmd) => cmd.includes("ran-ready")), "the ready command was not sent to the Cube");
+    assert.equal(existsSync(join(fx.home, "ran-ready")), false);
+  });
+
+  it("down leaves a protected Cube alone and a Cube this server's key did not make", async () => {
+    fx.addCube({ name: "x", labels: { sandbox: "x" }, terminationProtection: true });
+    const c = await connect({});
+    const protectedCube = await call(c, "sandbox_down", { name: "x" });
+    assert.equal(protectedCube.isError, true);
+    assert.match(protectedCube.text, /termination protection/);
+    fx.cubes.clear();
+    fx.addCube({ name: "y", labels: { sandbox: "y" } });
+    const withKey = await connect({ sshKeyFile: keyFile });
+    const foreign = await call(withKey, "sandbox_down", { name: "y" });
+    assert.equal(foreign.isError, true);
+    assert.match(foreign.text, /sandbox-id/);
+    assert.ok(!fx.requests.some((q) => q.method !== "GET"), "nothing was changed");
   });
 
   it("status says so when it was given a spec but has no key", async () => {

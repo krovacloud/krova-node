@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import ssh2 from "ssh2";
 import type { CreateCubeInput, Cube, KrovaClient } from "../client.js";
 import { KrovaError } from "../error.js";
 import { type CubeShell, connectCube, HostKeyMismatchError, shellQuote } from "../ssh.js";
-import { specHash } from "./hash.js";
+import { canonicalJson, specHash } from "./hash.js";
 import { readBakedFile } from "./load.js";
 import {
   commandScript,
@@ -16,7 +16,7 @@ import {
   writeKrovaFileScript,
   writeMarker,
 } from "./remote.js";
-import { maskSecrets, renderEnvFile } from "./secrets.js";
+import { assertMaskable, type Masker, maskSecrets, renderEnvFile } from "./secrets.js";
 import type { Command, ReadyCheck, SandboxSpec, SpecFile } from "./types.js";
 import { SpecError } from "./types.js";
 
@@ -70,8 +70,19 @@ export interface SandboxUpOptions {
   sshTimeoutMs?: number;
   /** The pause between SSH tries, in ms. Default 2000. */
   sshRetryMs?: number;
-  /** An Idempotency-Key for the create. Default: a random one for this call. */
+  /**
+   * An Idempotency-Key for the create. Default: one made from the Space, the sandbox name, the
+   * create request and a 10-minute window, so two `up` runs started together for one sandbox
+   * send the same key and make one Cube.
+   */
   idempotencyKey?: string;
+  /**
+   * Stop the run. Once the Cube exists, an abort stops the SSH work and deletes the Cube if this
+   * call made it (unless `keepOnFailure`; then it is kept and the error says so). A Cube that
+   * this call only found is never deleted. The caller decides what aborts: the CLI aborts on
+   * SIGINT and SIGTERM.
+   */
+  signal?: AbortSignal;
 }
 
 export interface SandboxUpResult {
@@ -131,20 +142,45 @@ export function publicKeyFromPrivate(privateKey: string | Uint8Array, passphrase
   return `${key.type} ${key.getPublicSSH().toString("base64")}`;
 }
 
-/** The Cubes that carry the label `sandbox=<name>`, leaving out one that is being deleted. */
-export async function findSandboxCubes(krova: KrovaClient, spaceId: string, name: string): Promise<Cube[]> {
-  const cubes = await krova.cubes.listAll(spaceId, { labels: { [SANDBOX_LABEL]: name } });
-  return cubes.filter((c) => c.state !== "deleted" && c.operation !== "deleting");
+/** The second label of a sandbox Cube: an id only the owner of the SSH key can work out. */
+export const SANDBOX_ID_LABEL = "sandbox-id";
+
+/**
+ * The value of the `sandbox-id` label for a sandbox: 32 hex digits of an HMAC, keyed with the
+ * SSH private key, over the Space and the name. The label `sandbox=<name>` can be set by hand by
+ * anyone who may manage Cubes; this one cannot be worked out without the key, so a Cube that
+ * carries it was made by a run that held that key. It is the same on every run with the same key,
+ * so a second run finds its own Cube again and two runs started together send one create request.
+ * It does not reveal the key.
+ */
+export function sandboxOwnerId(spaceId: string, name: string, privateKey: string | Uint8Array): string {
+  return createHmac("sha256", Buffer.from(privateKey))
+    .update(`krova-sandbox-id\0${spaceId}\0${name}`)
+    .digest("hex")
+    .slice(0, 32);
 }
 
-export function createBody(spec: SandboxSpec, sshPublicKey: string): CreateCubeInput {
+/**
+ * The Cubes that carry the label `sandbox=<name>`, leaving out one that is being deleted. The
+ * label is checked again here on every Cube the API returned, so a filter that matches loosely
+ * (or a reply that is not what was asked for) cannot add a Cube that does not carry it.
+ */
+export async function findSandboxCubes(krova: KrovaClient, spaceId: string, name: string): Promise<Cube[]> {
+  const cubes = await krova.cubes.listAll(spaceId, { labels: { [SANDBOX_LABEL]: name } });
+  return cubes.filter((c) => c.labels?.[SANDBOX_LABEL] === name && c.state !== "deleted" && c.operation !== "deleting");
+}
+
+/** True when the Cube is protected from deletion. This tool never deletes or powers off such a Cube. */
+export const isProtectedCube = (c: Cube): boolean => c.terminationProtection === true;
+
+export function createBody(spec: SandboxSpec, sshPublicKey: string, ownerId?: string): CreateCubeInput {
   const resources =
     spec.template === undefined ? spec.resources : { vcpu: spec.resources.vcpu, ramGb: spec.resources.ramGb };
   const body: CreateCubeInput = {
     name: spec.name,
     resources,
     sshPublicKey,
-    labels: { ...spec.labels, [SANDBOX_LABEL]: spec.name },
+    labels: { ...spec.labels, [SANDBOX_LABEL]: spec.name, ...(ownerId !== undefined ? { [SANDBOX_ID_LABEL]: ownerId } : {}) },
   };
   if (spec.template !== undefined) body.snapshotId = spec.template;
   else if (spec.image !== undefined) body.image = spec.image;
@@ -163,6 +199,31 @@ export function createBody(spec: SandboxSpec, sshPublicKey: string): CreateCubeI
 function describeError(err: unknown): string {
   if (err instanceof KrovaError) return `${err.message}`;
   return err instanceof Error ? err.message : String(err);
+}
+
+/** A Cube whose creation is older than this, when a create answers, was made by someone else's call. */
+const REPLAY_AGE_MS = 5000;
+const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * The Idempotency-Key of a create: the same for the same Space, name and request within a
+ * 10-minute window, and different for a different request (the API answers one key with one
+ * request body only). Two `up` runs started together for one sandbox send the same key.
+ */
+function stableIdempotencyKey(spaceId: string, name: string, body: CreateCubeInput): string {
+  const digest = createHash("sha256").update(`${spaceId}\0${name}\0${canonicalJson(body)}`).digest("hex").slice(0, 32);
+  return `sandbox-${digest}-${Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS)}`;
+}
+
+/** True when the Cube can still be read and is not on its way out. */
+async function isLiveCube(krova: KrovaClient, spaceId: string, cubeId: string): Promise<boolean> {
+  try {
+    const c = await krova.cubes.get(spaceId, cubeId);
+    return c.state !== "deleted" && c.operation !== "deleting";
+  } catch (err) {
+    if (err instanceof KrovaError && err.status === 404) return false;
+    throw err;
+  }
 }
 
 /**
@@ -188,7 +249,9 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
 
   // ---- Before any API call ----
   emit({ phase: "validate", status: "start" });
-  const missing = spec.secrets.filter((s) => s.required && !(s.name in options.secretValues)).map((s) => s.name);
+  // Own properties only: a secret named toString must not be found on Object.prototype.
+  const has = (name: string): boolean => Object.hasOwn(options.secretValues, name);
+  const missing = spec.secrets.filter((s) => s.required && !has(s.name)).map((s) => s.name);
   if (missing.length > 0) {
     throw new SpecError([{ path: "/secrets", message: `Required secrets have no value: ${missing.join(", ")}. Nothing was created.` }]);
   }
@@ -200,12 +263,21 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
   const sshPublicKey = options.ssh.publicKey ?? publicKeyFromPrivate(options.ssh.privateKey, options.ssh.passphrase);
   const readFile = options.readFile ?? readBakedFile;
   const hash = spec.image === undefined ? undefined : specHash(spec, readFile);
-  const secretValues: Record<string, string> = {};
+  const secretValues = Object.create(null) as Record<string, string>;
   for (const s of spec.secrets) {
-    const v = options.secretValues[s.name];
-    if (v !== undefined) secretValues[s.name] = v;
+    if (has(s.name)) secretValues[s.name] = options.secretValues[s.name] as string;
   }
+  assertMaskable(secretValues);
   const mask = maskSecrets(Object.values(secretValues));
+  const ownerId = sandboxOwnerId(spaceId, spec.name, options.ssh.privateKey);
+  const signal = options.signal;
+  const interrupted = (): never => {
+    throw new Error("Interrupted.");
+  };
+  const checkSignal = () => {
+    if (signal?.aborted) interrupted();
+  };
+  checkSignal();
   emit({ phase: "validate", status: "done" });
 
   // ---- Find or create ----
@@ -230,6 +302,23 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
       const why = existing.lastError ? ` (${existing.lastError.message})` : "";
       throw new SandboxUpError({ phase: "find", message: `The Cube ${existing.id} is in the error state${why}. Delete it with sandbox down, then run up again.`, cubeId: existing.id, deleted: false });
     }
+    // Only a Cube this tool made, with this key, is taken over: a hand-set label proves nothing.
+    if (isProtectedCube(existing)) {
+      throw new SandboxUpError({
+        phase: "find",
+        message: `The Cube ${existing.id} carries the label sandbox=${spec.name} but has termination protection on, so it is not a sandbox this tool will use. Nothing was changed. Choose another name, or remove the label.`,
+        cubeId: existing.id,
+        deleted: false,
+      });
+    }
+    if (existing.labels?.[SANDBOX_ID_LABEL] !== ownerId) {
+      throw new SandboxUpError({
+        phase: "find",
+        message: `The Cube ${existing.id} carries the label sandbox=${spec.name} but not the ${SANDBOX_ID_LABEL} label that sandbox up gives the Cubes it makes with this SSH key, so it was not made by this tool with this key and no secret was sent to it. Nothing was changed. Choose another name, or use the key that made it.`,
+        cubeId: existing.id,
+        deleted: false,
+      });
+    }
     cube = existing;
     if (spec.image !== undefined && cube.image !== spec.image) {
       warnings.push(`The Cube uses the image ${cube.image}, but the spec says ${spec.image}. The Cube was not changed; run sandbox down and up to apply it.`);
@@ -241,15 +330,28 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     }
   } else {
     emit({ phase: "create-cube", status: "start" });
-    cube = await krova.cubes.create(spaceId, createBody(spec, sshPublicKey), {
-      idempotencyKey: options.idempotencyKey ?? `sandbox-${randomUUID()}`,
-    });
-    created = true;
-    emit({ phase: "create-cube", status: "done", detail: cube.id });
+    const body = createBody(spec, sshPublicKey, ownerId);
+    const key = options.idempotencyKey ?? stableIdempotencyKey(spaceId, spec.name, body);
+    const startedAt = Date.now();
+    cube = await krova.cubes.create(spaceId, body, { idempotencyKey: key });
+    let replayed = false;
+    if (options.idempotencyKey === undefined) {
+      // The API answers the same key with the same Cube for 24 hours. After a `down` that Cube is
+      // gone: look once, and ask again with a fresh key when this one is not a live Cube.
+      if (!(await isLiveCube(krova, spaceId, cube.id))) {
+        cube = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
+      } else {
+        // A Cube made well before this call began is another run's: this call did not make it, so it must never delete it.
+        replayed = Date.parse(cube.createdAt) < startedAt - REPLAY_AGE_MS;
+      }
+    }
+    created = !replayed;
+    emit({ phase: "create-cube", status: "done", detail: replayed ? `${cube.id} (made by a run started at the same time)` : cube.id });
   }
 
   let phase: UpPhase = "boot";
   try {
+    checkSignal();
     // ---- Boot ----
     emit({ phase: "boot", status: "start" });
     if (cube.state === "stopped") {
@@ -264,7 +366,11 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     emit({ phase: "ssh", status: "start" });
     const shell = await connectWithRetry(krova, spaceId, cube.id, options);
     emit({ phase: "ssh", status: "done", detail: `${shell.user}@${shell.host}:${shell.port}` });
+    // An abort closes the connection, which ends whatever command is running.
+    const onAbort = () => void shell.close().catch(() => {});
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
+      checkSignal();
       const run = (p: UpPhase, script: string, extra: { timeoutMs: number; stdin?: string | Uint8Array; env?: Record<string, string>; name?: string }) =>
         runScript(shell, script, {
           mask,
@@ -386,19 +492,21 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
         warnings,
       };
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       await Promise.race([shell.close().catch(() => {}), sleep(5000)]);
     }
   } catch (err) {
-    const message = mask(describeError(err));
+    const message = signal?.aborted ? "Interrupted before the sandbox was ready." : mask(describeError(err));
     let deleted = false;
     if (created && !options.keepOnFailure) {
       try {
         await krova.cubes.delete(spaceId, cube.id);
         deleted = true;
       } catch (delErr) {
+        const bills = spec.ttlMinutes === null ? "it bills until you delete it" : "it bills until you delete it or its deadline passes";
         throw new SandboxUpError({
           phase,
-          message: `${message} The new Cube ${cube.id} could not be deleted either (${mask(describeError(delErr))}); it bills until you delete it or its deadline passes.`,
+          message: `${message} The new Cube ${cube.id} could not be deleted either (${mask(describeError(delErr))}); ${bills}.`,
           cubeId: cube.id,
           deleted: false,
           kept: true,
@@ -414,6 +522,7 @@ async function waitRunning(krova: KrovaClient, spaceId: string, start: Cube, opt
   const deadline = Date.now() + (options.bootTimeoutMs ?? 300_000);
   let cube = start;
   for (;;) {
+    if (options.signal?.aborted) throw new Error("Interrupted.");
     if (cube.state === "running") return cube;
     if (cube.state === "error" || cube.state === "deleted") {
       const why = cube.lastError ? ` (${cube.lastError.message})` : "";
@@ -430,7 +539,9 @@ async function connectWithRetry(krova: KrovaClient, spaceId: string, cubeId: str
   const retry = options.sshRetryMs ?? 2000;
   const deadline = Date.now() + timeout;
   let last: unknown;
+  let wait = retry;
   for (;;) {
+    if (options.signal?.aborted) throw new Error("Interrupted.");
     try {
       return await connectCube(krova, spaceId, cubeId, {
         privateKey: options.ssh.privateKey,
@@ -438,22 +549,30 @@ async function connectWithRetry(krova: KrovaClient, spaceId: string, cubeId: str
         readyTimeoutMs: 10_000,
       });
     } catch (err) {
-      // A host key that is not the pinned one is never retried.
-      if (err instanceof HostKeyMismatchError) throw err;
+      // A host key that is not the pinned one is never retried: the server presented a key, and it
+      // carries its fingerprint. The API has no keys for a Cube it has only just started (it
+      // captures them a little after the Cube runs), and that case has no fingerprint: wait for it.
+      if (err instanceof HostKeyMismatchError && err.fingerprint !== undefined) throw err;
       if (err instanceof KrovaError && err.status < 500 && err.status !== 429) throw err;
       last = err;
     }
-    if (Date.now() + retry > deadline) {
+    if (Date.now() >= deadline) {
+      const noKeys = last instanceof HostKeyMismatchError;
       throw new Error(
-        `Could not log in over SSH within ${Math.round(timeout / 1000)}s: ${describeError(last)}. If the message says authentication failed, the private key is not the one this Cube was created with.`,
+        noKeys
+          ? `The API had no SSH host keys for this Cube after ${Math.round(timeout / 1000)}s, so it was not trusted and no secret was sent. The keys are captured shortly after a Cube starts; run sandbox up again.`
+          : `Could not log in over SSH within ${Math.round(timeout / 1000)}s: ${describeError(last)}. If the message says authentication failed, the private key is not the one this Cube was created with.`,
       );
     }
-    await sleep(retry);
+    // The last pause ends at the deadline, so the full wait is used before giving up.
+    await sleep(Math.min(wait, Math.max(1, deadline - Date.now())));
+    // Back off, up to 10 times the base pause (20 s by default).
+    wait = Math.min(Math.round(wait * 1.5), retry * 10);
   }
 }
 
 /** One look at a ready check. Returns true when it passes. */
-export async function checkReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: (t: string) => string, attemptMs: number): Promise<{ ok: boolean; detail: string }> {
+export async function checkReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: Masker, attemptMs: number): Promise<{ ok: boolean; detail: string }> {
   try {
     if (ready.kind === "port") {
       await shell.processes.waitForPort(ready.port, { timeoutMs: Math.max(attemptMs, 1000) });
@@ -476,12 +595,13 @@ export async function checkReady(shell: CubeShell, spec: SandboxSpec, ready: Rea
   }
 }
 
-async function waitReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: (t: string) => string, options: SandboxUpOptions): Promise<void> {
+async function waitReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: Masker, options: SandboxUpOptions): Promise<void> {
   const total = spec.timeoutsMs.ready;
   const deadline = Date.now() + total;
   const interval = Math.min(options.pollIntervalMs ?? 2000, 2000);
   let last = "";
   for (;;) {
+    if (options.signal?.aborted) throw new Error("Interrupted.");
     const left = deadline - Date.now();
     const result = await checkReady(shell, spec, ready, mask, Math.max(1000, Math.min(left, 30_000)));
     if (result.ok) return;

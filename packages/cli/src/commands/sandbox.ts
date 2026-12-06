@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, relative as relativePath, resolve as resolvePath } from "node:path";
 
 import {
   loadSpecFile,
@@ -81,6 +82,79 @@ function load(file: string | undefined, lenient: boolean) {
   return loadSpecFile(path, { lenient });
 }
 
+/** The real path of a file when it exists, else the path as written. */
+function realOrSame(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolvePath(path);
+  }
+}
+
+function isInsideDir(dir: string, path: string): boolean {
+  const rel = relativePath(dir, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+interface SecretSource {
+  name: string;
+  kind: "environment variable" | "file";
+  /** The variable name, or the path (as the file is really named). */
+  source: string;
+  allowed: boolean;
+  why: string;
+}
+
+/**
+ * Where each secret of the spec will be read from, and whether this run may read it. A spec can
+ * come from a cloned repository, so it must not be able to name any variable or file of yours
+ * and have it sent to a Cube without you saying so. A `file:` inside the spec's own folder is
+ * allowed; every environment variable, and a file outside the folder (after symbolic links are
+ * followed), needs `--allow-secret-env NAME` or `--allow-secret-file PATH`, or a yes at the
+ * terminal.
+ */
+export function reviewSecretSources(
+  spec: SandboxSpec,
+  specFile: string,
+  allow: { env: readonly string[]; files: readonly string[] },
+): SecretSource[] {
+  const folder = realOrSame(dirname(specFile));
+  const allowedFiles = new Set(allow.files.map((f) => realOrSame(f)));
+  return spec.secrets.map((s) => {
+    if (s.from.startsWith("file:")) {
+      const real = realOrSame(s.from.slice(5));
+      if (isInsideDir(folder, real)) return { name: s.name, kind: "file", source: real, allowed: true, why: "in the spec's folder" };
+      if (allowedFiles.has(real)) return { name: s.name, kind: "file", source: real, allowed: true, why: "--allow-secret-file" };
+      return { name: s.name, kind: "file", source: real, allowed: false, why: "outside the spec's folder" };
+    }
+    if (allow.env.includes(s.from)) return { name: s.name, kind: "environment variable", source: s.from, allowed: true, why: "--allow-secret-env" };
+    return { name: s.name, kind: "environment variable", source: s.from, allowed: false, why: "not allowed with --allow-secret-env" };
+  });
+}
+
+/**
+ * Show every secret source (names, never values) and stop unless each is allowed or the person at
+ * the terminal says yes. Without a terminal and without the flags it refuses.
+ */
+async function approveSecretSources(sources: SecretSource[]): Promise<void> {
+  if (sources.length === 0) return;
+  const lines = sources.map((s) => `  ${s.name}  <-  ${s.kind} ${s.source}  (${s.allowed ? "allowed" : "needs your approval"}: ${s.why})`);
+  process.stderr.write(`These secrets will be read on this machine and sent over SSH to the Cube (names only, never values):\n${lines.join("\n")}\n`);
+  const pending = sources.filter((s) => !s.allowed);
+  if (pending.length === 0) return;
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    const ok = await confirm(`Send ${pending.length === 1 ? "this secret" : `these ${pending.length} secrets`} to the Cube? [y/N] `);
+    if (!ok) throw new Error("not approved; nothing was created");
+    return;
+  }
+  const flags = pending.map((s) => (s.kind === "file" ? `--allow-secret-file ${s.source}` : `--allow-secret-env ${s.source}`));
+  throw new Error(
+    `the spec reads secrets that you have not approved, and there is no terminal to ask on. Nothing was created. If you trust this spec, add: ${flags.join(" ")}`,
+  );
+}
+
+const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
 /** The sandbox name and, when there is one, its spec: from `--name`, or from the spec file. */
 function nameAndSpec(file: string | undefined, name: string | undefined, lenient: boolean): { name: string; spec?: SandboxSpec } {
   if (name !== undefined && file === undefined) return { name };
@@ -129,13 +203,21 @@ export function sandboxCommand(): Command {
     .option("-i, --identity <file>", "SSH private key file to log in to the Cube (or set KROVA_SSH_KEY_FILE); its public key goes into a new Cube")
     .option("--keep-on-failure", "keep a Cube that this run created when a step fails, instead of deleting it")
     .option("--lenient", "warn about unknown keys instead of refusing them")
+    .option("--allow-secret-env <name>", "allow the spec to read this environment variable as a secret (repeat for more)", collect, [] as string[])
+    .option("--allow-secret-file <path>", "allow the spec to read this file, outside the spec's folder, as a secret (repeat for more)", collect, [] as string[])
     .description(
-      "create the sandbox (or find it by its label) and run its setup, create, start and ready steps. Secrets are read from this machine by name; running it again is safe.",
+      "create the sandbox (or find it by its label) and run its setup, create, start and ready steps. Secrets are read from this machine by name, after you approve where they come from; running it again is safe. Ctrl-C deletes a Cube this run made (or keeps it with --keep-on-failure).",
     )
-    .action(async (file: string | undefined, opts: { identity?: string; keepOnFailure?: boolean; lenient?: boolean }, c: Command) => {
+    .action(
+      async (
+        file: string | undefined,
+        opts: { identity?: string; keepOnFailure?: boolean; lenient?: boolean; allowSecretEnv: string[]; allowSecretFile: string[] },
+        c: Command,
+      ) => {
       // Everything that can fail on this machine fails before the API is called.
-      const { spec, warnings } = await explain(() => load(file, Boolean(opts.lenient)));
+      const { spec, warnings, file: specFile } = await explain(() => load(file, Boolean(opts.lenient)));
       const ssh = requireSshKey(opts.identity);
+      await approveSecretSources(reviewSecretSources(spec, specFile, { env: opts.allowSecretEnv, files: opts.allowSecretFile }));
       const secrets = await explain(() => resolveSecrets(spec.secrets));
       const rt = getRuntime(c);
       const json = rt.json;
@@ -143,24 +225,46 @@ export function sandboxCommand(): Command {
       const space = await resolveSpace(rt);
       if (!json) for (const w of warnings) process.stderr.write(`warning ${w.path}: ${w.message}\n`);
 
-      const result = await explain(() =>
-        sandboxUp(client, {
-          spaceId: space,
-          spec,
-          secretValues: secrets.values,
-          ssh,
-          ...(opts.keepOnFailure ? { keepOnFailure: true } : {}),
-          ...(json
-            ? {}
-            : {
-                onEvent: (e) => {
-                  if (e.status === "start") process.stderr.write(`${e.phase}...${e.detail ? ` ${e.detail}` : ""}\n`);
-                  else if (e.status === "skipped") process.stderr.write(`${e.phase}: skipped${e.detail ? ` (${e.detail})` : ""}\n`);
-                },
-                onOutput: (o) => process.stderr.write(o.text),
-              }),
-        }),
-      );
+      // Ctrl-C or SIGTERM: stop, and delete the Cube this run made (unless --keep-on-failure). A second one ends the process.
+      const abort = new AbortController();
+      const onSignal = (name: string) => {
+        if (abort.signal.aborted) {
+          process.stderr.write(`\n${name} again: stopping now. A Cube made by this run may still exist; run krova sandbox down.\n`);
+          process.exit(130);
+        }
+        process.stderr.write(`\n${name}: stopping and cleaning up (a second one stops at once)...\n`);
+        abort.abort();
+      };
+      const onInt = () => onSignal("SIGINT");
+      const onTerm = () => onSignal("SIGTERM");
+      process.on("SIGINT", onInt);
+      process.on("SIGTERM", onTerm);
+
+      let result: Awaited<ReturnType<typeof sandboxUp>>;
+      try {
+        result = await explain(() =>
+          sandboxUp(client, {
+            spaceId: space,
+            spec,
+            secretValues: secrets.values,
+            ssh,
+            signal: abort.signal,
+            ...(opts.keepOnFailure ? { keepOnFailure: true } : {}),
+            ...(json
+              ? {}
+              : {
+                  onEvent: (e) => {
+                    if (e.status === "start") process.stderr.write(`${e.phase}...${e.detail ? ` ${e.detail}` : ""}\n`);
+                    else if (e.status === "skipped") process.stderr.write(`${e.phase}: skipped${e.detail ? ` (${e.detail})` : ""}\n`);
+                  },
+                  onOutput: (o) => process.stderr.write(o.text),
+                }),
+          }),
+        );
+      } finally {
+        process.off("SIGINT", onInt);
+        process.off("SIGTERM", onTerm);
+      }
       if (json) return printJSON(result);
       const pairs: Array<[string, string]> = [
         ["Sandbox", result.name],
@@ -173,7 +277,8 @@ export function sandboxCommand(): Command {
       if (result.specHash) pairs.push(["Setup hash", result.specHash]);
       printKeyValue(pairs);
       for (const w of result.warnings) process.stderr.write(`warning: ${w}\n`);
-    });
+      },
+    );
 
   cmd
     .command("down")
@@ -181,19 +286,38 @@ export function sandboxCommand(): Command {
     .option("--name <name>", "the sandbox name, instead of reading it from a spec file")
     .option("--stop", "power the Cube off and keep it, instead of deleting it")
     .option("-y, --yes", "skip the confirmation prompt")
+    .option("-i, --identity <file>", "the SSH private key `up` used (or set KROVA_SSH_KEY_FILE): with it, a Cube that this key did not make is left alone")
+    .option("--all-matching", "when more than one Cube carries the label, act on every one that is not protected (default: refuse)")
     .option("--lenient", "warn about unknown keys instead of refusing them")
-    .description("delete the sandbox found by its label (nothing found is not an error)")
-    .action(async (file: string | undefined, opts: { name?: string; stop?: boolean; yes?: boolean; lenient?: boolean }, c: Command) => {
+    .description(
+      "delete the sandbox found by its label (nothing found is not an error). A Cube with termination protection is never touched, and more than one match is refused.",
+    )
+    .action(
+      async (
+        file: string | undefined,
+        opts: { name?: string; stop?: boolean; yes?: boolean; identity?: string; allMatching?: boolean; lenient?: boolean },
+        c: Command,
+      ) => {
       const target = await explain(() => nameAndSpec(file ?? (opts.name === undefined ? DEFAULT_SPEC_FILE : undefined), opts.name, Boolean(opts.lenient)));
+      const ssh = readSshKey(opts.identity);
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       if (shouldConfirm(opts)) {
+        // Show which Cubes the label points at before asking, so a wrong one is seen.
+        const seen = await sandboxStatus(client, { spaceId: space, name: target.name });
+        const which = seen.cubes.map((cube) => `${cube.id} (${cube.state}, made ${cube.createdAt})`).join(", ");
         const verb = opts.stop ? "Power off" : "Delete";
-        const ok = await confirm(`${verb} the sandbox "${target.name}"? ${opts.stop ? "" : "This is permanent. "}[y/N] `);
+        const ok = await confirm(`${verb} the sandbox "${target.name}"${which ? ` — Cube ${which}` : ""}? ${opts.stop ? "" : "This is permanent. "}[y/N] `);
         if (!ok) return printAborted(rt.json);
       }
-      const result = await sandboxDown(client, { spaceId: space, name: target.name, ...(opts.stop ? { stop: true } : {}) });
+      const result = await sandboxDown(client, {
+        spaceId: space,
+        name: target.name,
+        ...(opts.stop ? { stop: true } : {}),
+        ...(opts.allMatching ? { allMatching: true } : {}),
+        ...(ssh ? { ssh } : {}),
+      });
       if (rt.json) return printJSON(result);
       if (result.found === 0) {
         process.stdout.write(`No sandbox named "${target.name}" was found; nothing to do.\n`);
@@ -202,7 +326,11 @@ export function sandboxCommand(): Command {
       for (const cube of result.cubes) {
         process.stdout.write(`${cube.action === "delete" ? "Deleting" : "Powering off"} ${cube.id}\n`);
       }
-    });
+      for (const cube of result.skipped) {
+        process.stderr.write(`left alone: ${cube.id} (${cube.reason === "protected" ? "it has termination protection" : "this SSH key did not make it"})\n`);
+      }
+      },
+    );
 
   cmd
     .command("status")

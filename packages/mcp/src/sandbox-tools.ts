@@ -140,26 +140,30 @@ export const SANDBOX_TOOLS: ToolDef[] = [
     name: "sandbox_down",
     title: "Delete a Sandbox",
     description:
-      "Delete the sandbox Cube found by its label sandbox=<name>, or power it off and keep it with stop: true. Nothing found is not an error. The delete is queued and cannot be undone: the Cube's disk is gone. Calls only the Krova API.",
+      "Delete the sandbox Cube found by its label sandbox=<name>, or power it off and keep it with stop: true. Nothing found is not an error. The delete is queued and cannot be undone: the Cube's disk is gone. A Cube with termination protection is never deleted or powered off, and when more than one Cube carries the label nothing is changed (the label can be set by hand on any Cube). When the server has an SSH key, a Cube that this key's sandbox_up did not make is left alone too. Calls only the Krova API.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
       name: nameField,
       stop: z.boolean().optional().describe("Power the Cube off and keep it, instead of deleting it."),
     },
-    handler: async (client, args, ctx) =>
-      (await sandboxSdk()).sandboxDown(client, {
+    handler: async (client, args, ctx) => {
+      // With the server's key, only a Cube made with that key is taken; without one, the label is all there is.
+      const ssh = ctx.ssh?.keyFile ? loadKey(ctx) : undefined;
+      return (await sandboxSdk()).sandboxDown(client, {
         spaceId: spaceOf(args.spaceId, ctx),
         name: args.name,
         ...(args.stop ? { stop: true } : {}),
-      }),
+        ...(ssh ? { ssh } : {}),
+      });
+    },
   }),
 
   defineTool({
     name: "sandbox_status",
     title: "Get a Sandbox's Status",
     description:
-      "Show the sandbox Cube found by its label sandbox=<name>: its state, image, size and deadline. If the server has an SSH key (KROVA_SSH_KEY_FILE) and you also pass the spec, it logs in and checks the spec's ready step and ports. Read-only. `found: false` means no such sandbox.",
+      "Show the sandbox Cube found by its label sandbox=<name>: its state, image, size and deadline. If the server has an SSH key (KROVA_SSH_KEY_FILE) and you also pass the spec, it logs in and checks the spec's ports and a ready step of kind port. It never runs the command or URL of a ready step: use sandbox_up (which is not read-only) for that. Read-only. `found: false` means no such sandbox.",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -179,7 +183,19 @@ export const SANDBOX_TOOLS: ToolDef[] = [
         sdk.assertRemoteSafeSpec(args.spec);
         return sdk.validateSpec(args.spec, { defaultName: args.name });
       });
-      return sdk.sandboxStatus(client, { spaceId, name: args.name, ssh, spec });
+      // Status runs nothing the spec wrote, so no command output can reach the result. The values the
+      // operator allowed are still read, only so that anything that does come back is masked.
+      const allowed = new Set(ctx.sandboxSecretEnv ?? []);
+      const known = Object.create(null) as Record<string, string>;
+      for (const s of spec.secrets) {
+        try {
+          const read = sdk.resolveSecrets([{ ...s, required: false }], { allowedEnv: allowed, allowFiles: false }).values;
+          for (const [k, v] of Object.entries(read)) known[k] = v;
+        } catch {
+          // A secret that cannot be read here has nothing to mask.
+        }
+      }
+      return sdk.sandboxStatus(client, { spaceId, name: args.name, ssh, spec, secretValues: known, runReadyCommands: false });
     },
   }),
 ];

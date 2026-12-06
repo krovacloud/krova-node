@@ -51,7 +51,8 @@ function describeSource(from: string): string {
  */
 export function resolveSecrets(declared: readonly ResolvedSecret[], options: ResolveSecretsOptions = {}): ResolvedSecrets {
   const env = options.env ?? process.env;
-  const values: Record<string, string> = {};
+  // No prototype: a secret named toString or __proto__ must be a plain entry, not a lookup that always hits.
+  const values: Record<string, string> = Object.create(null) as Record<string, string>;
   const skipped: string[] = [];
   const missing: string[] = [];
   const missingText: string[] = [];
@@ -100,6 +101,7 @@ export function resolveSecrets(declared: readonly ResolvedSecret[], options: Res
     );
   }
   if (total > MAX_SECRETS_TOTAL_BYTES) throw new SecretsError("The secrets are over the limit of 32 KB in total.");
+  assertMaskable(values);
   return { values, skipped, missing };
 }
 
@@ -113,24 +115,93 @@ export function renderEnvFile(vars: Readonly<Record<string, string>>): string {
   return names.map((name) => `${name}=${shellQuote(vars[name] as string)}\n`).join("");
 }
 
+/** Output that arrives in pieces, masked as it comes. Call `flush` once at the end. */
+export interface StreamMasker {
+  push(chunk: string): string;
+  flush(): string;
+}
+
+/** A masking function that can also mask a stream, where a value may be split across chunks. */
+export interface Masker {
+  (text: string): string;
+  stream(): StreamMasker;
+}
+
+/** The shortest secret that can be masked without garbling ordinary text. */
+export const MIN_SECRET_LENGTH = 4;
+
+/** Refuse a secret that is too short to mask. The message names the secret and never its value. */
+export function assertMaskable(values: Readonly<Record<string, string>>): void {
+  const short = Object.keys(values).filter((name) => (values[name] as string).length < MIN_SECRET_LENGTH);
+  if (short.length > 0) {
+    throw new SecretsError(
+      `Secret ${short.join(", ")} is shorter than ${MIN_SECRET_LENGTH} characters. A value that short cannot be kept out of command output, so it is refused. Use a longer value.`,
+    );
+  }
+}
+
+/** The spellings of one value that command output could carry. */
+function formsOf(value: string): string[] {
+  const forms = [value, value.replaceAll("'", `'\\''`)]; // as written, and as a shell quotes it
+  const bytes = Buffer.from(value, "utf8");
+  const b64 = bytes.toString("base64");
+  forms.push(b64, b64.replace(/=+$/, ""), bytes.toString("base64url"));
+  forms.push(encodeURIComponent(value), encodeURIComponent(value).toLowerCase());
+  return forms.filter((f) => f.length > 0);
+}
+
 /**
  * A function that replaces each secret value in a text with `***`, as a last guard on output a
- * person or a model will read. It is best effort: it cannot see a value that a command has
- * changed (encoded, split, or cut). Values under 4 characters are left alone so that a short one
- * does not garble the text. The shell-quoted spelling of a value is masked too.
+ * person or a model will read. It also masks the value as base64, base64url and URL-encoded text
+ * and as a shell quotes it. It is best effort: it cannot see a value a command has otherwise
+ * changed or cut. Callers refuse values under {@link MIN_SECRET_LENGTH} characters (see
+ * {@link assertMaskable}). `.stream()` gives a masker for output that arrives in chunks: it holds
+ * back the last (longest form - 1) characters so a value split across two chunks is still found.
  */
-export function maskSecrets(values: readonly string[]): (text: string) => string {
-  const forms = new Set<string>();
-  for (const v of values) {
-    if (v.length < 4) continue;
-    forms.add(v);
-    forms.add(v.replaceAll("'", `'\\''`));
-  }
-  const sorted = [...forms].sort((a, b) => b.length - a.length);
-  if (sorted.length === 0) return (text) => text;
-  return (text) => {
+export function maskSecrets(values: readonly string[]): Masker {
+  const unique = new Set<string>();
+  for (const v of values) for (const f of formsOf(v)) unique.add(f);
+  const forms = [...unique].sort((a, b) => b.length - a.length);
+  const longest = forms[0]?.length ?? 0;
+
+  const mask = ((text: string): string => {
     let out = text;
-    for (const form of sorted) out = out.split(form).join("***");
+    for (const form of forms) out = out.split(form).join("***");
     return out;
+  }) as Masker;
+
+  mask.stream = (): StreamMasker => {
+    if (forms.length === 0) return { push: (chunk) => chunk, flush: () => "" };
+    let pending = "";
+    // The leftmost match, longest at the same place.
+    const firstMatch = (): { index: number; length: number } | undefined => {
+      let best: { index: number; length: number } | undefined;
+      for (const form of forms) {
+        const index = pending.indexOf(form);
+        if (index === -1) continue;
+        if (best === undefined || index < best.index || (index === best.index && form.length > best.length)) {
+          best = { index, length: form.length };
+        }
+      }
+      return best;
+    };
+    const drain = (final: boolean): string => {
+      let out = "";
+      for (;;) {
+        // A match that starts before `safe` has all of its characters in `pending`.
+        const safe = final ? pending.length : Math.max(0, pending.length - (longest - 1));
+        const hit = firstMatch();
+        if (hit !== undefined && (final || hit.index < safe)) {
+          out += `${pending.slice(0, hit.index)}***`;
+          pending = pending.slice(hit.index + hit.length);
+          continue;
+        }
+        out += pending.slice(0, safe);
+        pending = pending.slice(safe);
+        return out;
+      }
+    };
+    return { push: (chunk) => ((pending += chunk), drain(false)), flush: () => drain(true) };
   };
+  return mask;
 }

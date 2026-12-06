@@ -13,7 +13,7 @@ const decl = (name: string, from = name, required = true) => ({ name, from, requ
 describe("resolveSecrets", () => {
   it("reads a value from the environment by name", () => {
     const r = resolveSecrets([decl("TOKEN"), decl("DB", "MY_DB_URL")], { env: { TOKEN: "t0ken-value", MY_DB_URL: "postgres://x" } });
-    assert.deepEqual(r.values, { TOKEN: "t0ken-value", DB: "postgres://x" });
+    assert.deepEqual({ ...r.values }, { TOKEN: "t0ken-value", DB: "postgres://x" });
     assert.deepEqual(r.missing, []);
   });
 
@@ -47,7 +47,7 @@ describe("resolveSecrets", () => {
 
   it("skips an optional secret that is not set, and lists it", () => {
     const r = resolveSecrets([decl("OPT", "OPT", false), decl("T")], { env: { T: "tt-value" } });
-    assert.deepEqual(r.values, { T: "tt-value" });
+    assert.deepEqual({ ...r.values }, { T: "tt-value" });
     assert.deepEqual(r.skipped, ["OPT"]);
   });
 
@@ -108,9 +108,9 @@ describe("maskSecrets", () => {
     const mask = maskSecrets(["abcd1234", "abcd12"]);
     assert.equal(mask("x abcd1234 y abcd12 z abcd1234"), "x *** y *** z ***");
   });
-  it("leaves values under 4 characters alone, so a short one does not garble the text", () => {
+  it("masks every value it is given, so short ones are refused earlier, at resolve time", () => {
     const mask = maskSecrets(["ab", "sekret"]);
-    assert.equal(mask("ab sekret ab"), "ab *** ab");
+    assert.equal(mask("ab sekret ab"), "*** *** ***");
   });
   it("masks a value that is shell-quoted in the text", () => {
     const mask = maskSecrets(["it's-secret"]);

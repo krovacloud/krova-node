@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, resolve as resolvePath } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve as resolvePath } from "node:path";
 import { MAX_SPEC_BYTES, parseSpecText } from "./parse.js";
 import { type SpecFile, type SpecIssue, SpecError, type ValidatedSpec } from "./types.js";
 import { validateSpec } from "./validate.js";
@@ -36,12 +36,51 @@ function readText(file: string): string {
   }
 }
 
+/** True when `child` is `dir` or inside it. Both are absolute and already resolved. */
+function isInside(dir: string, child: string): boolean {
+  const rel = relative(dir, child);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * The path a `from` names, made absolute, and refused unless it stays inside the folder of the
+ * file that names it, also after symbolic links are followed. A spec can come from a cloned
+ * repository, and `from: /home/me/.ssh/id_ed25519` would copy that file to the Cube. A file that
+ * does not exist yet is checked by its spelling and checked again by whoever reads it.
+ */
+function confinedPath(from: string, dir: string, at: string): string {
+  const lexical = resolvePath(dir, from);
+  let realDir: string;
+  try {
+    realDir = realpathSync(dir);
+  } catch {
+    realDir = dir;
+  }
+  let real: string | undefined;
+  try {
+    real = realpathSync(lexical);
+  } catch {
+    real = undefined;
+  }
+  const outside =
+    real !== undefined ? !isInside(realDir, real) : !isInside(dir, lexical) && !isInside(realDir, lexical);
+  if (outside) {
+    throw new SpecError([
+      {
+        path: at,
+        message: `"${from}" is outside the folder of the spec file. A file to copy must be inside that folder (a symbolic link that leads out of it does not count). Put a copy there, or send the text as content.`,
+      },
+    ]);
+  }
+  return real ?? lexical;
+}
+
 /** Paths in a file are relative to that file; make them absolute so a merge of several files is unambiguous. */
 function absolutizePaths(raw: Record<string, unknown>, dir: string): void {
   if (Array.isArray(raw.files)) {
-    for (const f of raw.files) {
-      if (isMap(f) && typeof f.from === "string" && !isAbsolute(f.from)) f.from = resolvePath(dir, f.from);
-    }
+    raw.files.forEach((f, i) => {
+      if (isMap(f) && typeof f.from === "string") f.from = confinedPath(f.from, dir, `/files/${i}/from`);
+    });
   }
   if (isMap(raw.secrets)) {
     for (const def of Object.values(raw.secrets)) {

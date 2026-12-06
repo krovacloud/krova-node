@@ -46,7 +46,7 @@ import {
 export * from "./spec/index.js";
 
 export interface SandboxCreateOptions
-  extends Pick<SandboxUpOptions, "keepOnFailure" | "onEvent" | "onOutput" | "pollIntervalMs" | "bootTimeoutMs" | "sshTimeoutMs" | "sshRetryMs" | "idempotencyKey"> {
+  extends Pick<SandboxUpOptions, "keepOnFailure" | "onEvent" | "onOutput" | "pollIntervalMs" | "bootTimeoutMs" | "sshTimeoutMs" | "sshRetryMs" | "idempotencyKey" | "signal"> {
   spaceId: string;
   /** A path to a spec file, or a spec as an object (the file's own keys). */
   spec: string | Record<string, unknown>;
@@ -67,10 +67,12 @@ export class Sandbox {
   readonly result: SandboxUpResult;
   readonly #krova: KrovaClient;
   readonly #spaceId: string;
+  readonly #ssh: SandboxSshKey;
 
-  private constructor(krova: KrovaClient, spaceId: string, result: SandboxUpResult) {
+  private constructor(krova: KrovaClient, spaceId: string, ssh: SandboxSshKey, result: SandboxUpResult) {
     this.#krova = krova;
     this.#spaceId = spaceId;
+    this.#ssh = ssh;
     this.name = result.name;
     this.cubeId = result.cubeId;
     this.result = result;
@@ -100,13 +102,19 @@ export class Sandbox {
       ...(options.sshTimeoutMs !== undefined ? { sshTimeoutMs: options.sshTimeoutMs } : {}),
       ...(options.sshRetryMs !== undefined ? { sshRetryMs: options.sshRetryMs } : {}),
       ...(options.idempotencyKey !== undefined ? { idempotencyKey: options.idempotencyKey } : {}),
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
-    return new Sandbox(krova, options.spaceId, result);
+    return new Sandbox(krova, options.spaceId, options.ssh, result);
   }
 
-  /** Delete the sandbox's Cube (or power it off with `{ stop: true }`). */
+  /** Delete the sandbox's Cube (or power it off with `{ stop: true }`). It refuses a Cube that has termination protection or that this key did not make. */
   down(options: { stop?: boolean } = {}): Promise<SandboxDownResult> {
-    return sandboxDown(this.#krova, { spaceId: this.#spaceId, name: this.name, ...(options.stop ? { stop: true } : {}) });
+    return sandboxDown(this.#krova, {
+      spaceId: this.#spaceId,
+      name: this.name,
+      ssh: this.#ssh,
+      ...(options.stop ? { stop: true } : {}),
+    });
   }
 
   /** What the API says about the sandbox's Cube. */

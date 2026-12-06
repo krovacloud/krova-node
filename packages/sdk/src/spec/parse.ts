@@ -1,13 +1,19 @@
-import { parseDocument } from "yaml";
+import { isScalar, parseDocument, visit } from "yaml";
 import { SpecError } from "./types.js";
 
 /** Longest spec text read. A spec is configuration, not data. */
-export const MAX_SPEC_BYTES = 1024 * 1024;
+export const MAX_SPEC_BYTES = 256 * 1024;
+
+/** Most key-value pairs, at any depth, in one spec. */
+export const MAX_SPEC_KEYS = 5000;
 
 /**
  * Read a spec from YAML or JSON text (JSON is YAML). It uses YAML 1.2, so `yes`, `no` and `on`
  * are strings. It refuses duplicate keys, more than one document, merge keys, and an alias bomb,
  * and it names the line of a syntax error. It returns the plain value and checks nothing else.
+ *
+ * The library's own duplicate-key check compares every key with every other one, so it is
+ * switched off (text of 256 KB of keys took seconds) and replaced by a linear check here.
  */
 export function parseSpecText(text: string): unknown {
   if (Buffer.byteLength(text, "utf8") > MAX_SPEC_BYTES) {
@@ -19,7 +25,7 @@ export function parseSpecText(text: string): unknown {
     version: "1.2",
     schema: "core",
     merge: false,
-    uniqueKeys: true,
+    uniqueKeys: false,
     stringKeys: true,
     prettyErrors: true,
     strict: true,
@@ -34,6 +40,30 @@ export function parseSpecText(text: string): unknown {
       })),
     );
   }
+  const problems: string[] = [];
+  let pairs = 0;
+  visit(doc, {
+    Map(_key, node) {
+      const seen = new Set<string>();
+      for (const pair of node.items) {
+        pairs += 1;
+        if (!isScalar(pair.key)) continue;
+        const name = String(pair.key.value);
+        if (seen.has(name)) {
+          const offset = pair.key.range?.[0] ?? 0;
+          const line = source.slice(0, offset).split("\n").length;
+          problems.push(`Map keys must be unique: "${name}" is repeated (line ${line})`);
+        }
+        seen.add(name);
+      }
+      if (pairs > MAX_SPEC_KEYS) return visit.BREAK;
+      return undefined;
+    },
+  });
+  if (pairs > MAX_SPEC_KEYS) {
+    throw new SpecError([{ path: "", message: `The spec has more than ${MAX_SPEC_KEYS} keys, which is too many for a spec.` }]);
+  }
+  if (problems.length > 0) throw new SpecError(problems.map((message) => ({ path: "", message })));
   let value: unknown;
   try {
     value = doc.toJS({ maxAliasCount: 20 });

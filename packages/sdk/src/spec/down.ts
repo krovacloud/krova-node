@@ -2,13 +2,25 @@ import type { Cube, KrovaClient } from "../client.js";
 import { type CubeShell, connectCube, PortWaitTimeoutError } from "../ssh.js";
 import { maskSecrets } from "./secrets.js";
 import type { SandboxSpec } from "./types.js";
-import { checkReady, findSandboxCubes, type SandboxSshKey } from "./up.js";
+import { checkReady, findSandboxCubes, isProtectedCube, SANDBOX_ID_LABEL, type SandboxSshKey, sandboxOwnerId } from "./up.js";
 
 export interface SandboxDownOptions {
   spaceId: string;
   name: string;
   /** Power the Cube off and keep it, instead of deleting it. */
   stop?: boolean;
+  /**
+   * Act on every Cube that carries the label when there is more than one. Without it, more than
+   * one is refused and nothing is changed. A protected Cube is never touched either way.
+   */
+  allMatching?: boolean;
+  /**
+   * The SSH key `up` used. With it, a Cube without the `sandbox-id` label that this key's `up`
+   * puts on the Cubes it makes is left alone, because it was not made by this tool with this key.
+   * Without it `down` only has the label `sandbox=<name>` to go on, which anyone who may manage
+   * Cubes can set by hand.
+   */
+  ssh?: Pick<SandboxSshKey, "privateKey">;
 }
 
 export interface SandboxDownResult {
@@ -16,17 +28,61 @@ export interface SandboxDownResult {
   /** How many live Cubes carried the label. 0 is not an error: `down` is safe to run twice. */
   found: number;
   cubes: { id: string; action: "delete" | "stop" }[];
+  /** Cubes with the label that were left alone, with the reason. Only with `allMatching`; otherwise `down` throws. */
+  skipped: { id: string; reason: "protected" | "not-owned" }[];
+}
+
+/** `down` refused. Nothing was changed. */
+export class SandboxDownError extends Error {
+  readonly reason: "protected" | "not-owned" | "several";
+  readonly cubeIds: string[];
+  constructor(reason: SandboxDownError["reason"], cubeIds: string[], message: string) {
+    super(message);
+    this.name = "SandboxDownError";
+    this.reason = reason;
+    this.cubeIds = cubeIds;
+  }
 }
 
 /**
  * Delete the sandbox found by its label `sandbox=<name>` (or power it off with `stop`). Nothing
  * found is a success with `found: 0`, so it can run twice. A Cube already being deleted is not
  * touched. The delete is queued: the Cube may take a moment to go.
+ *
+ * The label is only a name, and anyone who may manage Cubes can put it on any Cube, so `down`
+ * checks it again on each Cube and then refuses, changing nothing, when: a matching Cube has
+ * termination protection (for delete and for `stop` alike); more than one Cube matches (unless
+ * `allMatching`, which still never touches a protected one); or, with `ssh`, a matching Cube
+ * lacks the `sandbox-id` label of the Cubes this key made.
  */
 export async function sandboxDown(krova: KrovaClient, options: SandboxDownOptions): Promise<SandboxDownResult> {
   const found = await findSandboxCubes(krova, options.spaceId, options.name);
-  const cubes: SandboxDownResult["cubes"] = [];
+  const skipped: SandboxDownResult["skipped"] = [];
+  const todo: Cube[] = [];
+  const ownerId = options.ssh ? sandboxOwnerId(options.spaceId, options.name, options.ssh.privateKey) : undefined;
   for (const cube of found) {
+    if (isProtectedCube(cube)) skipped.push({ id: cube.id, reason: "protected" });
+    else if (ownerId !== undefined && cube.labels?.[SANDBOX_ID_LABEL] !== ownerId) skipped.push({ id: cube.id, reason: "not-owned" });
+    else todo.push(cube);
+  }
+  if (found.length > 1 && !options.allMatching) {
+    throw new SandboxDownError(
+      "several",
+      found.map((c) => c.id),
+      `${found.length} Cubes carry the label sandbox=${options.name} (${found.map((c) => c.id).join(", ")}, so one of them was probably labeled by hand). Nothing was changed. Check them, delete the extra ones yourself, or pass allMatching to act on all that are not protected.`,
+    );
+  }
+  if (!options.allMatching) {
+    const only = skipped[0];
+    if (only?.reason === "protected") {
+      throw new SandboxDownError("protected", [only.id], `The Cube ${only.id} carries the label sandbox=${options.name} but has termination protection on, so sandbox down will not ${options.stop ? "power it off" : "delete it"}. Nothing was changed. If it is yours, turn protection off first.`);
+    }
+    if (only?.reason === "not-owned") {
+      throw new SandboxDownError("not-owned", [only.id], `The Cube ${only.id} carries the label sandbox=${options.name} but not the ${SANDBOX_ID_LABEL} label that sandbox up gives the Cubes it makes with this SSH key, so it was left alone. Nothing was changed.`);
+    }
+  }
+  const cubes: SandboxDownResult["cubes"] = [];
+  for (const cube of todo) {
     if (options.stop) {
       if (cube.state === "running") await krova.cubes.powerOff(options.spaceId, cube.id);
       cubes.push({ id: cube.id, action: "stop" });
@@ -35,7 +91,7 @@ export async function sandboxDown(krova: KrovaClient, options: SandboxDownOption
       cubes.push({ id: cube.id, action: "delete" });
     }
   }
-  return { name: options.name, found: found.length, cubes };
+  return { name: options.name, found: found.length, cubes, skipped };
 }
 
 export interface SandboxStatusOptions {
@@ -46,6 +102,12 @@ export interface SandboxStatusOptions {
   spec?: SandboxSpec;
   /** Secret values, only so that command output in the notes can be masked. */
   secretValues?: Readonly<Record<string, string>>;
+  /**
+   * Run a `ready` check that is a command or a URL on the Cube. Default true. A caller that takes
+   * the spec from a model (the MCP server) sets it to false: status then checks only `ports` and a
+   * `ready` of kind port, which are fixed scripts, and runs no command the spec wrote.
+   */
+  runReadyCommands?: boolean;
 }
 
 export interface SandboxStatusCube {
@@ -117,7 +179,9 @@ export async function sandboxStatus(krova: KrovaClient, options: SandboxStatusOp
       readyTimeoutMs: 10_000,
     });
     result.ssh = { host: shell.host, port: shell.port, user: shell.user };
-    if (options.spec.ready) {
+    if (options.spec.ready && options.runReadyCommands === false && options.spec.ready.kind !== "port") {
+      result.notes.push("ready was not checked: this caller does not run the command or URL of a ready check.");
+    } else if (options.spec.ready) {
       const r = await checkReady(shell, options.spec, options.spec.ready, mask, 20_000);
       result.ready = r.ok;
       if (!r.ok) result.notes.push(`ready: ${r.detail}`);

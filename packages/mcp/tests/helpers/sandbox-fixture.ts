@@ -22,6 +22,7 @@ export interface FakeCube {
   lastError: { code: string; message: string } | null;
   deleteAt: string | null;
   createdAt: string;
+  terminationProtection: boolean;
 }
 
 export interface RecordedRequest {
@@ -51,6 +52,8 @@ export interface SandboxFixture {
   failCreateWith?: { status: number; error: string };
   /** Make the fake sshd refuse every connection until this is cleared. */
   refuseSsh: boolean;
+  /** How many GETs of the SSH info answer an empty host key list, as for a Cube whose keys are not captured yet. */
+  emptyHostKeys: number;
   /** Add a Cube without going through POST, as if made earlier. */
   addCube(patch: Partial<FakeCube> & { name: string }): FakeCube;
   close(): Promise<void>;
@@ -65,7 +68,7 @@ function freshKeyPair(): { pair: ReturnType<typeof utils.generateKeyPairSync>; p
   for (let i = 0; i < 20; i += 1) {
     const pair = utils.generateKeyPairSync("ed25519");
     const parsed = utils.parseKey(pair.public);
-    if (!(parsed instanceof Error)) return { pair, parsed };
+    if (!(parsed instanceof Error) && !(utils.parseKey(pair.private) instanceof Error)) return { pair, parsed };
     last = parsed;
   }
   throw last;
@@ -89,7 +92,6 @@ const wire = (c: FakeCube) => ({
   ...c,
   publicIpv4: null,
   costPerHour: 0.01,
-  terminationProtection: false,
   idleTimeoutMinutes: null,
   lastActiveAt: null,
   deleteAfter: null,
@@ -107,14 +109,14 @@ const wire = (c: FakeCube) => ({
  * with `HOME` set to a temp folder, so a test can look at the files `sandbox up` leaves there.
  */
 export async function startSandboxFixture(): Promise<SandboxFixture> {
-  const hostPair = utils.generateKeyPairSync("ed25519");
+  const hostPair = freshKeyPair().pair;
   const { pair: clientPair, parsed } = freshKeyPair();
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
   const home = mkdtempSync(join(tmpdir(), "krova-sbx-home-"));
   const commands: string[] = [];
   const connections = new Set<{ end(): void }>();
 
-  const fixture = { refuseSsh: false } as SandboxFixture;
+  const fixture = { refuseSsh: false, emptyHostKeys: 0 } as SandboxFixture;
 
   const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
     connections.add(conn);
@@ -191,6 +193,7 @@ export async function startSandboxFixture(): Promise<SandboxFixture> {
       lastError: null,
       deleteAt: null,
       createdAt: "2026-12-06T00:00:00.000Z",
+      terminationProtection: false,
       ...patch,
     };
     cubes.set(cube.id, cube);
@@ -222,6 +225,7 @@ export async function startSandboxFixture(): Promise<SandboxFixture> {
           labels: (input.labels as Record<string, string>) ?? {},
           image: String(input.image ?? "snapshot-image"),
           resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
+          createdAt: new Date().toISOString(),
         });
         return send(res, 201, { cube: wire(cube) });
       }

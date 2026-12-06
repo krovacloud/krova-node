@@ -1,4 +1,5 @@
 export {
+  SandboxDownError,
   type SandboxDownOptions,
   type SandboxDownResult,
   type SandboxStatusCube,
@@ -11,12 +12,15 @@ export { DURATION_PATTERN, durationMs } from "./duration.js";
 export {
   createBody,
   findSandboxCubes,
+  isProtectedCube,
   publicKeyFromPrivate,
+  SANDBOX_ID_LABEL,
   SANDBOX_LABEL,
   type SandboxSshKey,
   SandboxUpError,
   type SandboxUpOptions,
   type SandboxUpResult,
+  sandboxOwnerId,
   sandboxUp,
   type UpEvent,
   type UpOutput,
@@ -24,14 +28,18 @@ export {
 } from "./up.js";
 export { canonicalJson, HASH_PREFIX, hashInputs, type ReadSpecFile, specHash } from "./hash.js";
 export { assertRemoteSafeSpec, type LoadedSpec, type LoadSpecOptions, loadSpecFile, readBakedFile } from "./load.js";
-export { MAX_SPEC_BYTES, parseSpecText } from "./parse.js";
+export { MAX_SPEC_BYTES, MAX_SPEC_KEYS, parseSpecText } from "./parse.js";
 export {
+  assertMaskable,
+  type Masker,
+  MIN_SECRET_LENGTH,
   maskSecrets,
   type ResolvedSecrets,
   type ResolveSecretsOptions,
   renderEnvFile,
   resolveSecrets,
   SecretsError,
+  type StreamMasker,
 } from "./secrets.js";
 export type {
   Command,

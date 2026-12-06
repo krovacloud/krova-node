@@ -44,10 +44,10 @@
     },
     "labels": {
       "type": "object",
-      "maxProperties": 31,
+      "maxProperties": 30,
       "propertyNames": { "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$" },
       "additionalProperties": { "type": "string", "pattern": "^([A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?)?$" },
-      "description": "Cube labels. The API rules apply, and the key sandbox is Krova's."
+      "description": "Cube labels. The API rules apply, and the keys sandbox and sandbox-id are Krova's (they take two of the 32 labels a Cube can have)."
     },
     "workdir": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Where the phases run on the Cube. Default ~/work." },
     "env": {
