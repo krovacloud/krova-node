@@ -263,8 +263,8 @@ export async function runJob(
 
     // Wait for "running", then for sshd to take a connection.
     const deadline = Date.now() + waitMs;
-    const timedOut = (what: string, last: string) =>
-      new Error(`Timed out after ${waitMs} ms waiting for ${what} (${last}).`);
+    const timedOut = (what: string, last: string, cause?: unknown) =>
+      new Error(`Timed out after ${waitMs} ms waiting for ${what} (${last}).`, cause !== undefined ? { cause } : undefined);
     let state = "unknown";
     for (;;) {
       const cube = await guard(krova.cubes.get(spaceId, id));
@@ -284,6 +284,8 @@ export async function runJob(
             privateKey: privateKey as string | Uint8Array,
             ...(spec.passphrase !== undefined ? { passphrase: spec.passphrase } : {}),
             readyTimeoutMs: 10_000,
+            // An abort must drop a connection that is still being made, or it stays open.
+            ...(signal !== undefined ? { signal } : {}),
           }),
         );
         break;
@@ -291,7 +293,7 @@ export async function runJob(
         // A real host key mismatch is a security failure, not "not ready yet". An empty key list is.
         const mismatch = err instanceof HostKeyMismatchError && err.fingerprint !== undefined;
         if (err instanceof RunJobError || mismatch) throw err;
-        if (Date.now() >= deadline) throw timedOut("SSH on the Cube", message(err));
+        if (Date.now() >= deadline) throw timedOut("SSH on the Cube", message(err), err);
         await guard(sleep(poll));
       }
     }

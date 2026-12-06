@@ -179,10 +179,13 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
 
   /** Spawn tar with its stdout feeding ssh's stdin (push) or ssh's stdout feeding tar's stdin (pull). */
   async function tarPipe(
-    producer: { program: string; args: string[]; stdin: string },
+    producer: { program: string; args: string[]; stdin: string; env?: NodeJS.ProcessEnv },
     consumer: { program: string; args: string[] },
   ): Promise<void> {
-    const a = spawn(producer.program, producer.args, { stdio: ["pipe", "pipe", "pipe"] });
+    const a = spawn(producer.program, producer.args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      ...(producer.env ? { env: producer.env } : {}),
+    });
     const b = spawn(consumer.program, consumer.args, { stdio: ["pipe", "pipe", "pipe"] });
     const doneA = collect(a, producer.program);
     const doneB = collect(b, consumer.program);
@@ -223,7 +226,15 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
       }
       // No rsync here or on the Cube, or an rsync that is too old for these options: tar over ssh does the same job.
       await tarPipe(
-        { program: tarBin, args: ["-c", "-f", "-", "-C", localRoot, "-T", "-"], stdin: names(files) },
+        {
+          program: tarBin,
+          args: ["-c", "-f", "-", "-C", localRoot, "-T", "-"],
+          stdin: names(files),
+          // macOS bsdtar adds a `._<name>` AppleDouble entry for every file with an extended
+          // attribute, and the Cube would unpack those as files. This variable stops it (tar(1)
+          // documents `--no-mac-metadata` for extract mode only). Other tars ignore it.
+          env: { ...process.env, COPYFILE_DISABLE: "1" },
+        },
         { program: sshBin, args: sshArgs(inFolder(remoteRoot, "tar -x -o -f -")) },
       );
     },

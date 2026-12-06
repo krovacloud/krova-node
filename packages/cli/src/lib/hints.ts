@@ -48,12 +48,29 @@ export function isNetworkError(err: unknown): boolean {
 }
 
 /**
+ * True when an `SshError` is in the cause chain: the failure was on the way to a Cube over its
+ * own SSH, so a DNS or connection error in it says nothing about the API. Matched by name so the
+ * CLI does not load the SSH code just to print a hint.
+ */
+function isCubeSshError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let e = err, depth = 0; e && typeof e === "object" && depth < 6 && !seen.has(e); depth++) {
+    seen.add(e);
+    if ((e as { name?: unknown }).name === "SshError") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
  * The one extra line the top-level error handler prints under `Error: ...`.
  *
  * - An error that carries its own `hint` string wins: it is returned as-is, so
  *   a command that already explains itself is never given a second, generic one.
  * - A `KrovaError` (the API answered) gets a hint by status. A termination
  *   protection refusal gets none: retrying cannot help and its message is exact.
+ * - A failure to reach a Cube over SSH (an `SshError` in the cause chain) gets a hint about the
+ *   Cube, never the base URL: the API was fine.
  * - A connection failure gets a hint naming the base URL being used.
  * - Anything else (validation, local errors) gets none.
  */
@@ -62,6 +79,9 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
   if (typeof own === "string" && own) return own;
   if (err instanceof TerminationProtectedError) return undefined;
   if (err instanceof KrovaError) return hintForStatus(err.status);
+  if (isCubeSshError(err) && isNetworkError(err)) {
+    return "Could not reach the Cube over SSH. Check that it is running; a new Cube's host name can take a moment to appear.";
+  }
   if (isNetworkError(err)) {
     return `Could not reach ${baseUrl}. Check your connection or ${ENV.baseUrl}.`;
   }
