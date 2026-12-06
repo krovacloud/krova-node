@@ -1,9 +1,13 @@
 import { KrovaClient, KrovaError, krovaErrorFrom, type paths } from "@krovacloud/sdk";
 import { z } from "zod";
+import { CUBE_SSH_TOOLS } from "./cube-tools.js";
+import type { SshSettings } from "./cube-ssh.js";
 
 /** Ambient context threaded into every handler (e.g. the default Space id). */
 export interface ToolContext {
   defaultSpaceId?: string;
+  /** SSH key and limits for the tools that act inside a Cube (`cube_exec` and the file tools). */
+  ssh?: SshSettings;
 }
 
 /**
@@ -1009,6 +1013,8 @@ export const TOOLS: ToolDef[] = [
       return data;
     },
   }),
+  // Commands and files inside a Cube, over its own SSH (see cube-tools.ts).
+  ...CUBE_SSH_TOOLS,
 ];
 
 /** The MCP `content` payload returned by a tool call. */

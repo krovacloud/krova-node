@@ -23,9 +23,16 @@
  * ```
  */
 import { createHash, randomBytes } from "node:crypto";
+import { posix } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import ssh2, { type ClientChannel, type SFTPWrapper, type Client as SshClient } from "ssh2";
+import ssh2, {
+  type ClientChannel,
+  type FileEntryWithStats,
+  type SFTPWrapper,
+  type Client as SshClient,
+  type Stats,
+} from "ssh2";
 import type { CubeSshInfo } from "./client.js";
 import { COMMAND_PRELUDE, HOOK_BACKOFF, HOOK_SENDER, sh } from "./process-hook-sender.js";
 import { type SyncOptions, type SyncResult, shellSyncTransport, syncDirectory } from "./sync.js";
@@ -690,6 +697,69 @@ export class CubeShell {
   }
 }
 
+/** What a directory entry is. `other` covers devices, sockets and pipes. */
+export type FileKind = "file" | "directory" | "symlink" | "other";
+
+/** One file, directory or link on a Cube, as {@link CubeFiles.list} and {@link CubeFiles.stat} return it. */
+export interface FileInfo {
+  /** The last part of the path. */
+  name: string;
+  kind: FileKind;
+  sizeBytes: number;
+  /** When it was last changed, as an ISO 8601 time in UTC (second precision). */
+  modifiedAt: string;
+  /** Permission bits as a number, for example `0o644` (which prints as 420). */
+  mode: number;
+  /** The same bits as octal text, for example `"0644"`: what `ls` users and a JSON reader expect. */
+  permissions: string;
+}
+
+export interface ReadFileOptions {
+  /** Read at most this many bytes from the start of the file. Default: the whole file. */
+  maxBytes?: number;
+}
+
+/** A remote path must be a non-empty string without a NUL byte. */
+function assertRemotePath(path: string): void {
+  if (typeof path !== "string" || path === "") {
+    throw new TypeError("A remote path cannot be empty.");
+  }
+  if (path.includes("\0")) {
+    throw new TypeError("A remote path cannot contain a NUL byte.");
+  }
+}
+
+function fileInfo(name: string, stats: Stats): FileInfo {
+  const kind: FileKind = stats.isFile()
+    ? "file"
+    : stats.isDirectory()
+      ? "directory"
+      : stats.isSymbolicLink()
+        ? "symlink"
+        : "other";
+  return {
+    name,
+    kind,
+    sizeBytes: stats.size,
+    modifiedAt: new Date(stats.mtime * 1000).toISOString(),
+    mode: stats.mode & 0o7777,
+    permissions: (stats.mode & 0o7777).toString(8).padStart(4, "0"),
+  };
+}
+
+// SFTP status 2 is NO_SUCH_FILE and 3 is PERMISSION_DENIED (draft-ietf-secsh-filexfer-02, 7).
+// The library's read streams report the same two as "ENOENT" and "EACCES".
+function sftpError(action: string, path: string, err: Error): SshError {
+  const code = (err as { code?: unknown }).code;
+  const why =
+    code === 2 || code === "ENOENT"
+      ? "no such file or directory"
+      : code === 3 || code === "EACCES" || code === "EPERM"
+        ? "permission denied"
+        : err.message;
+  return new SshError(`Cannot ${action} ${path}: ${why}.`);
+}
+
 /** File transfer over the connection's SFTP subsystem. Remote paths are literal: `~` and `$VAR` are not expanded. */
 export class CubeFiles {
   readonly #sftp: () => Promise<SFTPWrapper>;
@@ -733,15 +803,78 @@ export class CubeFiles {
     });
   }
 
-  /** Read the whole of `remotePath` into memory. */
-  async read(remotePath: string): Promise<Uint8Array> {
+  /**
+   * Read `remotePath` into memory: the whole file, or with `maxBytes` the first `maxBytes`
+   * bytes of it (fewer when the file is shorter). Use `maxBytes` for a file of unknown size.
+   */
+  async read(remotePath: string, options: ReadFileOptions = {}): Promise<Uint8Array> {
+    const { maxBytes } = options;
+    assertRemotePath(remotePath);
+    if (maxBytes !== undefined && !(Number.isSafeInteger(maxBytes) && maxBytes > 0)) {
+      throw new TypeError("maxBytes must be a positive whole number of bytes.");
+    }
     const sftp = await this.#sftp();
     return new Promise<Uint8Array>((resolve, reject) => {
       const chunks: Buffer[] = [];
-      const rs = sftp.createReadStream(remotePath);
+      // `end` is the last byte to read, inclusive.
+      const rs = sftp.createReadStream(
+        remotePath,
+        maxBytes === undefined ? undefined : { start: 0, end: maxBytes - 1 },
+      );
       rs.on("data", (chunk: Buffer) => chunks.push(chunk));
-      rs.once("error", reject);
+      rs.once("error", (err: Error) => reject(sftpError("read", remotePath, err)));
       rs.once("close", () => resolve(new Uint8Array(Buffer.concat(chunks))));
+    });
+  }
+
+  /** The entries of the directory `remotePath`, sorted by name, without `.` and `..`. A symlink is reported as a symlink, not as its target. */
+  async list(remotePath: string): Promise<FileInfo[]> {
+    assertRemotePath(remotePath);
+    const sftp = await this.#sftp();
+    const entries = await new Promise<FileEntryWithStats[]>((resolve, reject) => {
+      sftp.readdir(remotePath, (err, list) =>
+        err ? reject(sftpError("list", remotePath, err)) : resolve(list),
+      );
+    });
+    return entries
+      .filter((e) => e.filename !== "." && e.filename !== "..")
+      .map((e) => fileInfo(e.filename, e.attrs))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  /** Size, kind, mode and modification time of `remotePath`. A symlink is followed: you get its target. */
+  async stat(remotePath: string): Promise<FileInfo> {
+    assertRemotePath(remotePath);
+    const sftp = await this.#sftp();
+    const stats = await new Promise<Stats>((resolve, reject) => {
+      sftp.stat(remotePath, (err, s) =>
+        err ? reject(sftpError("stat", remotePath, err)) : resolve(s),
+      );
+    });
+    return fileInfo(posix.basename(remotePath), stats);
+  }
+
+  /**
+   * Delete the file or symlink at `remotePath` (for a symlink, the link and not its target).
+   * A directory is refused with an {@link SshError} and left alone: this never deletes a
+   * tree. To remove a directory, run a command.
+   */
+  async remove(remotePath: string): Promise<void> {
+    assertRemotePath(remotePath);
+    const sftp = await this.#sftp();
+    // lstat, so a symlink to a directory is a symlink here and unlink removes just the link.
+    const stats = await new Promise<Stats>((resolve, reject) => {
+      sftp.lstat(remotePath, (err, s) =>
+        err ? reject(sftpError("remove", remotePath, err)) : resolve(s),
+      );
+    });
+    if (stats.isDirectory()) {
+      throw new SshError(`Cannot remove ${remotePath}: it is a directory.`);
+    }
+    await new Promise<void>((resolve, reject) => {
+      sftp.unlink(remotePath, (err) =>
+        err ? reject(sftpError("remove", remotePath, err)) : resolve(),
+      );
     });
   }
 

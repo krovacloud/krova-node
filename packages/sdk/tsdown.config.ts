@@ -1,7 +1,7 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/ssh.ts"],
+  entry: ["src/index.ts", "src/ssh.ts", "src/docker.ts"],
   format: ["esm", "cjs"],
   dts: true,
   sourcemap: true,

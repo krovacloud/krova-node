@@ -173,9 +173,24 @@ export function exitCodeFor(code: number | null, signal: NodeJS.Signals | null):
 
 /** Exec a binary with inherited stdio and resolve to its exit code. A signal
  *  death maps to 128 + the signal number; a missing binary names itself. */
-export function execInherit(bin: string, args: string[]): Promise<number> {
+export function execInherit(
+  bin: string,
+  args: string[],
+  opts: { timeoutMs?: number } = {}
+): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: "inherit" });
+    // `timeoutMs`: stop the child with SIGTERM when it runs too long and report 124, as
+    // timeout(1) does. With ssh as the child this ends the local ssh; whether sshd stops the
+    // remote command is up to sshd.
+    let timedOut = false;
+    const timer =
+      opts.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGTERM");
+          }, opts.timeoutMs);
     // Ctrl+C already reaches the child through the terminal; a signal sent only
     // to this process (kill, a supervisor) is passed on, and we keep running
     // until the child has exited so its exit code is not lost.
@@ -185,6 +200,7 @@ export function execInherit(bin: string, args: string[]): Promise<number> {
     const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
     for (const sig of signals) process.on(sig, forward);
     const done = () => {
+      clearTimeout(timer);
       for (const sig of signals) process.off(sig, forward);
     };
     child.on("error", (err: NodeJS.ErrnoException) => {
@@ -194,7 +210,7 @@ export function execInherit(bin: string, args: string[]): Promise<number> {
     });
     child.on("exit", (code, signal) => {
       done();
-      resolve(exitCodeFor(code, signal));
+      resolve(timedOut ? 124 : exitCodeFor(code, signal));
     });
   });
 }

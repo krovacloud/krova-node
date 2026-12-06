@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import ssh2 from "ssh2";
 import { type CubeShell, connectSsh } from "../../src/ssh.js";
+import { serveSftp } from "./sftp-fs.js";
 
 const { Server, utils } = ssh2;
 
@@ -26,7 +27,7 @@ export interface ShellServer {
   signals: string[];
   /** A fresh authenticated connection, host key pinned. The caller closes it. */
   connect(): Promise<CubeShell>;
-  /** Address, host keys and the client private key, for code that connects on its own (`runJob`). */
+  /** Address, host keys and the client private key, for code that connects on its own (`runJob`, `dockerHost`). */
   address: { host: string; port: number; user: string; hostKeys: { type: string; key: string }[] };
   privateKey: string;
   publicKey: string;
@@ -146,6 +147,7 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
     client.on("ready", () => {
       client.on("session", (accept) => {
         const session = accept();
+        serveSftp(session, home);
         let child: ReturnType<typeof spawn> | undefined;
         const killGroup = (signal: NodeJS.Signals) => {
           if (child?.pid === undefined) return;

@@ -1,5 +1,6 @@
 import { Command } from "commander";
 
+import { buildExecRemoteCommand, parseCommandTimeout } from "../lib/exec-command.js";
 import {
   buildSCPArgs,
   buildSSHArgs,
@@ -7,6 +8,11 @@ import {
   parseCpOperands,
   resolveSshTarget,
 } from "../lib/ssh.js";
+
+const collect = (v: string, acc: string[]) => {
+  acc.push(v);
+  return acc;
+};
 
 export function execCommand(): Command {
   return new Command("exec")
@@ -16,18 +22,26 @@ export function execCommand(): Command {
       "run a command on a Cube over SSH without a terminal, and exit with its exit code. The words after -- are joined with spaces and run by the remote shell, like ssh."
     )
     .option("-i, --identity <file>", "SSH identity (private key) file, passed to ssh -i")
+    .option("--cwd <dir>", "run the command in this directory on the Cube (quoted for you)")
+    .option("-e, --env <NAME=value>", "set an environment variable for the command (repeatable; the value is quoted for you)", collect, [])
+    .option("--command-timeout <duration>", "stop the command after this long (for example 90, 30s, 2m) and exit with 124; the global --timeout is the API request timeout")
     .action(async (cubeRef: string, command: string[], opts, cmd: Command) => {
       if (!command.some((w) => w.trim())) {
         throw new Error("exec needs a command to run, e.g. krova exec <cube> -- uname -a");
       }
+      const timeoutMs = parseCommandTimeout(opts.commandTimeout as string | undefined);
+      const remoteCmd = await buildExecRemoteCommand(command, {
+        cwd: opts.cwd as string | undefined,
+        env: opts.env as string[],
+      });
       const { info, knownHosts } = await resolveSshTarget(cmd, cubeRef, { requireHostKeys: true });
       const args = buildSSHArgs(info, {
         preArgs: ["-T"],
         identity: opts.identity as string | undefined,
         knownHosts,
-        remoteCmd: command,
+        remoteCmd,
       });
-      process.exitCode = await execInherit("ssh", args);
+      process.exitCode = await execInherit("ssh", args, timeoutMs === undefined ? {} : { timeoutMs });
     });
 }
 

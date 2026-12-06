@@ -1,6 +1,6 @@
 # @krovacloud/ai-sdk
 
-Tools for the [Vercel AI SDK](https://ai-sdk.dev) that let an agent use a [Krova Cube](https://krova.cloud) as its sandbox: run a command, read a file and write a file, over SSH. Built on `connectCube` from [`@krovacloud/sdk/ssh`](../sdk).
+Tools for the [Vercel AI SDK](https://ai-sdk.dev) that let an agent use a [Krova Cube](https://krova.cloud) as its sandbox: run a command, read, write and list files, and delete a file, over SSH. Built on `connectCube` from [`@krovacloud/sdk/ssh`](../sdk).
 
 ## Install
 
@@ -39,6 +39,8 @@ try {
 | `krova_run` | Run a shell command. Input: `command`, optional `cwd` and `timeoutSeconds`. Returns `stdout`, `stderr`, `exitCode`, and `signal` if the command was killed. |
 | `krova_read_file` | Read a text file. Binary files are reported by size, not returned. |
 | `krova_write_file` | Write a text file, replacing it. Creates missing parent directories unless `createParents` is false. |
+| `krova_list_files` | List a directory: name, kind, size, modified time (UTC) and mode, sorted by name. Input: optional `path` (default the home directory) and `maxEntries` (default 200, at most 1000); the result has `totalEntries` and `truncated`. |
+| `krova_remove_file` | Delete one file or symlink. A directory is refused. |
 
 Each `krova_run` call is a fresh shell, so `cd` and exported variables do not carry over. Paths are literal: `~` and `$VAR` are not expanded.
 
@@ -75,7 +77,7 @@ const krova_run_job = krovaRunJobTool({ krova, spaceId, localDir: "./my-app", im
 
 - Creating, starting, stopping or deleting Cubes. Use the [Krova MCP server](../mcp) or the SDK for that.
 - Streaming output while a command runs. `krova_run` returns once the command exits.
-- Listing directories, binary files, and files larger than memory. Use `krova_run` with `ls` or `tar` for those.
+- Binary files, and files larger than memory. Use `krova_run` with `tar` or `base64` for those.
 - Approval prompts. The agent can run any command as the Cube's user, so give it a Cube that holds nothing you care about.
 - Cubes have CPUs only. There is no GPU.
 

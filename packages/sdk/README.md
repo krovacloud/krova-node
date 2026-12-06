@@ -483,7 +483,26 @@ try {
 - The connection is verified against the Cube's host keys from `krova.cubes.ssh()`. A key that does not match, or a Cube with no keys captured yet, throws `HostKeyMismatchError`. If you keep your own pinned keys, pass them as `hostKeys`. There is no option to skip the check.
 - Your key is used for the connection and never logged or stored by the SDK. An encrypted key takes `passphrase`.
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
-- File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files.
+- File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files, or pass `files.read(path, { maxBytes })` to read only the first `maxBytes` bytes of a file of unknown size.
+- `files.list(path)` returns the entries of a directory, sorted by name, as `{ name, kind, sizeBytes, modifiedAt, mode, permissions }` (`mode` is the permission bits as a number, `permissions` the same as octal text such as `"0644"`): `kind` is `file`, `directory`, `symlink` (reported as itself, not as its target) or `other`, and `modifiedAt` is an ISO 8601 time in UTC. `files.stat(path)` returns the same for one path and follows a symlink. `files.remove(path)` deletes a file or a symlink (the link, not its target) and refuses a directory with an `SshError`, so it never deletes a tree. A missing path or a refused read is an `SshError` that names the path.
+
+### Docker on a Cube
+
+Krova has no Docker API either. The Docker CLI reaches the Cube's engine over the Cube's own SSH with `DOCKER_HOST=ssh://...`, and `@krovacloud/sdk/docker` builds what that needs. Nothing is read or written for you.
+
+```ts
+import { dockerHost } from "@krovacloud/sdk/docker";
+
+const host = await dockerHost(krova, spaceId, cubeId, {
+  knownHostsFile: "/home/me/.config/krova/docker/known_hosts", // where you will save host.knownHosts
+  identityFile: "/home/me/.ssh/id_ed25519", // optional: omit it and ssh picks a key
+});
+host.env;        // "DOCKER_HOST=ssh://krova-<cube id>"
+host.sshConfig;  // an ssh_config entry: address, port, user, key, pinned known_hosts, strict checking
+host.knownHosts; // the Cube's pinned host keys, in known_hosts format
+```
+
+Docker 29.8.2 runs the system `ssh` as `ssh -l <user> -p <port> -o ConnectTimeout=30 -T -- <host> docker system dial-stdio` and cannot pass `-i`, `-F` or `-o`, so the URL names only an alias and the ssh config entry supplies the rest, including the pinned host keys. Save `sshConfig` in a file of its own and add `Include <file>` at the top of `~/.ssh/config`; do not paste it into your own entries. A Cube with no pinned host key is refused, and every value that lands in the config text (address, user, port, key type and blob, paths, alias) is checked first, so a hostile value cannot add a line such as `ProxyCommand`. Bind mounts and paths in `docker run -v` resolve on the Cube, not on your machine. The Cube's login user must be allowed to use Docker, and `docker` must be on its non-interactive `PATH`. `buildDockerHost(info, cubeId, options)` does the same from a `CubeSshInfo` you already hold, and `defaultDockerAlias(cubeId)` gives the alias.
 
 ### Live output
 

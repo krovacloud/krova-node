@@ -1,5 +1,11 @@
 import { posix } from "node:path";
-import type { ConnectCubeOptions, CubeSshSource, RunOptions, RunResult } from "@krovacloud/sdk/ssh";
+import type {
+  ConnectCubeOptions,
+  CubeSshSource,
+  FileInfo,
+  RunOptions,
+  RunResult,
+} from "@krovacloud/sdk/ssh";
 import { connectCube } from "@krovacloud/sdk/ssh";
 import { type Tool, tool } from "ai";
 import { z } from "zod";
@@ -14,6 +20,8 @@ export interface KrovaShell {
   files: {
     read(remotePath: string): Promise<Uint8Array>;
     write(remotePath: string, data: string | Uint8Array): Promise<void>;
+    list(remotePath: string): Promise<FileInfo[]>;
+    remove(remotePath: string): Promise<void>;
   };
 }
 
@@ -35,6 +43,13 @@ const READ_DESCRIPTION =
   "Read a text file from the Cube's filesystem. The path is literal: `~` and `$VAR` are not expanded.";
 const WRITE_DESCRIPTION =
   "Write a text file in the Cube's filesystem, replacing it if it exists. The path is literal: `~` and `$VAR` are not expanded.";
+
+const LIST_DESCRIPTION =
+  "List a directory in the Cube's filesystem: name, kind (file, directory, symlink, other), size in bytes, modification time (UTC) and permission bits, sorted by name. The path is literal: `~` and `$VAR` are not expanded.";
+const REMOVE_DESCRIPTION =
+  "Delete one file or symlink in the Cube's filesystem. A directory is refused. To remove a directory, run a command. Deleting cannot be undone.";
+const DEFAULT_LIST_ENTRIES = 200;
+const MAX_LIST_ENTRIES = 1000;
 
 export interface RunToolInput {
   command: string;
@@ -71,6 +86,28 @@ export interface WriteFileToolOutput {
   bytesWritten: number;
 }
 
+export interface ListFilesToolInput {
+  path?: string | undefined;
+  maxEntries?: number | undefined;
+}
+
+export interface ListFilesToolOutput {
+  path: string;
+  entries: FileInfo[];
+  /** How many entries the directory has, whether or not they are all listed. */
+  totalEntries: number;
+  truncated: boolean;
+}
+
+export interface RemoveFileToolInput {
+  path: string;
+}
+
+export interface RemoveFileToolOutput {
+  path: string;
+  removed: true;
+}
+
 /**
  * The tool set `krovaTools` returns. Spelled out because the inferred type names modules
  * under `@ai-sdk/*` that a published `.d.ts` cannot reference.
@@ -80,6 +117,8 @@ export type KrovaTools = {
   krova_run: Tool<RunToolInput, RunToolOutput>;
   krova_read_file: Tool<ReadFileToolInput, ReadFileToolOutput>;
   krova_write_file: Tool<WriteFileToolInput, WriteFileToolOutput>;
+  krova_list_files: Tool<ListFilesToolInput, ListFilesToolOutput>;
+  krova_remove_file: Tool<RemoveFileToolInput, RemoveFileToolOutput>;
 };
 
 /** Tools that let an agent run commands and read and write files in one Krova Cube. */
@@ -175,7 +214,45 @@ export function krovaTools(options: KrovaToolsOptions): KrovaTools {
     },
   });
 
-  return { krova_run, krova_read_file, krova_write_file };
+  const krova_list_files = tool({
+    description: LIST_DESCRIPTION,
+    inputSchema: z.object({
+      path: z.string().min(1).optional().describe("The directory. Defaults to the home directory."),
+      maxEntries: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_LIST_ENTRIES)
+        .optional()
+        .describe(`List at most this many entries. Default ${DEFAULT_LIST_ENTRIES}.`),
+    }),
+    execute: async ({ path, maxEntries }, { abortSignal }) => {
+      abortSignal?.throwIfAborted();
+      const dir = path ?? ".";
+      const all = await shell.files.list(dir);
+      const max = maxEntries ?? DEFAULT_LIST_ENTRIES;
+      return {
+        path: dir,
+        entries: all.slice(0, max),
+        totalEntries: all.length,
+        truncated: all.length > max,
+      };
+    },
+  });
+
+  const krova_remove_file = tool({
+    description: REMOVE_DESCRIPTION,
+    inputSchema: z.object({
+      path: z.string().min(1).describe("Absolute path, or relative to the home directory."),
+    }),
+    execute: async ({ path }, { abortSignal }) => {
+      abortSignal?.throwIfAborted();
+      await shell.files.remove(path);
+      return { path, removed: true as const };
+    },
+  });
+
+  return { krova_run, krova_read_file, krova_write_file, krova_list_files, krova_remove_file };
 }
 
 export interface CreateKrovaSandboxOptions
