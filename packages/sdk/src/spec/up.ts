@@ -234,6 +234,13 @@ function stableIdempotencyKey(spaceId: string, name: string, body: CreateCubeInp
   return `sandbox-${digest}-${Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS)}`;
 }
 
+/** The 422 the API answers a create with when its Idempotency-Key was first used for a different body (krova-cloud `lib/api/idempotency.ts`). */
+function isKeyReused(err: unknown): boolean {
+  if (!(err instanceof KrovaError) || err.status !== 422) return false;
+  const body = err.body as { code?: unknown } | undefined;
+  return err.code === "idempotency_key_reused" || body?.code === "idempotency_key_reused" || /idempotency/i.test(err.message);
+}
+
 /** The Cube as the API shows it now, or undefined when it is gone or on its way out. */
 async function readCube(krova: KrovaClient, spaceId: string, cubeId: string): Promise<Cube | undefined> {
   try {
@@ -381,14 +388,38 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     const base = createBody(spec, sshPublicKey);
     const body = createBody(spec, sshPublicKey, runId);
     const key = options.idempotencyKey ?? stableIdempotencyKey(spaceId, spec.name, base);
-    let made = await krova.cubes.create(spaceId, body, { idempotencyKey: key });
-    let seen = await readCube(krova, spaceId, made.id);
-    if (seen === undefined && options.idempotencyKey === undefined) {
-      // The API answers one key with one Cube for 24 hours. After a `down` that Cube is gone: ask again with a fresh key.
-      made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
-      seen = await readCube(krova, spaceId, made.id);
+    let made: Cube | undefined;
+    let seen: Cube | undefined;
+    try {
+      made = await krova.cubes.create(spaceId, body, { idempotencyKey: key });
+    } catch (err) {
+      // The API binds a key to the body of its first request, and every run's body holds its own sandbox-run label, so a second run
+      // in the same window gets 422 idempotency_key_reused. A key the caller gave is theirs to handle.
+      if (options.idempotencyKey !== undefined || !isKeyReused(err)) throw err;
+      const others = await findSandboxCubes(krova, spaceId, spec.name);
+      if (others.length > 1) {
+        throw new SpecError([
+          {
+            path: "/name",
+            message: `${others.length} Cubes carry the label sandbox=${spec.name} (${others.map((c) => c.id).join(", ")}). Delete the extra ones with sandbox down, then run up again.`,
+          },
+        ]);
+      }
+      // A live Cube with the label is another run's: it is adopted below only if it proves to be this key's (or is still being bound).
+      // With none, the first run's Cube is gone and the key stays bound to its body for 24 hours: ask again under a new key.
+      seen = others[0];
+      if (seen === undefined) made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
     }
-    if (seen === undefined) throw new Error(`The Cube ${made.id} that the API answered the create with cannot be read.`);
+    if (seen === undefined && made !== undefined) {
+      seen = await readCube(krova, spaceId, made.id);
+      if (seen === undefined && options.idempotencyKey === undefined) {
+        // The API answers one key with one Cube for 24 hours. After a `down` that Cube is gone: ask again with a fresh key.
+        made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
+        seen = await readCube(krova, spaceId, made.id);
+      }
+      if (seen === undefined) throw new Error(`The Cube ${made.id} that the API answered the create with cannot be read.`);
+    }
+    if (seen === undefined) throw new Error("The create was answered without a Cube.");
     if (seen.labels?.[SANDBOX_RUN_LABEL] === runId) {
       cube = seen;
       created = true;

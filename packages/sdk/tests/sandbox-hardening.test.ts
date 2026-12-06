@@ -205,6 +205,83 @@ describe("two runs for one sandbox", () => {
     assert.ok(!fx.requests.some((r) => r.method === "DELETE"));
   });
 
+  describe("when the API answers the create 422 idempotency_key_reused (a key is bound to its body, and every run's body has its own sandbox-run label)", () => {
+    const posts = () => fx.requests.filter((r) => r.method === "POST" && r.url.endsWith("/cubes"));
+    const keyOf = (r: { headers: Record<string, string | string[] | undefined> }) => String(r.headers["idempotency-key"]);
+
+    it("a second run in the same window, whose key is bound to the first run's body, adopts that run's verified Cube and makes none", async () => {
+      fx.reuseOnce = () => {
+        fx.addCube({ name: "demo", labels: owned("demo", "cube_1") });
+      };
+      const r = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
+      assert.equal(r.created, false);
+      assert.equal(r.cubeId, "cube_1");
+      assert.equal(posts().length, 1, "no second create");
+      assert.ok(!fx.requests.some((q) => q.method === "DELETE" || q.method === "PATCH"));
+    });
+
+    it("waits for a Cube that another run has made and not yet bound, then adopts it", async () => {
+      fx.reuseOnce = () => {
+        fx.addCube({ name: "demo", labels: { sandbox: "demo", "sandbox-run": "other-run" } });
+        setTimeout(() => {
+          const c = fx.cubes.get("cube_1");
+          if (c) c.labels = owned("demo", "cube_1");
+        }, 150);
+      };
+      const r = await sandboxUp(fx.client, upOptions({ spec: specOf(), ownershipWaitMs: 5000 }));
+      assert.deepEqual([r.created, r.cubeId], [false, "cube_1"]);
+      assert.equal(posts().length, 1);
+      assert.ok(!fx.requests.some((q) => q.method === "DELETE"));
+    });
+
+    it("refuses a Cube with the label that does not verify, before any login, and makes no second one", async () => {
+      fx.reuseOnce = () => {
+        fx.addCube({ name: "demo", labels: { sandbox: "demo" } });
+      };
+      await assert.rejects(
+        sandboxUp(fx.client, upOptions({ spec: specOf({ secrets: ["TOKEN"] }), secretValues: { TOKEN: SECRET } })),
+        (err: unknown) => err instanceof SandboxUpError && err.phase === "find" && err.deleted === false && /sandbox-id/.test(err.message),
+      );
+      assert.equal(posts().length, 1);
+      assert.deepEqual(fx.commands, []);
+      assert.ok(!fx.requests.some((q) => q.method === "DELETE" || q.method === "PATCH"));
+    });
+
+    it("refuses when more than one Cube has the label", async () => {
+      fx.reuseOnce = () => {
+        fx.addCube({ name: "a", labels: owned("demo", "cube_1") });
+        fx.addCube({ name: "b", labels: owned("demo", "cube_2") });
+      };
+      await assert.rejects(sandboxUp(fx.client, upOptions({ spec: specOf() })), /2 Cubes carry the label/);
+      assert.equal(posts().length, 1);
+    });
+
+    it("with no Cube to adopt (it was deleted), asks once more under the first key plus a new uuid and makes its own Cube", async () => {
+      fx.reuseOnce = () => {};
+      const r = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
+      assert.equal(r.created, true);
+      const keys = posts().map(keyOf);
+      assert.equal(keys.length, 2);
+      assert.match(keys[1] as string, new RegExp(`^${(keys[0] as string).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-[0-9a-f-]{36}$`));
+      assert.equal(fx.cubes.get(r.cubeId)?.labels["sandbox-id"], sandboxOwnerId(fx.spaceId, "demo", fx.privateKey, r.cubeId));
+    });
+
+    it("a key the caller gave is never retried or replaced: the 422 is raised", async () => {
+      fx.reuseOnce = () => {};
+      await assert.rejects(
+        sandboxUp(fx.client, upOptions({ spec: specOf(), idempotencyKey: "caller-key" })),
+        (err: unknown) => err instanceof Error && (err as { status?: number }).status === 422,
+      );
+      assert.equal(posts().length, 1);
+    });
+
+    it("another 422, or a 422 that is not about the key, is raised as it is", async () => {
+      fx.failCreateWith = { status: 422, error: "name is not valid" };
+      await assert.rejects(sandboxUp(fx.client, upOptions({ spec: specOf() })), (err: unknown) => (err as { status?: number }).status === 422);
+      assert.equal(posts().length, 1);
+    });
+  });
+
   it("a client clock far ahead of the API, or far behind, does not change which run made the Cube", async () => {
     for (const offsetMs of [-3_600_000, 3_600_000]) {
       fx.cubes.clear();

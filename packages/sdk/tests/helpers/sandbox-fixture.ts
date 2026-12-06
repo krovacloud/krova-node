@@ -52,6 +52,8 @@ export interface SandboxFixture {
   bootPolls: number;
   /** When set, the next create answers this status instead of making a Cube. */
   failCreateWith?: { status: number; error: string };
+  /** When set, the next create runs this (it may add a Cube, as another run's create would) and answers 422 idempotency_key_reused, once. */
+  reuseOnce?: () => void;
   /** Make the fake sshd refuse every connection until this is cleared. */
   refuseSsh: boolean;
   /** Answer the Cube list with every Cube, whatever the label filter says, as an API that matches loosely would. */
@@ -176,7 +178,18 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   const requests: RecordedRequest[] = [];
   const cubes = new Map<string, FakeCube>();
   const polls = new Map<string, number>();
-  const idempotent = new Map<string, FakeCube>();
+  const idempotent = new Map<string, { body: string; cube: FakeCube }>();
+  const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => [k, canonicalize(v)]),
+      );
+    }
+    return value;
+  };
   let counter = 0;
 
   const addCube = (patch: Partial<FakeCube> & { name: string }): FakeCube => {
@@ -213,14 +226,24 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
         return send(res, 200, { cubes: list.map(wire), pagination: { page: 1, limit: 100, total: list.length, totalPages: 1 } });
       }
       if (req.method === "POST" && path === `${base}/cubes`) {
+        if (fixture.reuseOnce) {
+          const hook = fixture.reuseOnce;
+          fixture.reuseOnce = undefined;
+          hook();
+          return send(res, 422, { error: "Idempotency-Key was already used for a different request", code: "idempotency_key_reused" });
+        }
         if (fixture.failCreateWith) {
           const f = fixture.failCreateWith;
           return send(res, f.status, { error: f.error });
         }
-        // The API answers one Idempotency-Key with the one Cube it made first, even after that Cube is gone.
+        // As lib/api/idempotency.ts in krova-cloud: a key is bound to the canonical body of the request that first used it. The same body gets the Cube made first, even after that Cube is gone; any other body gets 422 idempotency_key_reused.
         const idem = req.headers["idempotency-key"];
-        const replayOf = typeof idem === "string" ? idempotent.get(idem) : undefined;
-        if (replayOf !== undefined) return send(res, 201, { cube: wire(replayOf) });
+        const bound = typeof idem === "string" ? idempotent.get(idem) : undefined;
+        const canonical = JSON.stringify(canonicalize(JSON.parse(body)));
+        if (bound !== undefined) {
+          if (bound.body !== canonical) return send(res, 422, { error: "Idempotency-Key was already used for a different request", code: "idempotency_key_reused" });
+          return send(res, 201, { cube: wire(bound.cube) });
+        }
         const input = JSON.parse(body) as Record<string, unknown>;
         const cube = addCube({
           name: String(input.name),
@@ -230,7 +253,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
           createdAt: fixture.createdAtOverride ?? new Date().toISOString(),
         });
-        if (typeof idem === "string") idempotent.set(idem, { ...cube });
+        if (typeof idem === "string") idempotent.set(idem, { body: canonical, cube: { ...cube } });
         return send(res, 201, { cube: wire(cube) });
       }
       const m = /^\/api\/v1\/spaces\/[^/]+\/cubes\/([^/]+)(\/[a-z-]+)?$/.exec(path);
