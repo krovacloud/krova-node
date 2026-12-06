@@ -106,3 +106,30 @@ A sandbox Cube deletes itself, with its disk. Use one only when the user wants a
 
 - Do not use a Cube for VPN, proxy or anonymization services. The acceptable use policy forbids them.
 - Keep secrets out of `userData` and snapshot names. Use the user's own mechanisms for credentials.
+
+## A sandbox from a krova.yaml spec
+
+When the user wants one repeatable sandbox with its environment variables, secrets and start-up steps in place, describe it in a `krova.yaml` and bring it up, instead of building it by hand. `krova sandbox validate` checks the file on the user's machine with no API call. `krova sandbox up` creates the Cube, or finds the one labeled `sandbox=<name>`, so running it again makes no second Cube. `krova sandbox status` and `krova sandbox down` check and delete it. It needs a private key for the Cube (`--identity <file>` or `KROVA_SSH_KEY_FILE`).
+
+```yaml
+# yaml-language-server: $schema=https://krova.cloud/schemas/krova-spec/v1.json
+version: 1
+name: web-test
+image: ubuntu-24.04
+resources: {vcpu: 2, ramGb: 4, diskGb: 20}
+ttl: 4h
+env:
+  NODE_ENV: test
+secrets:
+  - API_TOKEN
+setup: sudo apt-get update && sudo apt-get install -y nodejs npm
+create: npm ci
+start: nohup npm start > ~/app.log 2>&1 &
+ready: {port: 3000}
+```
+
+- `secrets` holds NAMES. The tool reads each value from the same-named environment variable on the machine that runs it, sends it over SSH to `~/.krova/secrets.env` on the Cube (mode 0600), and never puts it in the create request, the labels or its output. Never write a secret value into the spec. `env` holds literal values only.
+- The MCP tool `sandbox_up` takes the same spec as a JSON object. It exists only when the server has `KROVA_SSH_KEY_FILE`, and it reads only the environment variables the operator allowed with `KROVA_SANDBOX_SECRET_ENV`. It cannot read files: `extends`, `files[].from`, `file:` secrets and `sync` are refused. `sandbox_down` and `sandbox_status` need no key.
+- Durations are strings such as `30m` or `24h`; a bare number is refused. An unknown key is an error that names the key; your own keys start with `x-`.
+- The setup step runs once on a new Cube and sees no env or secrets. The create step runs once. The start step runs on every `up`. `ready` is retried until it passes or `timeouts.ready` ends. If a step fails, the new Cube is deleted unless `--keep-on-failure` was given.
+- Tell the user the Cube bills while it exists and deletes itself after `ttl` (24 hours by default).

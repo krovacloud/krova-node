@@ -324,6 +324,35 @@ krova webhooks listen --secret "$KROVA_WEBHOOK_SECRET"
 # verifies each delivery's HMAC signature and prints the event
 ```
 
+## Sandboxes from a krova.yaml spec
+
+A `krova.yaml` describes one sandbox Cube: its image, size, environment variables, secrets and start-up steps. The CLI brings it up, checks it and deletes it. Everything that can fail on your machine (the spec, the SSH key, a missing secret) fails before the API is called.
+
+```yaml
+# krova.yaml
+version: 1
+name: web-test
+image: ubuntu-24.04
+ttl: 4h
+env:
+  NODE_ENV: test
+secrets:
+  - API_TOKEN          # read from the environment variable API_TOKEN on this machine
+create: npm ci
+start: nohup npm start > ~/app.log 2>&1 &
+ready: {port: 3000}
+```
+
+```sh
+krova sandbox validate                       # check ./krova.yaml here, no API call (exit 1 and every problem listed when it is wrong)
+API_TOKEN=... krova sandbox up -i ~/.ssh/id_ed25519   # create it, or find it by its label, and run the steps
+krova sandbox status -i ~/.ssh/id_ed25519    # the Cube, and whether ready passes and the ports listen (exit 1 if there is no such sandbox)
+krova sandbox down -y                        # delete it; --stop keeps it powered off; nothing found is not an error
+krova sandbox up --json                      # one JSON result on stdout, no progress
+```
+
+`up` needs a private key to log in: `--identity <file>`, or `KROVA_SSH_KEY_FILE` (a passphrase goes in `KROVA_SSH_KEY_PASSPHRASE`, never a flag). Its public key goes into a new Cube. Secrets are names in the spec; each value is read from the environment variable of that name (or `from: file:<path>`), sent over SSH on stdin to `~/.krova/secrets.env` on the Cube (mode 0600), and never printed, sent to the API or put in `userData`. Running `up` again finds the Cube by its label `sandbox=<name>` and makes no second one. If a step fails, the Cube this run created is deleted unless you pass `--keep-on-failure`. `--lenient` turns an unknown key into a warning. `sync` in a spec is not run by this version.
+
 ## Version
 
 ```sh

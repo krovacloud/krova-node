@@ -740,6 +740,50 @@ await krova.domains.update(spaceId, cubeId, mappingId, {
 });
 ```
 
+## Sandboxes from a krova.yaml spec
+
+`@krovacloud/sdk/sandbox` brings up one Cube from a spec file, with its environment variables, its secrets and its start-up steps in place. Node only. `sandboxUp`, `sandboxDown` and `sandboxStatus` are the functions behind `krova sandbox up|down|status` and the `sandbox_*` MCP tools, and `Sandbox.create` is the same thing as a small object.
+
+```yaml
+# krova.yaml
+version: 1
+name: web-test
+image: ubuntu-24.04
+ttl: 4h
+env:
+  NODE_ENV: test
+secrets:
+  - API_TOKEN          # the value is read from the environment variable of that name
+create: npm ci
+start: nohup npm start > ~/app.log 2>&1 &
+ready: {port: 3000}
+```
+
+```ts
+import { readFileSync } from "node:fs";
+import { KrovaClient } from "@krovacloud/sdk";
+import { Sandbox } from "@krovacloud/sdk/sandbox";
+
+const krova = new KrovaClient({ apiKey });
+const sbx = await Sandbox.create(krova, {
+  spaceId,
+  spec: "./krova.yaml", // or a plain object with the same keys
+  ssh: { privateKey: readFileSync("id_ed25519") }, // its public key goes into a new Cube
+  onEvent: (e) => console.error(e.phase, e.status), // progress; never holds a secret
+});
+console.log(sbx.cubeId, sbx.result.warnings);
+await sbx.status(); // what the API says about the Cube
+await sbx.down(); // delete it
+```
+
+What happens, in order:
+
+1. **Before any API call:** the spec is checked against the v1 schema (`spec/krova-spec-v1.json`, published at `https://krova.cloud/schemas/krova-spec/v1.json` once the Krova Cloud change that hosts it is deployed), the private key is read, and every required secret is looked up. A missing secret, a bad key or a bad spec stops here and nothing is created.
+2. The Cube is found by its label `sandbox=<name>`, or created (no `userData`, an `Idempotency-Key`, deleted again if a later step fails unless `keepOnFailure`). A second call finds the same Cube and makes no new one.
+3. Over SSH, with the host keys the API pins: `setup` runs once with `setupEnv` only, then `env` and the secrets are written, then `create` runs once, `start` runs on every call, and `ready` is retried until it passes or `timeouts.ready` ends. A command is a string (run by `/bin/sh -c`), a list (run with no shell) or a map of names (run in parallel). With no template cache yet, `setup` runs on the Cube itself.
+
+Secrets are names in the spec. Each value is read from the environment variable of the same name (or from `from: NAME`, or `from: file:<path>`) on the machine that runs the code and goes over SSH on stdin to `~/.krova/secrets.env`, mode 0600, owned by the login user. A secret is never in the create request, the labels, `userData`, an event, a log or an error; output that echoes a value is masked on a best-effort basis. A snapshot or backup of a running sandbox contains the file. The spec format is add-only: an unknown key is an error that names it (`lenient` makes it a warning), your own keys start with `x-`, and a version newer than the reader's is refused. `spec/vectors.json` holds the shared golden vectors for the template hash (`h1-` and 32 hex digits) and for validation, which krova-python asserts too.
+
 ## License
 
 [MIT](./LICENSE) © 2026 Krova Inc.
