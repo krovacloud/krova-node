@@ -67,6 +67,70 @@ test("connectSsh by name that has no record says so and does not hang", async ()
   await assert.rejects(connectSsh(connectOptions("never-published.cubes.invalid")), /never-published\.cubes\.invalid/);
 });
 
+// -- A record first, AAAA only as a last resort --
+//
+// While a Cube's A record flaps, `dns.resolve4` misses and `dns.resolve6` still answers. A network
+// with no IPv6 route then fails with EHOSTUNREACH on the AAAA address. The server in these tests
+// listens on 127.0.0.1 only, so connecting to the AAAA address `::1` is refused (or has no route
+// at all in a container without IPv6): the same "the AAAA address is no good here" outcome.
+
+test("connectSsh keeps asking for the A record when only the AAAA answers, and connects over IPv4 once it is there", async () => {
+  const name = "flap-a.cubes.invalid";
+  dns.publish6(name, "::1");
+  setTimeout(() => dns.publish(name, "127.0.0.1"), 300);
+  const shell = await connectSsh({ ...connectOptions(name), readyTimeoutMs: 6000 });
+  try {
+    assert.equal((await shell.run("echo hi")).stdout, "hi\n");
+  } finally {
+    await shell.close();
+  }
+  assert.ok(dns.queries(name, "A") >= 2, "the A record was asked for again");
+});
+
+test("connectSsh retries the whole lookup when the AAAA address cannot be reached", async () => {
+  const name = "flap-b.cubes.invalid";
+  dns.publish6(name, "::1");
+  // The A record shows up after the wait for it has run out (half of 4000 ms), so the first
+  // connection goes to ::1, fails at once, and the lookup has to start again.
+  setTimeout(() => dns.publish(name, "127.0.0.1"), 2600);
+  const shell = await connectSsh({ ...connectOptions(name), readyTimeoutMs: 4000 });
+  await shell.close();
+  assert.ok(dns.queries(name, "AAAA") >= 2, "the lookup ran again after the failed connection");
+});
+
+test("connectSsh gives up with the connection error when only an unreachable AAAA ever answers", async () => {
+  const name = "flap-c.cubes.invalid";
+  dns.publish6(name, "::1");
+  const started = Date.now();
+  await assert.rejects(connectSsh({ ...connectOptions(name), readyTimeoutMs: 1000 }), /flap-c|::1|ECONNREFUSED|EADDRNOTAVAIL|EHOSTUNREACH|ENETUNREACH/);
+  assert.ok(Date.now() - started < 4000, "bounded by the time it was given");
+});
+
+test("connectSsh uses the AAAA address when no A record comes within the wait", async (t) => {
+  const hole = createServer((s) => {
+    s.on("error", () => {});
+    s.resume();
+  });
+  const listening = await new Promise<boolean>((resolve) => {
+    hole.once("error", () => resolve(false));
+    hole.listen(0, "::1", () => resolve(true));
+  });
+  if (!listening) return t.skip("this machine has no IPv6 loopback");
+  let connections = 0;
+  hole.on("connection", () => connections++);
+  try {
+    const name = "v6-only.cubes.invalid";
+    dns.publish6(name, "::1");
+    await assert.rejects(
+      connectSsh({ ...connectOptions(name), port: (hole.address() as AddressInfo).port, readyTimeoutMs: 1200 }),
+      /SSH connection failed/,
+    );
+    assert.ok(connections >= 1, "it connected to the AAAA address after waiting for an A record");
+  } finally {
+    hole.close();
+  }
+});
+
 function api(host: string): RunJobClient {
   return {
     cubes: {

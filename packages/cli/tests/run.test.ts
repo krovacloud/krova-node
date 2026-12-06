@@ -124,6 +124,7 @@ test("krova run: syncs the project, runs the command, prints its output, exits 0
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, "hello from the project\n");
   assert.deepEqual(deletes, ["cube_job"]);
+  assert.match(r.stderr, /krova: deleting Cube\nkrova: Cube cube_job deleted\n/, "a normal run says it deleted the Cube, as the Ctrl-C path does");
   const body = created[0] as Record<string, unknown>;
   assert.equal(body.image, "ubuntu-24.04");
   assert.equal(body.sandbox, true);

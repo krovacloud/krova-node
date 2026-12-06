@@ -157,6 +157,7 @@ export function runCommand(): Command {
         );
 
         if (rt.json) printJSON(result);
+        if (result.deleted) note(`Cube ${result.cubeId} deleted`);
         if (result.pullError) process.stderr.write(`Error: could not copy the results back: ${result.pullError}\n`);
         if (result.kept) {
           note(`Cube ${result.cubeId} kept${result.deleteAt ? `; Krova deletes it at ${result.deleteAt}` : ""}. Delete it with: krova cubes delete ${result.cubeId}`);

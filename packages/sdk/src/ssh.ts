@@ -1922,19 +1922,69 @@ export class CubeProcesses {
  * Connect to a server over SSH with a private key, accepting only a host key
  * from `hostKeys`. Most callers want {@link connectCube}.
  */
-export function connectSsh(options: ConnectSshOptions): Promise<CubeShell> {
-  const { host, username, hostKeys, passphrase } = options;
-  const port = options.port ?? 22;
+export async function connectSsh(options: ConnectSshOptions): Promise<CubeShell> {
+  const { host, hostKeys, passphrase, signal } = options;
   if (hostKeys.length === 0) {
-    return Promise.reject(
-      new HostKeyMismatchError(
-        `No host keys to verify ${host} against; refusing to connect without pinned host keys.`,
-      ),
+    throw new HostKeyMismatchError(
+      `No host keys to verify ${host} against; refusing to connect without pinned host keys.`,
     );
   }
-  const { signal } = options;
-  const abortedError = () => new SshError("The SSH connection was aborted.");
-  if (signal?.aborted) return Promise.reject(abortedError());
+  if (signal?.aborted) throw abortedError();
+  // `readyTimeoutMs` is the time this call has for finding the host and connecting to it.
+  const budgetMs = options.readyTimeoutMs ?? 20_000;
+  const deadline = Date.now() + budgetMs;
+  for (;;) {
+    let target: ConnectTarget;
+    try {
+      target = await resolveConnectHost(host, {
+        graceMs: Math.min(IPV4_GRACE_MS, budgetMs / 2, Math.max(0, deadline - Date.now())),
+        ...(signal ? { signal } : {}),
+      });
+    } catch (err) {
+      if (err instanceof SshError) throw err;
+      throw new SshError(`SSH connection failed: ${redact(err instanceof Error ? err.message : String(err), [passphrase])}`, { cause: err });
+    }
+    if (signal?.aborted) throw abortedError();
+    try {
+      return await connectOnce(options, target.address);
+    } catch (err) {
+      // An IPv6 address picked only because the A record was not there: on a network with no IPv6
+      // route it cannot be reached. That is a miss, not a verdict. Look the name up again.
+      const unreachable = UNREACHABLE.has(((err as { cause?: { code?: string } }).cause?.code) ?? "");
+      if (!target.ipv6Fallback || !unreachable || signal?.aborted || Date.now() >= deadline) throw err;
+      await abortableSleep(RELOOKUP_MS, signal);
+    }
+  }
+}
+
+const abortedError = () => new SshError("The SSH connection was aborted.");
+
+/** The longest `connectSsh` waits for an A record when only an AAAA record answers. */
+const IPV4_GRACE_MS = 20_000;
+/** How often the A record is asked for again while waiting for it. */
+const RELOOKUP_MS = 250;
+/** Socket errors that mean "no route or nothing there": retryable when the address was an AAAA fallback. */
+const UNREACHABLE = new Set(["EHOSTUNREACH", "ENETUNREACH", "ECONNREFUSED", "EADDRNOTAVAIL"]);
+
+function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(abortedError());
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortedError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** One connection attempt to `address`. The pinned host keys decide, whatever address it is. */
+function connectOnce(options: ConnectSshOptions, address: string): Promise<CubeShell> {
+  const { host, username, hostKeys, passphrase, signal } = options;
+  const port = options.port ?? 22;
   return new Promise<CubeShell>((resolve, reject) => {
     const client = new Client();
     let mismatch: HostKeyMismatchError | undefined;
@@ -1959,45 +2009,48 @@ export function connectSsh(options: ConnectSshOptions): Promise<CubeShell> {
       signal?.removeEventListener("abort", onAbort);
       resolve(new CubeShell(client, host, port, username));
     });
-    client.once("error", (err: Error) => {
-      fail(new SshError(`SSH connection failed: ${redact(err.message, [passphrase])}`));
+    // Not `once`: ssh2 can report a second error ("Connection lost before handshake") after a
+    // handshake timeout, and an error event nobody listens to throws. `fail` ignores repeats.
+    client.on("error", (err: Error) => {
+      // `cause` keeps the socket error's `code`, which the caller reads to tell "no route" from the rest.
+      fail(new SshError(`SSH connection failed: ${redact(err.message, [passphrase])}`, { cause: err }));
     });
     client.once("close", () =>
       fail(new SshError("The SSH connection closed before it was ready.")),
     );
-    const startConnect = (address: string) => {
-      if (settled) return; // aborted while the name was being looked up
-      try {
-        client.connect({
-          host: address,
-          port,
-          username,
-          privateKey: toBuffer(options.privateKey),
-          ...(passphrase !== undefined ? { passphrase } : {}),
-          readyTimeout: options.readyTimeoutMs ?? 20_000,
-          // The key is checked against the pinned list whatever the address came from; the name
-          // `host` is only used in the error text.
-          hostVerifier: (presented: Buffer) => {
-            if (hostKeyMatches(presented, hostKeys)) return true;
-            mismatch = new HostKeyMismatchError(
-              `Host key mismatch for ${host}:${port}; the server presented ${hostKeyFingerprint(presented)}, which is not one of the pinned keys.`,
-              hostKeyFingerprint(presented),
-            );
-            return false;
-          },
-        });
-      } catch (err) {
-        fail(
-          new SshError(
-            `SSH connection failed: ${redact(err instanceof Error ? err.message : String(err), [passphrase])}`,
-          ),
-        );
-      }
-    };
-    resolveConnectHost(host).then(startConnect, (err: Error) =>
-      fail(new SshError(`SSH connection failed: ${redact(err.message, [passphrase])}`)),
-    );
+    try {
+      client.connect({
+        host: address,
+        port,
+        username,
+        privateKey: toBuffer(options.privateKey),
+        ...(passphrase !== undefined ? { passphrase } : {}),
+        readyTimeout: options.readyTimeoutMs ?? 20_000,
+        // The key is checked against the pinned list whatever the address came from; the name
+        // `host` is only used in the error text.
+        hostVerifier: (presented: Buffer) => {
+          if (hostKeyMatches(presented, hostKeys)) return true;
+          mismatch = new HostKeyMismatchError(
+            `Host key mismatch for ${host}:${port}; the server presented ${hostKeyFingerprint(presented)}, which is not one of the pinned keys.`,
+            hostKeyFingerprint(presented),
+          );
+          return false;
+        },
+      });
+    } catch (err) {
+      fail(
+        new SshError(
+          `SSH connection failed: ${redact(err instanceof Error ? err.message : String(err), [passphrase])}`,
+        ),
+      );
+    }
   });
+}
+
+/** Where to connect for a host name, and whether it is an IPv6 address taken only because no A record answered. */
+interface ConnectTarget {
+  address: string;
+  ipv6Fallback: boolean;
 }
 
 const NO_RECORD = new Set(["ENOTFOUND", "ENODATA"]);
@@ -2017,24 +2070,47 @@ function isLocalName(host: string): boolean {
  * Host key pinning does not depend on the address: the key the server presents is checked against
  * the pinned list.
  *
+ * The A record is preferred. While a Cube's record flaps, `resolve4` can miss while `resolve6`
+ * still answers, and on a network with no IPv6 route that address cannot be reached. So when only
+ * the AAAA answers, the A record is asked for again every 250 ms for up to `graceMs` before the
+ * AAAA address is used.
+ *
  * An IP address is returned as is. A name that only the OS can know (no dot, `.local`) and a DNS
  * server that does not answer are left to `dns.lookup`, as before. Rejects with a `code`
  * of `ENOTFOUND` when DNS says the name has no address.
  */
-async function resolveConnectHost(host: string): Promise<string> {
-  if (isIP(host) !== 0 || isLocalName(host)) return host;
-  const failures: unknown[] = [];
-  for (const query of [dnsPromises.resolve4, dnsPromises.resolve6]) {
-    try {
-      const [address] = await query(host);
-      if (address !== undefined) return address;
-    } catch (err) {
-      failures.push(err);
-    }
+async function resolveConnectHost(
+  host: string,
+  options: { graceMs: number; signal?: AbortSignal },
+): Promise<ConnectTarget> {
+  if (isIP(host) !== 0 || isLocalName(host)) return { address: host, ipv6Fallback: false };
+  const firstA = await tryResolve(dnsPromises.resolve4, host);
+  if (firstA.address !== undefined) return { address: firstA.address, ipv6Fallback: false };
+  const aaaa = await tryResolve(dnsPromises.resolve6, host);
+  if (aaaa.address === undefined) {
+    if (!(firstA.definitive && aaaa.definitive)) return { address: host, ipv6Fallback: false }; // the DNS server could not be asked: let the OS try
+    throw Object.assign(new Error(`could not find an address for ${host} (ENOTFOUND)`), { code: "ENOTFOUND" });
   }
-  const definitive = failures.every((e) => NO_RECORD.has((e as { code?: string }).code ?? ""));
-  if (!definitive) return host; // the DNS server could not be asked: let the OS try
-  throw Object.assign(new Error(`could not find an address for ${host} (ENOTFOUND)`), { code: "ENOTFOUND" });
+  // Only an AAAA answered. Give the A record time to come back before using it.
+  const until = Date.now() + options.graceMs;
+  while (firstA.definitive && Date.now() < until) {
+    await abortableSleep(Math.min(RELOOKUP_MS, Math.max(0, until - Date.now())), options.signal);
+    const again = await tryResolve(dnsPromises.resolve4, host);
+    if (again.address !== undefined) return { address: again.address, ipv6Fallback: false };
+  }
+  return { address: aaaa.address, ipv6Fallback: true };
+}
+
+async function tryResolve(
+  query: (host: string) => Promise<string[]>,
+  host: string,
+): Promise<{ address?: string; definitive: boolean }> {
+  try {
+    const [address] = await query(host);
+    return address === undefined ? { definitive: true } : { address, definitive: true };
+  } catch (err) {
+    return { definitive: NO_RECORD.has((err as { code?: string }).code ?? "") };
+  }
 }
 
 /**
