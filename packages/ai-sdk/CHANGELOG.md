@@ -4,6 +4,16 @@ All notable changes to `@krovacloud/ai-sdk` are documented here. This project ad
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## Unreleased
+
+### Added
+
+- `krova_list_files` (`path?`, `maxEntries?`) and `krova_remove_file` (`path`). The list returns the entries with their kind, size, modification time (UTC) and mode, at most `maxEntries` (default 200, at most 1000) with `totalEntries` and `truncated`. The remove deletes one file or symlink and refuses a directory.
+
+### Changed
+
+- `KrovaShell.files` now has `list` and `remove`, which a `CubeShell` from `@krovacloud/sdk/ssh` already has. A hand-written object that stands in for a shell needs the two methods.
+
 ## 0.1.1
 
 ### Fixed

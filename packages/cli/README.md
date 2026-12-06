@@ -154,9 +154,34 @@ krova psql <cube> [--user postgres] [--db postgres] [--port 5432]
 krova redis <cube> [--port 6379]
 krova mysql <cube> [--user root] [--db <name>] [--port 3306]
 krova exec <cube> -- uname -a          # no terminal; exits with the remote exit code
+krova exec <cube> --cwd /srv/app -e NODE_ENV=test --command-timeout 5m -- npm test
 krova cp ./site.tar.gz <cube>:/tmp/    # upload (scp)
 krova cp -r <cube>:/var/log ./logs     # download a directory
 ```
+
+`exec --cwd <dir>` and `-e NAME=value` (repeatable) are quoted for you, so a value with spaces, quotes or `$(...)` stays data. `--command-timeout 90`, `30s`, `2m` or `1h30m` stops the command and exits with 124; it ends the local `ssh`, and whether sshd stops the remote command is up to sshd. The global `--timeout` is still the API request timeout. None of this has a REST endpoint: commands and files go over the Cube's own SSH.
+
+### Files on a Cube
+
+```sh
+krova files ls <cube> [path]             # name, kind, size, modified (UTC), mode; --json for a script
+krova files cat <cube> <path> > out.txt  # the file's exact bytes on stdout
+krova files rm <cube> <path>             # one file or symlink; a directory is refused; -y skips the prompt
+```
+
+These use the SDK's SSH module, not the system `ssh`, so they need a private key file: `-i <file>` or `KROVA_SSH_KEY_FILE` (and `KROVA_SSH_KEY_PASSPHRASE` for an encrypted key). The file must not be readable by other users, as with `ssh`. The connection is checked against the Cube's pinned host keys, and a Cube with none is refused. Use `krova cp` to copy files, and `krova exec` for `mkdir` or a directory removal.
+
+### Docker on a Cube
+
+```sh
+eval "$(krova docker-env <cube>)"        # export DOCKER_HOST=ssh://krova-<cube id>
+docker run --rm hello-world              # runs on the Cube
+
+krova docker-context <cube> --name dev   # or keep a docker context for it
+docker --context dev ps
+```
+
+The Docker CLI runs the system `ssh` and cannot pass `-i`, `-F` or `-o`, so both commands save a separate ssh config entry and the Cube's pinned host keys under `~/.config/krova/docker/` (mode 0600) and the url names only its alias. `~/.ssh` is not touched, and the command tells you the one `Include` line to add at the top of `~/.ssh/config`; `--add-include` adds it for you (keeping a backup of the original as `config.krova-backup`). `-i` names your key for the entry; without it ssh picks one. The default docker context is never changed, so a plain `docker` still runs locally. Bind mounts resolve on the Cube: `krova cp` the files there first. The Cube's login user must be allowed to use Docker.
 
 Tunnels listen on `127.0.0.1` only. `psql`, `redis` and `mysql` open a tunnel on a free local port, run the client (`psql`, `redis-cli` or `mysql`, which must be installed), and close the tunnel when it exits, with the client's exit code. They never take a password as a flag; the client prompts for it. `exec` joins the words after `--` and the remote shell runs them, like `ssh`. Put global flags such as `--space` before the `--`. In `cp`, exactly one side is `<cube>:<path>`; a remote path can't start with `-`. Write a local name that contains a colon as `./a:b`, or `cp` reads the part before the colon as a Cube. These commands refuse to run when Krova has no recorded host key for the Cube yet (`krova ssh` still connects, with ssh's own host-key prompt).
 

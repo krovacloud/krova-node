@@ -1,0 +1,54 @@
+{
+  "about": "Features that go over the Cube's own SSH have no REST operation, so parity.json (which is keyed by REST operation) cannot list them. This file lists each one with the SDK function, CLI command, MCP tool, AI SDK tool and Skill wording that reach it, and why there is no REST endpoint (decision B1). Three tests check it: packages/cli/tests/parity-ssh.test.ts (SDK functions, CLI commands, Skill text), packages/mcp/tests/parity-ssh.test.ts (MCP tools) and packages/ai-sdk/test/parity-ssh.test.ts (AI SDK tools). A feature that is not built on a surface says why, in a skip.",
+  "rest": "none: exec, files and Docker go over the Cube's own SSH from the caller's machine, never through a Krova API or an agent inside the Cube (decision B1)",
+  "features": {
+    "exec": {
+      "sdk": ["ssh:CubeShell.run", "ssh:CubeShell.spawn"],
+      "cli": "exec",
+      "mcp": "cube_exec",
+      "aiSdk": "krova_run",
+      "skill": "cube_exec",
+      "python": { "skip": "krova-python lane of train S1 (Kanbanica #121, #124, #125, #126)" }
+    },
+    "files.read": {
+      "sdk": ["ssh:CubeFiles.read"],
+      "cli": "files cat",
+      "mcp": "cube_read_file",
+      "aiSdk": "krova_read_file",
+      "skill": "cube_read_file",
+      "python": { "skip": "krova-python lane of train S1" }
+    },
+    "files.write": {
+      "sdk": ["ssh:CubeFiles.write"],
+      "cli": "cp",
+      "mcp": "cube_write_file",
+      "aiSdk": "krova_write_file",
+      "skill": "cube_write_file",
+      "python": { "skip": "krova-python lane of train S1" }
+    },
+    "files.list": {
+      "sdk": ["ssh:CubeFiles.list", "ssh:CubeFiles.stat"],
+      "cli": "files ls",
+      "mcp": "cube_list_files",
+      "aiSdk": "krova_list_files",
+      "skill": "cube_list_files",
+      "python": { "skip": "krova-python lane of train S1" }
+    },
+    "files.remove": {
+      "sdk": ["ssh:CubeFiles.remove"],
+      "cli": "files rm",
+      "mcp": "cube_remove_file",
+      "aiSdk": "krova_remove_file",
+      "skill": "cube_remove_file",
+      "python": { "skip": "krova-python lane of train S1" }
+    },
+    "docker.host": {
+      "sdk": ["docker:dockerHost", "docker:buildDockerHost", "docker:defaultDockerAlias"],
+      "cli": ["docker-env", "docker-context"],
+      "mcp": "cube_docker_host",
+      "aiSdk": { "skip": "the Docker host settings are for a person's own docker command; an AI SDK agent already has krova_run inside the Cube" },
+      "skill": "cube_docker_host",
+      "python": { "skip": "krova-python lane of train S1" }
+    }
+  }
+}
