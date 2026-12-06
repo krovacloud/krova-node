@@ -60,6 +60,10 @@ export interface SandboxFixture {
   wrongHostKey: boolean;
   /** Answer a delete with a server error. */
   failDelete: boolean;
+  /** Answer a label update with a server error. */
+  failRelabel: boolean;
+  /** The createdAt a new Cube reports, instead of the current time: a clock that is not the client's. */
+  createdAtOverride?: string;
   /** How many GETs of the SSH info answer an empty host key list, as for a Cube whose keys are not captured yet. */
   emptyHostKeys: number;
   /** Add a Cube without going through POST, as if made earlier. */
@@ -109,7 +113,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   const commands: string[] = [];
   const connections = new Set<{ end(): void }>();
 
-  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false } as SandboxFixture;
+  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false, failRelabel: false } as SandboxFixture;
   const strangerHostKey = freshKeyPair().pair.public.trim().split(/\s+/)[1] as string;
 
   const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
@@ -224,7 +228,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           labels: (input.labels as Record<string, string>) ?? {},
           image: String(input.image ?? "snapshot-image"),
           resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
-          createdAt: new Date().toISOString(),
+          createdAt: fixture.createdAtOverride ?? new Date().toISOString(),
         });
         if (typeof idem === "string") idempotent.set(idem, { ...cube });
         return send(res, 201, { cube: wire(cube) });
@@ -254,6 +258,12 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           user: options.sshd?.username ?? cube.sshUser,
           hostKeys,
         });
+      }
+      if (req.method === "PATCH" && sub === undefined) {
+        const patch = JSON.parse(body) as { labels?: Record<string, string> };
+        if (fixture.failRelabel) return send(res, 500, { error: "label update failed" });
+        if (patch.labels !== undefined) cube.labels = { ...patch.labels };
+        return send(res, 200, { cube: wire(cube) });
       }
       if (req.method === "DELETE" && sub === undefined) {
         if (fixture.failDelete) return send(res, 500, { error: "delete failed" });

@@ -346,8 +346,8 @@ ready: {port: 3000}
 ```sh
 krova sandbox validate                       # check ./krova.yaml here, no API call (exit 1 and every problem listed when it is wrong)
 API_TOKEN=... krova sandbox up -i ~/.ssh/id_ed25519   # create it, or find it by its label, and run the steps
-krova sandbox status -i ~/.ssh/id_ed25519    # the Cube, and whether ready passes and the ports listen (exit 1 if there is no such sandbox)
-krova sandbox down -y                        # delete it; --stop keeps it powered off; nothing found is not an error
+krova sandbox status -i ~/.ssh/id_ed25519    # the Cube, and whether the ports listen (exit 1 if there is no such sandbox); --run-ready also runs the ready command
+krova sandbox down -y -i ~/.ssh/id_ed25519   # delete it; --stop keeps it powered off; nothing found is not an error
 krova sandbox up --json                      # one JSON result on stdout, no progress
 ```
 
@@ -355,9 +355,11 @@ krova sandbox up --json                      # one JSON result on stdout, no pro
 
 A spec can come from a cloned repository, so `up` lists where every secret would be read from (names only) before it sends anything, and asks first. A `file:` inside the spec's folder is allowed. Every environment variable, and any file outside the folder (a symbolic link that leads out counts as outside), needs your yes at the terminal, or on the command line `--allow-secret-env NAME` and `--allow-secret-file PATH` (repeat them for more). With no terminal and no flag it refuses and creates nothing. A `files[].from` path must stay inside the spec's folder too.
 
-Running `up` again finds the Cube and makes no second one. The Cube carries two labels, `sandbox=<name>` and `sandbox-id=<id>`, where the id is worked out from your SSH key, so a Cube that someone only labeled `sandbox=<name>` by hand is not taken over (`up` refuses it before it logs in or sends a secret), and a Cube with termination protection is refused. Two `up` runs started together make one Cube. If a step fails, or you press Ctrl-C (or send SIGTERM), the Cube this run created is deleted unless you pass `--keep-on-failure`; a second Ctrl-C stops at once. A Cube that `up` only found is never deleted.
+Running `up` again finds the Cube and makes no second one. The Cube carries two labels, `sandbox=<name>` and `sandbox-id=<id>`, where the id is worked out from your SSH key and from that Cube's own id, so a Cube that someone only labeled `sandbox=<name>` by hand, or onto which the two labels were copied from the real one, is not taken over (`up` refuses it before it logs in or sends a secret), and a Cube with termination protection is refused. Two `up` runs started together make one Cube, and only the run that made it reports it as created. If a step fails, or you press Ctrl-C (or send SIGTERM or SIGHUP, as a closed terminal does), the Cube this run created is deleted unless you pass `--keep-on-failure`; a second Ctrl-C stops at once. A Cube that `up` only found is never deleted.
 
-`down` never touches a Cube with termination protection (also not with `--stop`), refuses when more than one Cube carries the label (`--all-matching` acts on every one that is not protected), and, when it has your key (`--identity` or `KROVA_SSH_KEY_FILE`), leaves a Cube that this key did not make. `--lenient` turns an unknown key into a warning. A spec file is at most 256 KB and 5000 keys. `sync` in a spec is not run by this version.
+`status` runs the spec's `ready` command or URL only with `--run-ready`: it would run with your secrets loaded and its output could not be masked, because `status` does not read them. Without the flag it checks the Cube, the ports and a `ready` of kind `port`.
+
+`down` needs the SSH key that `up` used (`--identity` or `KROVA_SSH_KEY_FILE`) and leaves a Cube that this key did not make. If you have no key and have checked which Cube carries the label, pass `--label-only` to act on the label alone. It never touches a Cube with termination protection (also not with `--stop`) and refuses when more than one Cube carries the label (`--all-matching` acts on every one that is not protected). `--lenient` turns an unknown key into a warning. A spec file is at most 256 KB and 5000 keys. `sync` in a spec is not run by this version.
 
 ## Version
 

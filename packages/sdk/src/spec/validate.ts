@@ -324,8 +324,8 @@ function resolve(raw: Record<string, unknown>, options: ValidateOptions, out: Sp
   for (const key of Object.keys(labels)) {
     if (key === "sandbox") {
       out.push({ path: "/labels/sandbox", message: 'is reserved: Krova sets the label sandbox from the name of the sandbox' });
-    } else if (key === "sandbox-id") {
-      out.push({ path: "/labels/sandbox-id", message: "is reserved: Krova sets the label sandbox-id, which marks the Cubes this tool made" });
+    } else if (key === "sandbox-id" || key === "sandbox-run") {
+      out.push({ path: `/labels/${key}`, message: `is reserved: Krova sets the label ${key}, which marks the Cubes this tool made` });
     } else if (key.startsWith("krova.")) {
       out.push({ path: `/labels/${escapePointer(key)}`, message: 'is reserved: label keys starting with "krova." belong to Krova' });
     }

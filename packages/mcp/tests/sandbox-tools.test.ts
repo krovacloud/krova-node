@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { sandboxOwnerId } from "@krovacloud/sdk/sandbox";
 import { loadConfig } from "../src/config.js";
 import { createServer } from "../src/server.js";
 import { TOOLS } from "../src/tools.js";
@@ -64,13 +65,13 @@ const GOOD = {
 };
 
 describe("which sandbox tools are listed", () => {
-  it("sandbox_up needs an SSH key; sandbox_down and sandbox_status do not", async () => {
+  it("sandbox_up and sandbox_down need an SSH key; sandbox_status does not", async () => {
     const without = await connect({});
     const names = (await without.listTools()).tools.map((t) => t.name);
-    assert.ok(!names.includes("sandbox_up"), "sandbox_up is not listed without a key");
-    assert.ok(names.includes("sandbox_down") && names.includes("sandbox_status"));
+    assert.ok(!names.includes("sandbox_up") && !names.includes("sandbox_down"), "not listed without a key");
+    assert.ok(names.includes("sandbox_status"));
     // Without a key the other six SSH tools (cube_exec, the file tools and cube_sync) are not listed either.
-    assert.equal(names.length, TOOLS.length - 7);
+    assert.equal(names.length, TOOLS.length - 8);
 
     const withKey = await connect({ sshKeyFile: keyFile, syncRoot: tmpdir() });
     const all = (await withKey.listTools()).tools.map((t) => t.name);
@@ -184,19 +185,33 @@ describe("sandbox_up", () => {
   });
 });
 
-describe("sandbox_down and sandbox_status (REST only, no key needed)", () => {
-  it("status finds the Cube by name and down deletes it", async () => {
-    fx.addCube({ name: "x", labels: { sandbox: "x" } });
-    const c = await connect({});
-    const status = JSON.parse((await call(c, "sandbox_status", { name: "x" })).text) as { found: boolean; cubes: { id: string }[]; checks: string };
+describe("sandbox_down and sandbox_status", () => {
+  const owned = (name: string, cubeId = "cube_1"): Record<string, string> => ({
+    sandbox: name,
+    "sandbox-id": sandboxOwnerId(fx.spaceId, name, fx.privateKey, cubeId),
+  });
+
+  it("status finds the Cube by name without a key, and down (with the key that made it) deletes it", async () => {
+    fx.addCube({ name: "x", labels: owned("x") });
+    const noKey = await connect({});
+    const status = JSON.parse((await call(noKey, "sandbox_status", { name: "x" })).text) as { found: boolean; cubes: { id: string }[]; checks: string };
     assert.deepEqual([status.found, status.cubes[0]?.id, status.checks], [true, "cube_1", "skipped"]);
+    const c = await connect({ sshKeyFile: keyFile });
     const down = JSON.parse((await call(c, "sandbox_down", { name: "x" })).text) as { found: number; cubes: unknown[] };
     assert.deepEqual([down.found, down.cubes], [1, [{ id: "cube_1", action: "delete" }]]);
-    assert.deepEqual(fx.commands, [], "no SSH was used");
+    assert.deepEqual(fx.commands, [], "no SSH login was made, only the key was read");
+  });
+
+  it("sandbox_down refuses when the server has no key, and changes nothing", async () => {
+    fx.addCube({ name: "x", labels: { sandbox: "x" } });
+    const c = await connect({});
+    const r = await call(c, "sandbox_down", { name: "x" });
+    assert.equal(r.isError, true);
+    assert.ok(!fx.requests.some((q) => q.method !== "GET"), "nothing was changed");
   });
 
   it("a bad name is refused by the schema, before any request", async () => {
-    const c = await connect({});
+    const c = await connect({ sshKeyFile: keyFile });
     for (const bad of ["a b", "../x", "", "x".repeat(64)]) {
       const r = await call(c, "sandbox_down", { name: bad });
       assert.equal(r.isError, true, JSON.stringify(bad));
@@ -222,17 +237,22 @@ describe("sandbox_down and sandbox_status (REST only, no key needed)", () => {
   });
 
   it("down leaves a protected Cube alone and a Cube this server's key did not make", async () => {
-    fx.addCube({ name: "x", labels: { sandbox: "x" }, terminationProtection: true });
-    const c = await connect({});
+    fx.addCube({ name: "x", labels: owned("x"), terminationProtection: true });
+    const c = await connect({ sshKeyFile: keyFile });
     const protectedCube = await call(c, "sandbox_down", { name: "x" });
     assert.equal(protectedCube.isError, true);
     assert.match(protectedCube.text, /termination protection/);
     fx.cubes.clear();
     fx.addCube({ name: "y", labels: { sandbox: "y" } });
-    const withKey = await connect({ sshKeyFile: keyFile });
-    const foreign = await call(withKey, "sandbox_down", { name: "y" });
+    const foreign = await call(c, "sandbox_down", { name: "y" });
     assert.equal(foreign.isError, true);
     assert.match(foreign.text, /sandbox-id/);
+    // A label copied from the real Cube onto another one does not pass either.
+    fx.cubes.clear();
+    fx.addCube({ name: "z", labels: owned("z", "cube_99") });
+    const copied = await call(c, "sandbox_down", { name: "z" });
+    assert.equal(copied.isError, true);
+    assert.match(copied.text, /sandbox-id/);
     assert.ok(!fx.requests.some((q) => q.method !== "GET"), "nothing was changed");
   });
 

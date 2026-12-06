@@ -95,6 +95,33 @@ describe("files[].from stays inside the spec's folder", () => {
     refuse(file, /outside the folder/);
   });
 
+  it("refuses a link that points to nothing, because it could be pointed anywhere before it is read", () => {
+    mkdirSync(join(root, "conf3b"), { recursive: true });
+    symlinkSync(join(root, "conf3b", "not-there.txt"), join(root, "conf3b", "dangling.txt"));
+    const file = write("conf3b/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: dangling.txt, phase: setup}\n");
+    refuse(file, /points to nothing/);
+  });
+
+  it("refuses at read time a path that was no file at load and is a link out of the folder by then", () => {
+    write("conf3c/outside/key.txt", "private");
+    mkdirSync(join(root, "conf3c", "inside"), { recursive: true });
+    const file = write("conf3c/inside/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: later.txt, phase: setup}\n");
+    const { spec } = loadSpecFile(file);
+    const from = spec.files[0]?.from as string;
+    symlinkSync(join(root, "conf3c", "outside", "key.txt"), from);
+    assert.throws(() => readBakedFile({ from }), /leads outside the folder/);
+  });
+
+  it("refuses at read time a folder on the way that became a link out of the folder", () => {
+    write("conf3d/outside/key.txt", "private");
+    mkdirSync(join(root, "conf3d", "inside"), { recursive: true });
+    const file = write("conf3d/inside/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: sub/key.txt, phase: setup}\n");
+    const { spec } = loadSpecFile(file);
+    const from = spec.files[0]?.from as string;
+    symlinkSync(join(root, "conf3d", "outside"), join(root, "conf3d", "inside", "sub"));
+    assert.throws(() => readBakedFile({ from }), /leads outside the folder/);
+  });
+
   it("accepts a file in the folder, in a sub folder, by an absolute path inside it, and a link that stays inside", () => {
     write("conf5/a.txt", "a");
     write("conf5/sub/b.txt", "b");

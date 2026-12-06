@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 
+import { sandboxOwnerId } from "@krovacloud/sdk/sandbox";
+
+import { plain } from "../src/commands/sandbox.js";
 import { buildProgram } from "../src/program.js";
 import { runCli, startCli } from "./helpers/mock-api.js";
 import { type SandboxFixture, startSandboxFixture } from "./helpers/sandbox-fixture.js";
@@ -42,6 +45,12 @@ const env = (extra: Record<string, string> = {}): Record<string, string> => ({
   KROVA_SSH_KEY_FILE: keyFile,
   MY_TOKEN: SECRET,
   ...extra,
+});
+
+/** The labels `sandbox up` leaves on a Cube: the id is bound to the Cube's own id (the fixture numbers its Cubes cube_1, cube_2, ...). */
+const owned = (name: string, cubeId = "cube_1"): Record<string, string> => ({
+  sandbox: name,
+  "sandbox-id": sandboxOwnerId(fx.spaceId, name, fx.privateKey, cubeId),
 });
 
 /** The approval a spec that reads MY_TOKEN needs when there is no terminal to ask on. */
@@ -226,19 +235,32 @@ describe("krova sandbox down and status", () => {
     const file = spec(GOOD);
     assert.equal((await runCli(fx.client.baseUrl, ["sandbox", "up", file, ...ALLOW], { env: env() })).code, 0);
 
-    const status = await runCli(fx.client.baseUrl, ["sandbox", "status", file], { env: env() });
+    const status = await runCli(fx.client.baseUrl, ["sandbox", "status", file, "--run-ready"], { env: env() });
     assert.equal(status.code, 0, status.stderr);
     assert.match(status.stdout, /State\s+running/);
-    assert.match(status.stdout, /Ready\s+yes/, "with a key and a spec, status checks ready over SSH");
+    assert.match(status.stdout, /Ready\s+yes/, "with a key, a spec and --run-ready, status checks ready over SSH");
 
-    const down = await runCli(fx.client.baseUrl, ["sandbox", "down", file, "-y"]);
+    const down = await runCli(fx.client.baseUrl, ["sandbox", "down", file, "-y"], { env: env() });
     assert.equal(down.code, 0, down.stderr);
     assert.match(down.stdout, /Deleting cube_1/);
     assert.equal(fx.requests.filter((q) => q.method === "DELETE").length, 1);
 
-    const again = await runCli(fx.client.baseUrl, ["sandbox", "down", file, "-y"]);
+    const again = await runCli(fx.client.baseUrl, ["sandbox", "down", file, "-y"], { env: env() });
     assert.equal(again.code, 0);
     assert.match(again.stdout, /nothing to do/);
+  });
+
+  it("status does not run the spec's ready command unless --run-ready is given", async () => {
+    const file = spec(`version: 1\nname: demo\nsecrets:\n  TOKEN: {from: MY_TOKEN}\nready: 'echo "ready-ran $TOKEN" > "$HOME/ready.ran"; test -f "$HOME/ready.ran"'\nports: [1]\n`);
+    assert.equal((await runCli(fx.client.baseUrl, ["sandbox", "up", file, ...ALLOW], { env: env() })).code, 0);
+    rmSync(join(fx.home, "ready.ran"), { force: true });
+    const before = fx.commands.length;
+    const plain = await runCli(fx.client.baseUrl, ["sandbox", "status", file], { env: env() });
+    assert.equal(plain.code, 0, plain.stderr);
+    assert.ok(!fx.commands.slice(before).some((c) => c.includes("ready-ran")), "the ready command was not sent");
+    assert.ok(!existsSync(join(fx.home, "ready.ran")));
+    assert.ok(!plain.stdout.includes(SECRET) && !plain.stderr.includes(SECRET));
+    assert.match(plain.stdout + plain.stderr, /ready was not checked/);
   });
 
   it("status of a sandbox that does not exist exits 1; --json says found false", async () => {
@@ -251,10 +273,22 @@ describe("krova sandbox down and status", () => {
   });
 
   it("down --name needs no spec file, and --stop powers off", async () => {
-    fx.addCube({ name: "x", labels: { sandbox: "x" } });
-    const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "--stop", "-y", "--json"]);
+    fx.addCube({ name: "x", labels: owned("x") });
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "--stop", "-y", "--json"], { env: env() });
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual((JSON.parse(r.stdout) as { cubes: unknown[] }).cubes, [{ id: "cube_1", action: "stop" }]);
+  });
+
+  it("down without a key refuses before any API call, and --label-only acts on the label alone", async () => {
+    fx.addCube({ name: "x", labels: { sandbox: "x" } });
+    const refused = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y"], { env: env({ KROVA_SSH_KEY_FILE: "" }) });
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /needs the SSH key/);
+    assert.match(refused.stderr, /--label-only/);
+    assert.deepEqual(fx.requests, [], "no API call");
+    const forced = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y", "--label-only", "--json"], { env: env({ KROVA_SSH_KEY_FILE: "" }) });
+    assert.equal(forced.code, 0, forced.stderr);
+    assert.deepEqual((JSON.parse(forced.stdout) as { cubes: unknown[] }).cubes, [{ id: "cube_1", action: "delete" }]);
   });
 
   it("status without a key reads only the API and says so", async () => {
@@ -314,6 +348,21 @@ describe("a spec from somewhere else cannot read this machine without approval",
     nothingHappened(await runCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() }));
   });
 
+  it("control characters in a source name are never printed (no escape codes, no fake lines)", async () => {
+    const evil = "/tmp/x\u001b[2J\u001b[31mAPPROVED\nTOKEN  <-  nothing to approve y";
+    const file = spec(`version: 1\nname: demo\nsecrets:\n  KEY: {from: ${JSON.stringify(`file:${evil}`)}}\n`);
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() });
+    nothingHappened(r);
+    assert.ok(!/[\p{Cc}\p{Zl}\p{Zp}]/u.test((r.stderr + r.stdout).replaceAll("\n", "")), "no control character reached the terminal");
+    /*  */
+    assert.match(r.stderr, /x\?\[2J\?\[31mAPPROVED\?TOKEN/);
+  });
+
+  it("plain() turns every control character into ?", () => {
+    assert.equal(plain("a\u001b[0mb\nc\u0000d\u007fe\u009bf g h"), "a?[0mb?c?d?e?f?g?h");
+    assert.equal(plain("normal /path/to file-1.txt"), "normal /path/to file-1.txt");
+  });
+
   it("files[].from outside the spec's folder is refused before any API call", async () => {
     const outside = join(dir, "private.txt");
     writeFileSync(outside, "private");
@@ -326,9 +375,9 @@ describe("a spec from somewhere else cannot read this machine without approval",
 
 describe("krova sandbox down refuses what the label alone cannot vouch for", () => {
   it("a protected Cube is not deleted or powered off", async () => {
-    fx.addCube({ name: "x", labels: { sandbox: "x" }, terminationProtection: true });
+    fx.addCube({ name: "x", labels: owned("x"), terminationProtection: true });
     for (const extra of [[], ["--stop"]]) {
-      const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y", ...extra]);
+      const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y", ...extra], { env: env() });
       assert.equal(r.code, 1);
       assert.match(r.stderr, /termination protection/);
     }
@@ -336,13 +385,13 @@ describe("krova sandbox down refuses what the label alone cannot vouch for", () 
   });
 
   it("two Cubes with the label are refused, and --all-matching skips the protected one", async () => {
-    fx.addCube({ name: "a", labels: { sandbox: "x" } });
-    fx.addCube({ name: "b", labels: { sandbox: "x" }, terminationProtection: true });
-    const refused = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y"]);
+    fx.addCube({ name: "a", labels: owned("x", "cube_1") });
+    fx.addCube({ name: "b", labels: owned("x", "cube_2"), terminationProtection: true });
+    const refused = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y"], { env: env() });
     assert.equal(refused.code, 1);
     assert.match(refused.stderr, /2 Cubes carry the label/);
     assert.ok(!fx.requests.some((q) => q.method !== "GET"));
-    const all = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y", "--all-matching", "--json"]);
+    const all = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "-y", "--all-matching", "--json"], { env: env() });
     assert.equal(all.code, 0, all.stderr);
     const out = JSON.parse(all.stdout) as { cubes: { id: string }[]; skipped: { id: string; reason: string }[] };
     assert.deepEqual(out.cubes, [{ id: "cube_1", action: "delete" }]);
@@ -359,20 +408,22 @@ describe("krova sandbox down refuses what the label alone cannot vouch for", () 
 });
 
 describe("interrupting krova sandbox up", () => {
-  it("SIGINT stops it and deletes the Cube this run made", async () => {
+  for (const signal of ["SIGINT", "SIGHUP"] as const) {
+  it(`${signal} stops it and deletes the Cube this run made`, async () => {
     const file = spec("version: 1\nname: demo\nready: 'false'\ntimeouts: {ready: 60s}\n");
     const { child, done } = startCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() });
-    // Wait until the Cube exists and the ready check has begun, then press Ctrl-C.
+    // Wait until the Cube exists and the ready check has begun, then press Ctrl-C (or close the terminal).
     for (let i = 0; i < 200 && !fx.requests.some((q) => q.method === "POST" && q.url.endsWith("/cubes")); i += 1) await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 4000));
-    child.kill("SIGINT");
+    child.kill(signal);
     const r = await done;
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /SIGINT: stopping/);
+    assert.match(r.stderr, new RegExp(`${signal}: stopping`));
     assert.match(r.stderr, /Interrupted/);
     assert.match(r.stderr, /was deleted/);
     assert.equal(fx.requests.filter((q) => q.method === "DELETE").length, 1);
   });
+  }
 });
 
 describe("shell completion", () => {

@@ -78,9 +78,9 @@ describe("MCP server (in-memory transport)", () => {
       }
       assert.ok(names.includes("cube_docker_host"), "cube_docker_host needs no key and stays");
       assert.ok(names.includes("list_cubes"));
-      assert.ok(!names.includes("sandbox_up"), "sandbox_up is not listed without a key");
-      assert.ok(names.includes("sandbox_status") && names.includes("sandbox_down"), "the REST-only sandbox tools stay");
-      assert.equal(names.length, TOOLS.length - 7);
+      assert.ok(!names.includes("sandbox_up") && !names.includes("sandbox_down"), "sandbox_up and sandbox_down are not listed without a key");
+      assert.ok(names.includes("sandbox_status"), "the REST-only sandbox tool stays");
+      assert.equal(names.length, TOOLS.length - 8);
     } finally {
       await client.close();
       await server.close();

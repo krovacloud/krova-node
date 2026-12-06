@@ -76,6 +76,8 @@ export interface SandboxUpOptions {
    * send the same key and make one Cube.
    */
   idempotencyKey?: string;
+  /** How long to wait for a Cube that another run is binding to its owner, in ms. Default 20000. */
+  ownershipWaitMs?: number;
   /**
    * Stop the run. Once the Cube exists, an abort stops the SSH work and deletes the Cube if this
    * call made it (unless `keepOnFailure`; then it is kept and the error says so). A Cube that
@@ -146,18 +148,31 @@ export function publicKeyFromPrivate(privateKey: string | Uint8Array, passphrase
 export const SANDBOX_ID_LABEL = "sandbox-id";
 
 /**
- * The value of the `sandbox-id` label for a sandbox: 32 hex digits of an HMAC, keyed with the
- * SSH private key, over the Space and the name. The label `sandbox=<name>` can be set by hand by
- * anyone who may manage Cubes; this one cannot be worked out without the key, so a Cube that
- * carries it was made by a run that held that key. It is the same on every run with the same key,
- * so a second run finds its own Cube again and two runs started together send one create request.
- * It does not reveal the key.
+ * The label a Cube carries only between its creation and the moment `up` binds it to its owner:
+ * a random value that belongs to one run. A run that finds its own value on the Cube the API
+ * answered knows that this call made that Cube (and not an earlier call whose answer the API
+ * repeated). It is replaced by `sandbox-id` at once, so the Cube keeps 32 labels at most.
  */
-export function sandboxOwnerId(spaceId: string, name: string, privateKey: string | Uint8Array): string {
+export const SANDBOX_RUN_LABEL = "sandbox-run";
+
+/**
+ * The value of the `sandbox-id` label of one Cube: the first 32 hex digits of
+ * HMAC-SHA256(key = the SSH private key as text or bytes, message =
+ * "krova-sandbox-id" NUL spaceId NUL name NUL cubeId). The label `sandbox=<name>` can be set by
+ * hand by anyone who may manage Cubes, and a label can be copied from one Cube to another; this
+ * value cannot be worked out without the key, and it names the Cube it is on, so a copy on a
+ * different Cube does not match. It does not reveal the key.
+ */
+export function sandboxOwnerId(spaceId: string, name: string, privateKey: string | Uint8Array, cubeId: string): string {
   return createHmac("sha256", Buffer.from(privateKey))
-    .update(`krova-sandbox-id\0${spaceId}\0${name}`)
+    .update(`krova-sandbox-id\0${spaceId}\0${name}\0${cubeId}`)
     .digest("hex")
     .slice(0, 32);
+}
+
+/** True when this Cube carries the `sandbox-id` that this key works out for it. */
+export function isOwnedCube(c: Cube, spaceId: string, name: string, privateKey: string | Uint8Array): boolean {
+  return c.labels?.[SANDBOX_ID_LABEL] === sandboxOwnerId(spaceId, name, privateKey, c.id);
 }
 
 /**
@@ -173,14 +188,20 @@ export async function findSandboxCubes(krova: KrovaClient, spaceId: string, name
 /** True when the Cube is protected from deletion. This tool never deletes or powers off such a Cube. */
 export const isProtectedCube = (c: Cube): boolean => c.terminationProtection === true;
 
-export function createBody(spec: SandboxSpec, sshPublicKey: string, ownerId?: string): CreateCubeInput {
+/** The labels a finished sandbox Cube carries: the spec's own, the name, and the id bound to this Cube. */
+export function finalLabels(spec: SandboxSpec, ownerId: string): Record<string, string> {
+  return { ...spec.labels, [SANDBOX_LABEL]: spec.name, [SANDBOX_ID_LABEL]: ownerId };
+}
+
+/** The create request. With `runId`, the Cube also carries `sandbox-run=<runId>` until `up` binds it. */
+export function createBody(spec: SandboxSpec, sshPublicKey: string, runId?: string): CreateCubeInput {
   const resources =
     spec.template === undefined ? spec.resources : { vcpu: spec.resources.vcpu, ramGb: spec.resources.ramGb };
   const body: CreateCubeInput = {
     name: spec.name,
     resources,
     sshPublicKey,
-    labels: { ...spec.labels, [SANDBOX_LABEL]: spec.name, ...(ownerId !== undefined ? { [SANDBOX_ID_LABEL]: ownerId } : {}) },
+    labels: { ...spec.labels, [SANDBOX_LABEL]: spec.name, ...(runId !== undefined ? { [SANDBOX_RUN_LABEL]: runId } : {}) },
   };
   if (spec.template !== undefined) body.snapshotId = spec.template;
   else if (spec.image !== undefined) body.image = spec.image;
@@ -201,8 +222,6 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** A Cube whose creation is older than this, when a create answers, was made by someone else's call. */
-const REPLAY_AGE_MS = 5000;
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
 
 /**
@@ -215,14 +234,44 @@ function stableIdempotencyKey(spaceId: string, name: string, body: CreateCubeInp
   return `sandbox-${digest}-${Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS)}`;
 }
 
-/** True when the Cube can still be read and is not on its way out. */
-async function isLiveCube(krova: KrovaClient, spaceId: string, cubeId: string): Promise<boolean> {
+/** The Cube as the API shows it now, or undefined when it is gone or on its way out. */
+async function readCube(krova: KrovaClient, spaceId: string, cubeId: string): Promise<Cube | undefined> {
   try {
     const c = await krova.cubes.get(spaceId, cubeId);
-    return c.state !== "deleted" && c.operation !== "deleting";
+    return c.state === "deleted" || c.operation === "deleting" ? undefined : c;
   } catch (err) {
-    if (err instanceof KrovaError && err.status === 404) return false;
+    if (err instanceof KrovaError && err.status === 404) return undefined;
     throw err;
+  }
+}
+
+/**
+ * Return the Cube once it carries the `sandbox-id` that this key works out for it, or refuse. A
+ * Cube that has the run label and no id is another run's, between its create and its bind: wait
+ * for it (up to `ownershipWaitMs`). Anything else, a label put on by hand or copied from another
+ * Cube, is refused before any login or secret.
+ */
+async function confirmOwned(krova: KrovaClient, spaceId: string, start: Cube, name: string, options: SandboxUpOptions): Promise<Cube> {
+  const deadline = Date.now() + (options.ownershipWaitMs ?? 20_000);
+  const poll = Math.min(options.pollIntervalMs ?? 2000, 1000);
+  let current = start;
+  for (;;) {
+    if (isOwnedCube(current, spaceId, name, options.ssh.privateKey)) return current;
+    const inCreation = current.labels?.[SANDBOX_ID_LABEL] === undefined && current.labels?.[SANDBOX_RUN_LABEL] !== undefined;
+    if (!inCreation || Date.now() >= deadline || options.signal?.aborted) {
+      throw new SandboxUpError({
+        phase: "find",
+        message: `The Cube ${current.id} carries the label sandbox=${name} but not the ${SANDBOX_ID_LABEL} that sandbox up works out from this SSH key for this Cube, so it was not made by this tool with this key (a label can be set by hand or copied from another Cube). No secret was sent to it and nothing was changed. Choose another name, or use the key that made it.`,
+        cubeId: current.id,
+        deleted: false,
+      });
+    }
+    await sleep(poll);
+    const next = await readCube(krova, spaceId, current.id);
+    if (next === undefined) {
+      throw new SandboxUpError({ phase: "find", message: `The Cube ${current.id} went away while waiting for it to be bound to its owner. Run up again.`, cubeId: current.id, deleted: false });
+    }
+    current = next;
   }
 }
 
@@ -269,7 +318,6 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
   }
   assertMaskable(secretValues);
   const mask = maskSecrets(Object.values(secretValues));
-  const ownerId = sandboxOwnerId(spaceId, spec.name, options.ssh.privateKey);
   const signal = options.signal;
   const interrupted = (): never => {
     throw new Error("Interrupted.");
@@ -297,61 +345,70 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
   const warnings: string[] = [];
   let cube: Cube;
   let created = false;
-  if (existing) {
-    if (existing.state === "error") {
-      const why = existing.lastError ? ` (${existing.lastError.message})` : "";
-      throw new SandboxUpError({ phase: "find", message: `The Cube ${existing.id} is in the error state${why}. Delete it with sandbox down, then run up again.`, cubeId: existing.id, deleted: false });
+  /** Take over a Cube this call did not make, after proving that it is this key's own. */
+  const adopt = async (candidate: Cube): Promise<Cube> => {
+    if (candidate.state === "error") {
+      const why = candidate.lastError ? ` (${candidate.lastError.message})` : "";
+      throw new SandboxUpError({ phase: "find", message: `The Cube ${candidate.id} is in the error state${why}. Delete it with sandbox down, then run up again.`, cubeId: candidate.id, deleted: false });
     }
-    // Only a Cube this tool made, with this key, is taken over: a hand-set label proves nothing.
-    if (isProtectedCube(existing)) {
+    // A hand-set label proves nothing, and a label can be copied: only an id that this key works out for this Cube counts.
+    if (isProtectedCube(candidate)) {
       throw new SandboxUpError({
         phase: "find",
-        message: `The Cube ${existing.id} carries the label sandbox=${spec.name} but has termination protection on, so it is not a sandbox this tool will use. Nothing was changed. Choose another name, or remove the label.`,
-        cubeId: existing.id,
+        message: `The Cube ${candidate.id} carries the label sandbox=${spec.name} but has termination protection on, so it is not a sandbox this tool will use. Nothing was changed. Choose another name, or remove the label.`,
+        cubeId: candidate.id,
         deleted: false,
       });
     }
-    if (existing.labels?.[SANDBOX_ID_LABEL] !== ownerId) {
-      throw new SandboxUpError({
-        phase: "find",
-        message: `The Cube ${existing.id} carries the label sandbox=${spec.name} but not the ${SANDBOX_ID_LABEL} label that sandbox up gives the Cubes it makes with this SSH key, so it was not made by this tool with this key and no secret was sent to it. Nothing was changed. Choose another name, or use the key that made it.`,
-        cubeId: existing.id,
-        deleted: false,
-      });
+    const owned = await confirmOwned(krova, spaceId, candidate, spec.name, options);
+    if (spec.image !== undefined && owned.image !== spec.image) {
+      warnings.push(`The Cube uses the image ${owned.image}, but the spec says ${spec.image}. The Cube was not changed; run sandbox down and up to apply it.`);
     }
-    cube = existing;
-    if (spec.image !== undefined && cube.image !== spec.image) {
-      warnings.push(`The Cube uses the image ${cube.image}, but the spec says ${spec.image}. The Cube was not changed; run sandbox down and up to apply it.`);
-    }
-    if (cube.resources.vcpu !== spec.resources.vcpu || cube.resources.ramGb !== spec.resources.ramGb) {
+    if (owned.resources.vcpu !== spec.resources.vcpu || owned.resources.ramGb !== spec.resources.ramGb) {
       warnings.push(
-        `The Cube has ${cube.resources.vcpu} vCPU and ${cube.resources.ramGb} GB RAM, but the spec says ${spec.resources.vcpu} and ${spec.resources.ramGb}. The Cube was not changed.`,
+        `The Cube has ${owned.resources.vcpu} vCPU and ${owned.resources.ramGb} GB RAM, but the spec says ${spec.resources.vcpu} and ${spec.resources.ramGb}. The Cube was not changed.`,
       );
     }
+    return owned;
+  };
+  let replayDetail: string | undefined;
+  if (existing) {
+    cube = await adopt(existing);
   } else {
     emit({ phase: "create-cube", status: "start" });
-    const body = createBody(spec, sshPublicKey, ownerId);
-    const key = options.idempotencyKey ?? stableIdempotencyKey(spaceId, spec.name, body);
-    const startedAt = Date.now();
-    cube = await krova.cubes.create(spaceId, body, { idempotencyKey: key });
-    let replayed = false;
-    if (options.idempotencyKey === undefined) {
-      // The API answers the same key with the same Cube for 24 hours. After a `down` that Cube is
-      // gone: look once, and ask again with a fresh key when this one is not a live Cube.
-      if (!(await isLiveCube(krova, spaceId, cube.id))) {
-        cube = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
-      } else {
-        // A Cube made well before this call began is another run's: this call did not make it, so it must never delete it.
-        replayed = Date.parse(cube.createdAt) < startedAt - REPLAY_AGE_MS;
-      }
+    // A value of this run only. The Cube that comes back is this call's own exactly when it carries it.
+    const runId = randomUUID();
+    const base = createBody(spec, sshPublicKey);
+    const body = createBody(spec, sshPublicKey, runId);
+    const key = options.idempotencyKey ?? stableIdempotencyKey(spaceId, spec.name, base);
+    let made = await krova.cubes.create(spaceId, body, { idempotencyKey: key });
+    let seen = await readCube(krova, spaceId, made.id);
+    if (seen === undefined && options.idempotencyKey === undefined) {
+      // The API answers one key with one Cube for 24 hours. After a `down` that Cube is gone: ask again with a fresh key.
+      made = await krova.cubes.create(spaceId, body, { idempotencyKey: `${key}-${randomUUID()}` });
+      seen = await readCube(krova, spaceId, made.id);
     }
-    created = !replayed;
-    emit({ phase: "create-cube", status: "done", detail: replayed ? `${cube.id} (made by a run started at the same time)` : cube.id });
+    if (seen === undefined) throw new Error(`The Cube ${made.id} that the API answered the create with cannot be read.`);
+    if (seen.labels?.[SANDBOX_RUN_LABEL] === runId) {
+      cube = seen;
+      created = true;
+    } else {
+      // Another run's Cube (the same key, started at the same time). Never ours to delete; it must prove it is this key's.
+      replayDetail = `${seen.id} (made by another run started at the same time)`;
+      cube = await adopt(seen);
+    }
+    emit({ phase: "create-cube", status: "done", detail: replayDetail ?? cube.id });
   }
 
   let phase: UpPhase = "boot";
   try {
     checkSignal();
+    if (created) {
+      // Bind the Cube to its owner: the id names this Cube, so a copy of it on another Cube does not match.
+      phase = "create-cube";
+      await krova.cubes.setLabels(spaceId, cube.id, finalLabels(spec, sandboxOwnerId(spaceId, spec.name, options.ssh.privateKey, cube.id)));
+      phase = "boot";
+    }
     // ---- Boot ----
     emit({ phase: "boot", status: "start" });
     if (cube.state === "stopped") {

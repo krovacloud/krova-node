@@ -138,7 +138,8 @@ export function reviewSecretSources(
  */
 async function approveSecretSources(sources: SecretSource[]): Promise<void> {
   if (sources.length === 0) return;
-  const lines = sources.map((s) => `  ${s.name}  <-  ${s.kind} ${s.source}  (${s.allowed ? "allowed" : "needs your approval"}: ${s.why})`);
+  // A path can hold escape sequences or line breaks that would rewrite what the person is asked to approve.
+  const lines = sources.map((s) => `  ${plain(s.name)}  <-  ${s.kind} ${plain(s.source)}  (${s.allowed ? "allowed" : "needs your approval"}: ${s.why})`);
   process.stderr.write(`These secrets will be read on this machine and sent over SSH to the Cube (names only, never values):\n${lines.join("\n")}\n`);
   const pending = sources.filter((s) => !s.allowed);
   if (pending.length === 0) return;
@@ -147,13 +148,20 @@ async function approveSecretSources(sources: SecretSource[]): Promise<void> {
     if (!ok) throw new Error("not approved; nothing was created");
     return;
   }
-  const flags = pending.map((s) => (s.kind === "file" ? `--allow-secret-file ${s.source}` : `--allow-secret-env ${s.source}`));
+  const flags = pending.map((s) => (s.kind === "file" ? `--allow-secret-file ${JSON.stringify(plain(s.source))}` : `--allow-secret-env ${plain(s.source)}`));
   throw new Error(
     `the spec reads secrets that you have not approved, and there is no terminal to ask on. Nothing was created. If you trust this spec, add: ${flags.join(" ")}`,
   );
 }
 
 const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
+/** Text for a terminal: every control character (including ESC and line breaks) becomes `?`. */
+export function plain(text: string): string {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, "?");
+  // Cc is the control characters (ESC, line breaks, C1), Zl and Zp the line and paragraph separators.
+  /*  */
+}
 
 /** The sandbox name and, when there is one, its spec: from `--name`, or from the spec file. */
 function nameAndSpec(file: string | undefined, name: string | undefined, lenient: boolean): { name: string; spec?: SandboxSpec } {
@@ -225,7 +233,7 @@ export function sandboxCommand(): Command {
       const space = await resolveSpace(rt);
       if (!json) for (const w of warnings) process.stderr.write(`warning ${w.path}: ${w.message}\n`);
 
-      // Ctrl-C or SIGTERM: stop, and delete the Cube this run made (unless --keep-on-failure). A second one ends the process.
+      // Ctrl-C, SIGTERM or SIGHUP (a closed terminal): stop, and delete the Cube this run made (unless --keep-on-failure). A second one ends the process.
       const abort = new AbortController();
       const onSignal = (name: string) => {
         if (abort.signal.aborted) {
@@ -237,8 +245,10 @@ export function sandboxCommand(): Command {
       };
       const onInt = () => onSignal("SIGINT");
       const onTerm = () => onSignal("SIGTERM");
+      const onHup = () => onSignal("SIGHUP");
       process.on("SIGINT", onInt);
       process.on("SIGTERM", onTerm);
+      process.on("SIGHUP", onHup);
 
       let result: Awaited<ReturnType<typeof sandboxUp>>;
       try {
@@ -264,6 +274,7 @@ export function sandboxCommand(): Command {
       } finally {
         process.off("SIGINT", onInt);
         process.off("SIGTERM", onTerm);
+        process.off("SIGHUP", onHup);
       }
       if (json) return printJSON(result);
       const pairs: Array<[string, string]> = [
@@ -286,20 +297,26 @@ export function sandboxCommand(): Command {
     .option("--name <name>", "the sandbox name, instead of reading it from a spec file")
     .option("--stop", "power the Cube off and keep it, instead of deleting it")
     .option("-y, --yes", "skip the confirmation prompt")
-    .option("-i, --identity <file>", "the SSH private key `up` used (or set KROVA_SSH_KEY_FILE): with it, a Cube that this key did not make is left alone")
+    .option("-i, --identity <file>", "the SSH private key `up` used (or set KROVA_SSH_KEY_FILE). Required: only a Cube that this key made is acted on")
+    .option("--label-only", "with no key, act on the label sandbox=<name> alone. The label can be set by hand on any Cube, so check the Cube shown first")
     .option("--all-matching", "when more than one Cube carries the label, act on every one that is not protected (default: refuse)")
     .option("--lenient", "warn about unknown keys instead of refusing them")
     .description(
-      "delete the sandbox found by its label (nothing found is not an error). A Cube with termination protection is never touched, and more than one match is refused.",
+      "delete the sandbox found by its label (nothing found is not an error). It needs the SSH key `up` used, to prove the Cube is the one up made. A Cube with termination protection is never touched, and more than one match is refused.",
     )
     .action(
       async (
         file: string | undefined,
-        opts: { name?: string; stop?: boolean; yes?: boolean; identity?: string; allMatching?: boolean; lenient?: boolean },
+        opts: { name?: string; stop?: boolean; yes?: boolean; identity?: string; labelOnly?: boolean; allMatching?: boolean; lenient?: boolean },
         c: Command,
       ) => {
       const target = await explain(() => nameAndSpec(file ?? (opts.name === undefined ? DEFAULT_SPEC_FILE : undefined), opts.name, Boolean(opts.lenient)));
       const ssh = readSshKey(opts.identity);
+      if (!ssh && !opts.labelOnly) {
+        throw new Error(
+          `sandbox down needs the SSH key that sandbox up used, to prove that a Cube labeled sandbox=${target.name} is the one up made (the label can be set by hand on any Cube): pass --identity <file>, or set KROVA_SSH_KEY_FILE. If you have checked which Cube it is, pass --label-only. Nothing was changed.`,
+        );
+      }
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
@@ -316,7 +333,7 @@ export function sandboxCommand(): Command {
         name: target.name,
         ...(opts.stop ? { stop: true } : {}),
         ...(opts.allMatching ? { allMatching: true } : {}),
-        ...(ssh ? { ssh } : {}),
+        ...(ssh ? { ssh } : { labelOnly: true }),
       });
       if (rt.json) return printJSON(result);
       if (result.found === 0) {
@@ -336,10 +353,13 @@ export function sandboxCommand(): Command {
     .command("status")
     .argument("[file]", `the spec file (default: none when --name is given, else ${DEFAULT_SPEC_FILE})`)
     .option("--name <name>", "the sandbox name, instead of reading it from a spec file")
-    .option("-i, --identity <file>", "SSH private key file; with it and a spec, status also checks ready and ports (or set KROVA_SSH_KEY_FILE)")
+    .option("-i, --identity <file>", "SSH private key file; with it and a spec, status also checks the ports (or set KROVA_SSH_KEY_FILE)")
+    .option("--run-ready", "also run the spec's ready command or URL on the Cube. It runs with the secrets loaded and its output is shown as it is (status does not read the secrets, so it cannot mask them)")
     .option("--lenient", "warn about unknown keys instead of refusing them")
-    .description("show the sandbox's Cube and, with an SSH key and a spec, whether it is ready and its ports are listening. Exits 1 when there is no such sandbox.")
-    .action(async (file: string | undefined, opts: { name?: string; identity?: string; lenient?: boolean }, c: Command) => {
+    .description(
+      "show the sandbox's Cube and, with an SSH key and a spec, whether its ports are listening. It does not run the spec's ready command unless you pass --run-ready. Exits 1 when there is no such sandbox.",
+    )
+    .action(async (file: string | undefined, opts: { name?: string; identity?: string; runReady?: boolean; lenient?: boolean }, c: Command) => {
       const target = await explain(() => nameAndSpec(file ?? (opts.name === undefined ? DEFAULT_SPEC_FILE : undefined), opts.name, Boolean(opts.lenient)));
       const ssh = readSshKey(opts.identity);
       const rt = getRuntime(c);
@@ -348,7 +368,7 @@ export function sandboxCommand(): Command {
       const result = await sandboxStatus(client, {
         spaceId: space,
         name: target.name,
-        ...(ssh && target.spec ? { ssh, spec: target.spec } : {}),
+        ...(ssh && target.spec ? { ssh, spec: target.spec, runReadyCommands: Boolean(opts.runReady) } : {}),
       });
       if (!result.found) process.exitCode = 1;
       if (rt.json) return printJSON(result);

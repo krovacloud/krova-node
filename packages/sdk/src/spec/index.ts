@@ -11,11 +11,14 @@ export {
 export { DURATION_PATTERN, durationMs } from "./duration.js";
 export {
   createBody,
+  finalLabels,
   findSandboxCubes,
+  isOwnedCube,
   isProtectedCube,
   publicKeyFromPrivate,
   SANDBOX_ID_LABEL,
   SANDBOX_LABEL,
+  SANDBOX_RUN_LABEL,
   type SandboxSshKey,
   SandboxUpError,
   type SandboxUpOptions,

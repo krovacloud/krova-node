@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve as resolvePath } from "node:path";
 import { MAX_SPEC_BYTES, parseSpecText } from "./parse.js";
 import { type SpecFile, type SpecIssue, SpecError, type ValidatedSpec } from "./types.js";
@@ -56,23 +56,50 @@ function confinedPath(from: string, dir: string, at: string): string {
   } catch {
     realDir = dir;
   }
-  let real: string | undefined;
+  const refuse = (message: string): never => {
+    throw new SpecError([{ path: at, message }]);
+  };
+  // A link that points nowhere is no file now, and could be pointed anywhere before it is read.
   try {
-    real = realpathSync(lexical);
-  } catch {
-    real = undefined;
+    if (lstatSync(lexical).isSymbolicLink()) {
+      try {
+        realpathSync(lexical);
+      } catch {
+        refuse(`"${from}" is a symbolic link that points to nothing. Remove it, or put the file in the spec's folder.`);
+      }
+    }
+  } catch (err) {
+    if (err instanceof SpecError) throw err;
   }
-  const outside =
-    real !== undefined ? !isInside(realDir, real) : !isInside(dir, lexical) && !isInside(realDir, lexical);
-  if (outside) {
-    throw new SpecError([
-      {
-        path: at,
-        message: `"${from}" is outside the folder of the spec file. A file to copy must be inside that folder (a symbolic link that leads out of it does not count). Put a copy there, or send the text as content.`,
-      },
-    ]);
+  const real = realWithMissingTail(lexical);
+  if (!isInside(realDir, real)) {
+    refuse(
+      `"${from}" is outside the folder of the spec file. A file to copy must be inside that folder (a symbolic link, or a link in a folder on the way, that leads out of it does not count). Put a copy there, or send the text as content.`,
+    );
   }
-  return real ?? lexical;
+  // The file is checked again when it is read: a path that did not exist now may be a link then.
+  const stored = existsSync(lexical) ? real : lexical;
+  READ_ROOTS.set(stored, realDir);
+  return stored;
+}
+
+/** Folders that a `from` path stored in a loaded spec must still stay inside when it is read. */
+const READ_ROOTS = new Map<string, string>();
+
+/** The real path of `path`, following links as far as it exists and keeping the rest of the name as written. */
+function realWithMissingTail(path: string): string {
+  const missing: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return resolvePath(realpathSync(current), ...missing.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return path;
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
 }
 
 /** Paths in a file are relative to that file; make them absolute so a merge of several files is unambiguous. */
@@ -145,6 +172,19 @@ export function loadSpecFile(path: string, options: LoadSpecOptions = {}): Loade
 export function readBakedFile(file: Partial<SpecFile>): Uint8Array {
   const from = file.from;
   if (from === undefined) throw new SpecError([{ path: "/files", message: "A file has neither content nor from." }]);
+  // A path that came out of loadSpecFile must still lead into the spec's folder now, after links are followed.
+  const root = READ_ROOTS.get(from);
+  if (root !== undefined) {
+    let real: string;
+    try {
+      real = realpathSync(from);
+    } catch {
+      return fail("/files", `Cannot read the file ${from}.`);
+    }
+    if (!isInside(root, real)) {
+      return fail("/files", `The file ${from} leads outside the folder of the spec file (a link was put there after the spec was loaded) and is not read.`);
+    }
+  }
   try {
     if (statSync(from).size > MAX_BAKED_FILE_BYTES) {
       throw new SpecError([{ path: "/files", message: `The file ${from} is over the 1 MB limit.` }]);

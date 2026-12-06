@@ -27,7 +27,12 @@ afterEach(async () => {
 });
 
 const specOf = (extra: Record<string, unknown> = {}) => validateSpec({ version: 1, name: "demo", ...extra }).spec;
-const owned = (name: string): Record<string, string> => ({ sandbox: name, "sandbox-id": sandboxOwnerId(fx.spaceId, name, fx.privateKey) });
+/** The labels `up` leaves on a Cube: the id is bound to that Cube's own id. The fixture numbers its Cubes cube_1, cube_2, ... */
+const owned = (name: string, cubeId = "cube_1"): Record<string, string> => ({
+  sandbox: name,
+  "sandbox-id": sandboxOwnerId(fx.spaceId, name, fx.privateKey, cubeId),
+});
+const key = () => ({ privateKey: fx.privateKey });
 const upOptions = (extra: Partial<SandboxUpOptions> & { spec: ReturnType<typeof specOf> }): SandboxUpOptions => ({
   spaceId: fx.spaceId,
   secretValues: {},
@@ -43,11 +48,11 @@ describe("a Cube that only carries the label sandbox=<name>", () => {
   it("down refuses a protected Cube, for delete and for stop, and changes nothing", async () => {
     fx.addCube({ name: "demo", labels: owned("demo"), terminationProtection: true });
     await assert.rejects(
-      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo" }),
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }),
       (err: unknown) => err instanceof SandboxDownError && err.reason === "protected" && /termination protection/.test(err.message),
     );
     await assert.rejects(
-      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", stop: true }),
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", stop: true, ssh: key() }),
       (err: unknown) => err instanceof SandboxDownError && err.reason === "protected",
     );
     assert.deepEqual(changes(), []);
@@ -74,9 +79,29 @@ describe("a Cube that only carries the label sandbox=<name>", () => {
   });
 
   it("up refuses a Cube whose sandbox-id was made with another key", async () => {
-    fx.addCube({ name: "demo", labels: { sandbox: "demo", "sandbox-id": sandboxOwnerId(fx.spaceId, "demo", "some other key") } });
+    fx.addCube({ name: "demo", labels: { sandbox: "demo", "sandbox-id": sandboxOwnerId(fx.spaceId, "demo", "some other key", "cube_1") } });
     await assert.rejects(sandboxUp(fx.client, upOptions({ spec: specOf() })), /sandbox-id/);
     assert.deepEqual(fx.commands, []);
+  });
+
+  it("up and down refuse a Cube that carries a label copied from the real sandbox Cube", async () => {
+    // cube_1 is the real one; cube_2 got both labels by hand, copied from cube_1.
+    const real = fx.addCube({ name: "real", labels: owned("demo", "cube_1") });
+    fx.addCube({ name: "copy", labels: { ...real.labels } });
+    // The label filter finds both, so the copy is found next to the real one: nothing may be changed.
+    await assert.rejects(sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }), (err: unknown) => err instanceof SandboxDownError && err.reason === "several");
+    // With the real Cube gone, the copy alone is found, and its id is not the one this key works out for it.
+    fx.cubes.delete("cube_1");
+    await assert.rejects(
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }),
+      (err: unknown) => err instanceof SandboxDownError && err.reason === "not-owned",
+    );
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf({ secrets: ["TOKEN"] }), secretValues: { TOKEN: SECRET } })),
+      (err: unknown) => err instanceof SandboxUpError && err.phase === "find" && /sandbox-id/.test(err.message),
+    );
+    assert.deepEqual(changes(), []);
+    assert.deepEqual(fx.commands, [], "no login, so no secret was sent to the copy");
   });
 
   it("down, given the key, leaves a hand-labeled Cube alone", async () => {
@@ -90,21 +115,22 @@ describe("a Cube that only carries the label sandbox=<name>", () => {
 
   it("down refuses when two Cubes match, and changes nothing", async () => {
     fx.addCube({ name: "demo", labels: owned("demo") });
-    fx.addCube({ name: "demo-copy", labels: { sandbox: "demo" } });
+    fx.addCube({ name: "demo-copy", labels: owned("demo", "cube_2") });
     await assert.rejects(
-      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo" }),
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() }),
       (err: unknown) => err instanceof SandboxDownError && err.reason === "several" && err.cubeIds.length === 2,
     );
     assert.deepEqual(changes(), []);
   });
 
   it("with allMatching, down acts on every match but a protected one", async () => {
-    fx.addCube({ name: "a", labels: owned("demo") });
-    fx.addCube({ name: "b", labels: owned("demo") });
-    fx.addCube({ name: "c", labels: owned("demo"), terminationProtection: true });
-    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", allMatching: true });
+    fx.addCube({ name: "a", labels: owned("demo", "cube_1") });
+    fx.addCube({ name: "b", labels: owned("demo", "cube_2") });
+    fx.addCube({ name: "c", labels: owned("demo", "cube_3"), terminationProtection: true });
+    fx.addCube({ name: "d", labels: owned("demo", "cube_1") });
+    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", allMatching: true, ssh: key() });
     assert.deepEqual(r.cubes.map((c) => c.id).sort(), ["cube_1", "cube_2"]);
-    assert.deepEqual(r.skipped, [{ id: "cube_3", reason: "protected" }]);
+    assert.deepEqual(r.skipped.map((s) => `${s.id}:${s.reason}`).sort(), ["cube_3:protected", "cube_4:not-owned"]);
     assert.deepEqual(
       changes().map((c) => c.method + c.url.replace(`/api/v1/spaces/${fx.spaceId}`, "")).sort(),
       ["DELETE/cubes/cube_1", "DELETE/cubes/cube_2"],
@@ -112,20 +138,21 @@ describe("a Cube that only carries the label sandbox=<name>", () => {
   });
 
   it("checks the label again on every Cube the API returns", async () => {
-    fx.addCube({ name: "mine", labels: { sandbox: "demo" } });
+    fx.addCube({ name: "mine", labels: owned("demo") });
     fx.addCube({ name: "other", labels: { sandbox: "other-name" } });
     fx.addCube({ name: "none", labels: {} });
     fx.ignoreLabelFilter = true;
     const found = await findSandboxCubes(fx.client, fx.spaceId, "demo");
     assert.deepEqual(found.map((c) => c.id), ["cube_1"]);
-    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo" });
+    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() });
     assert.deepEqual(r.cubes, [{ id: "cube_1", action: "delete" }]);
     assert.equal(changes().length, 1, "only the Cube that carries the label was touched");
   });
 
   it("the Cubes up makes carry sandbox-id, and a second up finds its own Cube again", async () => {
     const first = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
-    assert.equal(fx.cubes.get(first.cubeId)?.labels["sandbox-id"], sandboxOwnerId(fx.spaceId, "demo", fx.privateKey));
+    assert.equal(fx.cubes.get(first.cubeId)?.labels["sandbox-id"], sandboxOwnerId(fx.spaceId, "demo", fx.privateKey, first.cubeId));
+    assert.equal(fx.cubes.get(first.cubeId)?.labels["sandbox-run"], undefined, "the run label is gone once the Cube is bound");
     const second = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
     assert.equal(second.created, false);
     assert.equal(second.cubeId, first.cubeId);
@@ -173,6 +200,49 @@ describe("two runs for one sandbox", () => {
     assert.equal(keys[0], keys[1]);
     assert.equal(fx.cubes.size, 1);
     assert.equal(both[0].cubeId, both[1].cubeId);
+    // Exactly one of the two made the Cube, whichever it was; the other found it, and nothing was deleted.
+    assert.deepEqual(both.map((r) => r.created).sort(), [false, true]);
+    assert.ok(!fx.requests.some((r) => r.method === "DELETE"));
+  });
+
+  it("a client clock far ahead of the API, or far behind, does not change which run made the Cube", async () => {
+    for (const offsetMs of [-3_600_000, 3_600_000]) {
+      fx.cubes.clear();
+      fx.createdAtOverride = new Date(Date.now() + offsetMs).toISOString();
+      const first = await sandboxUp(fx.client, upOptions({ spec: specOf({ name: `clock${offsetMs > 0 ? "a" : "b"}` }) }));
+      assert.equal(first.created, true, `a Cube this run made counts as made (API clock ${offsetMs} ms off)`);
+      const again = await sandboxUp(fx.client, upOptions({ spec: specOf({ name: `clock${offsetMs > 0 ? "a" : "b"}` }) }));
+      assert.equal(again.created, false);
+    }
+  });
+
+  it("a run whose create is answered with another run's Cube never deletes it when it fails", async () => {
+    const spec = specOf({ ready: "false", timeouts: { ready: "2s" }, create: "exit 7" });
+    const both = await Promise.allSettled([sandboxUp(fx.client, upOptions({ spec })), sandboxUp(fx.client, upOptions({ spec }))]);
+    const deleted = both.map((r) => (r.status === "rejected" && r.reason instanceof SandboxUpError ? r.reason.deleted : null));
+    // Whichever made it deletes it on failure; the other, which only adopted it, must say it did not.
+    assert.deepEqual(deleted.slice().sort(), [false, true]);
+    assert.equal(fx.requests.filter((r) => r.method === "DELETE").length, 1);
+  });
+
+  it("up deletes the Cube it made when it cannot bind it to its owner", async () => {
+    fx.failRelabel = true;
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf() })),
+      (err: unknown) => err instanceof SandboxUpError && err.phase === "create-cube" && err.deleted === true,
+    );
+    assert.equal(fx.requests.filter((r) => r.method === "DELETE").length, 1);
+    assert.deepEqual(fx.commands, [], "no login, so no secret was sent");
+  });
+
+  it("a Cube another run has made but not yet bound is waited for, and refused if it is never bound", async () => {
+    fx.addCube({ name: "demo", labels: { sandbox: "demo", "sandbox-run": "someone-elses-run" } });
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf({ secrets: ["TOKEN"] }), secretValues: { TOKEN: SECRET }, ownershipWaitMs: 150 })),
+      (err: unknown) => err instanceof SandboxUpError && err.phase === "find" && err.deleted === false,
+    );
+    assert.deepEqual(changes(), []);
+    assert.deepEqual(fx.commands, []);
   });
 
   it("send different keys for different requests", async () => {
@@ -186,7 +256,7 @@ describe("two runs for one sandbox", () => {
 
   it("up after down gets a new Cube, though the API would replay the old one for the same key", async () => {
     await sandboxUp(fx.client, upOptions({ spec: specOf() }));
-    await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo" });
+    await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() });
     const again = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
     assert.equal(again.created, true);
     assert.equal(again.cubeId, "cube_2");

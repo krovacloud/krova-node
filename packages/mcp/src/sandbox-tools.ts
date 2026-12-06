@@ -30,9 +30,10 @@ const NAME = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
  * The tools that log in with `KROVA_SSH_KEY_FILE`. `createServer` lists them only when a key is
  * configured, so a server that has none (the hosted `https://krova.cloud/mcp`, which passes
  * `createServer` an API credential and a Space and nothing else) does not advertise a tool it
- * could never run. `sandbox_down` and `sandbox_status` only call the REST API and are always listed.
+ * could never run. `sandbox_down` needs the key too, to prove that a Cube is the one `sandbox_up` made.
+ * `sandbox_status` only calls the REST API (and, with a key and a spec, checks ports) and is always listed.
  */
-export const SANDBOX_SSH_TOOL_NAMES: ReadonlySet<string> = new Set(["sandbox_up"]);
+export const SANDBOX_SSH_TOOL_NAMES: ReadonlySet<string> = new Set(["sandbox_up", "sandbox_down"]);
 
 function defineTool<Shape extends z.ZodRawShape>(def: {
   name: string;
@@ -140,7 +141,7 @@ export const SANDBOX_TOOLS: ToolDef[] = [
     name: "sandbox_down",
     title: "Delete a Sandbox",
     description:
-      "Delete the sandbox Cube found by its label sandbox=<name>, or power it off and keep it with stop: true. Nothing found is not an error. The delete is queued and cannot be undone: the Cube's disk is gone. A Cube with termination protection is never deleted or powered off, and when more than one Cube carries the label nothing is changed (the label can be set by hand on any Cube). When the server has an SSH key, a Cube that this key's sandbox_up did not make is left alone too. Calls only the Krova API.",
+      "Delete the sandbox Cube found by its label sandbox=<name>, or power it off and keep it with stop: true. Nothing found is not an error. The delete is queued and cannot be undone: the Cube's disk is gone. A Cube with termination protection is never deleted or powered off, and when more than one Cube carries the label nothing is changed (the label can be set by hand on any Cube). Only a Cube that this server's SSH key made with sandbox_up (the Cube carries an id that the key works out for that Cube) is acted on, so the tool needs KROVA_SSH_KEY_FILE and is not offered without it. Calls only the Krova API.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -148,13 +149,13 @@ export const SANDBOX_TOOLS: ToolDef[] = [
       stop: z.boolean().optional().describe("Power the Cube off and keep it, instead of deleting it."),
     },
     handler: async (client, args, ctx) => {
-      // With the server's key, only a Cube made with that key is taken; without one, the label is all there is.
-      const ssh = ctx.ssh?.keyFile ? loadKey(ctx) : undefined;
+      // Only a Cube made with the server's key is acted on. The label alone is no proof (it can be set by hand), so there is no way around the key here.
+      const ssh = loadKey(ctx);
       return (await sandboxSdk()).sandboxDown(client, {
         spaceId: spaceOf(args.spaceId, ctx),
         name: args.name,
         ...(args.stop ? { stop: true } : {}),
-        ...(ssh ? { ssh } : {}),
+        ssh,
       });
     },
   }),

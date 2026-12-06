@@ -249,6 +249,11 @@ export async function startSandboxFixture(): Promise<SandboxFixture> {
           hostKeys: [{ type: "ssh-ed25519", key: hostPair.public.trim().split(/\s+/)[1] as string }],
         });
       }
+      if (req.method === "PATCH" && sub === undefined) {
+        const patch = JSON.parse(body) as { labels?: Record<string, string> };
+        if (patch.labels !== undefined) cube.labels = { ...patch.labels };
+        return send(res, 200, { cube: wire(cube) });
+      }
       if (req.method === "DELETE" && sub === undefined) {
         cube.operation = "deleting";
         return send(res, 200, { success: true, cube: wire(cube) });

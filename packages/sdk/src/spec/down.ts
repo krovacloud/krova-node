@@ -2,7 +2,7 @@ import type { Cube, KrovaClient } from "../client.js";
 import { type CubeShell, connectCube, PortWaitTimeoutError } from "../ssh.js";
 import { maskSecrets } from "./secrets.js";
 import type { SandboxSpec } from "./types.js";
-import { checkReady, findSandboxCubes, isProtectedCube, SANDBOX_ID_LABEL, type SandboxSshKey, sandboxOwnerId } from "./up.js";
+import { checkReady, findSandboxCubes, isOwnedCube, isProtectedCube, SANDBOX_ID_LABEL, type SandboxSshKey } from "./up.js";
 
 export interface SandboxDownOptions {
   spaceId: string;
@@ -15,12 +15,18 @@ export interface SandboxDownOptions {
    */
   allMatching?: boolean;
   /**
-   * The SSH key `up` used. With it, a Cube without the `sandbox-id` label that this key's `up`
-   * puts on the Cubes it makes is left alone, because it was not made by this tool with this key.
-   * Without it `down` only has the label `sandbox=<name>` to go on, which anyone who may manage
-   * Cubes can set by hand.
+   * The SSH key `up` used. A Cube is acted on only when it carries the `sandbox-id` that this key
+   * works out for that Cube; any other Cube with the label is left alone, because it was not made
+   * by this tool with this key (the label `sandbox=<name>` can be set by hand, and a copied
+   * `sandbox-id` names another Cube). Required, unless `labelOnly` is set.
    */
   ssh?: Pick<SandboxSshKey, "privateKey">;
+  /**
+   * Act on the label alone, with no key to prove the Cube is this tool's. Only for a person who
+   * has looked at which Cube it is (the CLI's `--label-only`); never for a caller that takes the
+   * name from a model.
+   */
+  labelOnly?: boolean;
 }
 
 export interface SandboxDownResult {
@@ -34,7 +40,7 @@ export interface SandboxDownResult {
 
 /** `down` refused. Nothing was changed. */
 export class SandboxDownError extends Error {
-  readonly reason: "protected" | "not-owned" | "several";
+  readonly reason: "protected" | "not-owned" | "several" | "no-key";
   readonly cubeIds: string[];
   constructor(reason: SandboxDownError["reason"], cubeIds: string[], message: string) {
     super(message);
@@ -52,17 +58,24 @@ export class SandboxDownError extends Error {
  * The label is only a name, and anyone who may manage Cubes can put it on any Cube, so `down`
  * checks it again on each Cube and then refuses, changing nothing, when: a matching Cube has
  * termination protection (for delete and for `stop` alike); more than one Cube matches (unless
- * `allMatching`, which still never touches a protected one); or, with `ssh`, a matching Cube
- * lacks the `sandbox-id` label of the Cubes this key made.
+ * `allMatching`, which still never touches a protected one); or the only matching Cube does not
+ * carry the `sandbox-id` that `ssh` works out for it. Without `ssh` (and without `labelOnly`) it
+ * refuses at once.
  */
 export async function sandboxDown(krova: KrovaClient, options: SandboxDownOptions): Promise<SandboxDownResult> {
+  if (options.ssh === undefined && options.labelOnly !== true) {
+    throw new SandboxDownError(
+      "no-key",
+      [],
+      `sandbox down needs the SSH key that sandbox up used, to prove that a Cube labeled sandbox=${options.name} is the one up made (the label can be set by hand on any Cube). Nothing was changed. Give the key, or, if you have checked which Cube it is, act on the label alone.`,
+    );
+  }
   const found = await findSandboxCubes(krova, options.spaceId, options.name);
   const skipped: SandboxDownResult["skipped"] = [];
   const todo: Cube[] = [];
-  const ownerId = options.ssh ? sandboxOwnerId(options.spaceId, options.name, options.ssh.privateKey) : undefined;
   for (const cube of found) {
     if (isProtectedCube(cube)) skipped.push({ id: cube.id, reason: "protected" });
-    else if (ownerId !== undefined && cube.labels?.[SANDBOX_ID_LABEL] !== ownerId) skipped.push({ id: cube.id, reason: "not-owned" });
+    else if (options.ssh !== undefined && !isOwnedCube(cube, options.spaceId, options.name, options.ssh.privateKey)) skipped.push({ id: cube.id, reason: "not-owned" });
     else todo.push(cube);
   }
   if (found.length > 1 && !options.allMatching) {

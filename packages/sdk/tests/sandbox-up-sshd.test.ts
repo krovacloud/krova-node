@@ -84,7 +84,7 @@ describe("sandbox up against a real sshd", { skip: process.platform === "win32" 
     assert.equal(again.created, false);
     assert.equal(fx.cubes.size, 1);
     assert.equal(readFileSync(join(sshd.home, "start.count"), "utf8"), "s\n");
-    const down = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "real" });
+    const down = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "real", ssh: { privateKey: fx.privateKey } });
     assert.equal(down.found, 1);
   });
 });
