@@ -8,6 +8,7 @@ import type {
 } from "@krovacloud/sdk/ssh";
 import {
   assertPullPath,
+  compileExcludes,
   MAX_EXCLUDE_LENGTH,
   MAX_EXCLUDE_PATTERNS,
   runJob as sdkRunJob,
@@ -51,6 +52,9 @@ export interface SyncToolOutput {
   deletedCount: number;
   deleted: string[];
   skippedSymlinks: number;
+  /** Push: symlinks not sent. Pull: files the name rules refused to write. The first 100, each with a reason. */
+  skipped: { path: string; reason: string }[];
+  skippedCount: number;
 }
 
 const SYNC_DESCRIPTION =
@@ -64,7 +68,9 @@ function describe(result: SyncResult): SyncToolOutput {
     unchanged: result.unchanged,
     deletedCount: result.deleted.length,
     deleted: result.deleted.slice(0, MAX_LISTED_FILES),
-    skippedSymlinks: result.skipped.length,
+    skippedSymlinks: result.direction === "push" ? result.skipped.length : 0,
+    skipped: result.skippedWhy.slice(0, MAX_LISTED_FILES),
+    skippedCount: result.skippedWhy.length,
   };
 }
 
@@ -85,6 +91,17 @@ export function krovaSyncTool(options: KrovaSyncToolOptions): Tool<SyncToolInput
       exclude: z
         .array(z.string().min(1).max(MAX_EXCLUDE_LENGTH))
         .max(MAX_EXCLUDE_PATTERNS)
+        .superRefine((patterns, ctx) => {
+          // The engine's own limits (characters in all, `**` in a pattern), so a bad list is refused with the input.
+          try {
+            compileExcludes(patterns);
+          } catch (err) {
+            ctx.addIssue({
+              code: "custom",
+              message: err instanceof Error ? err.message : String(err),
+            });
+          }
+        })
         .optional()
         .describe("Globs to leave out, such as `*.log` or `build/`."),
       pull: z

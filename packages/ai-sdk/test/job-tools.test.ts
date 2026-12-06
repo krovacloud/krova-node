@@ -27,6 +27,7 @@ const pushResult = (over: Partial<SyncResult> = {}): SyncResult => ({
   unchanged: 2,
   deleted: [],
   skipped: [],
+  skippedWhy: [],
   source: "git",
   ...over,
 });
@@ -61,7 +62,35 @@ test("krova_sync: the developer fixes the folders, the model picks delete, exclu
     deletedCount: 0,
     deleted: [],
     skippedSymlinks: 0,
+    skipped: [],
+    skippedCount: 0,
   });
+});
+
+test("krova_sync: a pull reports what the name rules left out, with a reason", async () => {
+  const { shell } = fakeSyncShell(
+    pushResult({
+      direction: "pull",
+      transferred: ["out/ok.txt"],
+      skipped: ["out/.git/config"],
+      skippedWhy: [
+        {
+          path: "out/.git/config",
+          reason: "a name that is, or can mean, .git, which a pull never writes",
+        },
+      ],
+    }),
+  );
+  const t = krovaSyncTool({ shell, localDir: "/proj", remotePath: "app" });
+  const out = await exec(t, { pull: ["out"] });
+  assert.equal(out.skippedCount, 1);
+  assert.equal(out.skippedSymlinks, 0);
+  assert.deepEqual(out.skipped, [
+    {
+      path: "out/.git/config",
+      reason: "a name that is, or can mean, .git, which a pull never writes",
+    },
+  ]);
 });
 
 test("krova_sync: a pull is sent as pull, and the input cannot name a local or remote folder", async () => {
@@ -142,6 +171,21 @@ test("krova_sync: the schema caps the number and length of exclude globs and pul
   assert.equal(schema.properties.pull?.maxItems, 64);
   assert.ok(schema.properties.pull?.items?.maxLength);
   assert.equal("maxDeletes" in schema.properties, false, "the model cannot raise the delete limit");
+});
+
+test("krova_sync: the schema refuses exclude lists the engine would refuse (** count, total characters)", async () => {
+  const t = krovaSyncTool({ shell: fakeSyncShell().shell, localDir: "/p", remotePath: "a" });
+  const schema = asSchema(t.inputSchema);
+  assert.ok(schema.validate, "the schema can validate");
+  const ok = async (exclude: string[]) => (await schema.validate?.({ exclude }))?.success;
+  assert.equal(await ok([`${"**/".repeat(8)}x`]), true);
+  assert.equal(await ok([`${"**/".repeat(85)}x`]), false, "85 ** in one pattern");
+  assert.equal(
+    await ok(Array.from({ length: 17 }, () => "a".repeat(256))),
+    false,
+    "more than 4096 characters in all",
+  );
+  assert.equal(await ok(Array.from({ length: 16 }, () => "a".repeat(256))), true);
 });
 
 test("krova_run_job: runs the command with the developer's spec and the model's pull, env and timeout", async () => {

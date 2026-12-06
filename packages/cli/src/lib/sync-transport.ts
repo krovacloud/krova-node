@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 
-import { type SyncExecResult, type SyncTransport, writeLocalFile } from "@krovacloud/sdk/ssh";
+import { isUnderPullPath, type SyncExecResult, type SyncTransport, writeLocalFile } from "@krovacloud/sdk/ssh";
 
 import { buildSSHArgs, type SshInfo } from "./ssh.js";
 
@@ -98,11 +98,16 @@ function fail(what: string, r: Finished): never {
 /**
  * What rsync left in a fresh staging folder during a pull. The Cube is the sender and is not
  * trusted: it can add a symlink, a device, a file nobody asked for, or a `.git`. Only regular
- * files whose path is in `requested` (and the folders above them) are accepted; anything else
- * is an error and nothing from this pull is kept. Returns each file with its permission bits.
+ * files that are in `files` (the list the engine took from the Cube) AND equal to or under a
+ * path the caller `requested` are accepted, so a lying Cube cannot widen the list; anything
+ * else is an error and nothing from this pull is kept. Returns each file with its permission bits.
  */
-export function readStagedPull(staging: string, requested: readonly string[]): { rel: string; mode: number }[] {
-  const allowed = new Set(requested);
+export function readStagedPull(
+  staging: string,
+  files: readonly string[],
+  requested: readonly string[],
+): { rel: string; mode: number }[] {
+  const allowed = new Set(files);
   const found: { rel: string; mode: number }[] = [];
   const visit = (rel: string): void => {
     for (const entry of readdirSync(join(staging, rel))) {
@@ -112,7 +117,7 @@ export function readStagedPull(staging: string, requested: readonly string[]): {
         visit(next);
       } else if (!info.isFile()) {
         throw new Error(`The Cube sent ${JSON.stringify(next)}, which is not a regular file. Nothing was copied.`);
-      } else if (!allowed.has(next)) {
+      } else if (!allowed.has(next) || !isUnderPullPath(next, requested)) {
         throw new Error(`The Cube sent ${JSON.stringify(next)}, which was not asked for. Nothing was copied.`);
       } else {
         found.push({ rel: next, mode: info.mode & 0o777 });
@@ -232,7 +237,7 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
      * is read with `cat` over ssh: no archive is ever unpacked here, so there is no link or
      * hard link or absolute name to be careful about.
      */
-    async pull(remoteRoot, localRoot, files) {
+    async pull(remoteRoot, localRoot, files, requested) {
       const staging = mkdtempSync(join(tmpdir(), "krova-pull-"));
       try {
         try {
@@ -257,7 +262,7 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
             `${files.join("\0")}\0`,
           );
           if (r.code === 0) {
-            for (const { rel, mode } of readStagedPull(staging, files)) {
+            for (const { rel, mode } of readStagedPull(staging, files, requested)) {
               await writeLocalFile(localRoot, rel, createReadStream(join(staging, rel)), { mode });
             }
             return;
