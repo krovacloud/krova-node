@@ -42,9 +42,15 @@ export {
   assertPullPath,
   assertRemoteRoot,
   compileExcludes,
+  DEFAULT_MAX_DELETES,
   listLocalFiles,
   type LocalFiles,
+  MAX_EXCLUDE_LENGTH,
+  MAX_EXCLUDE_PATTERNS,
+  PULL_BLOCKED,
+  pullBlockedSegment,
   shellSyncTransport,
+  writeLocalFile,
   type SyncExecResult,
   SyncError,
   type SyncOptions,
@@ -760,6 +766,38 @@ function sftpError(action: string, path: string, err: Error): SshError {
   return new SshError(`Cannot ${action} ${path}: ${why}.`);
 }
 
+/** Read a directory with `opendir` and `readdir` batches, stopping at `limit` real entries (`.` and `..` do not count). */
+async function readDirectoryUpTo(
+  sftp: SFTPWrapper,
+  remotePath: string,
+  limit: number,
+): Promise<FileEntryWithStats[]> {
+  const handle = await new Promise<Buffer>((resolve, reject) => {
+    sftp.opendir(remotePath, (err, h) => (err ? reject(sftpError("list", remotePath, err)) : resolve(h)));
+  });
+  const found: FileEntryWithStats[] = [];
+  try {
+    while (found.length < limit) {
+      const batch = await new Promise<FileEntryWithStats[] | false>((resolve, reject) => {
+        sftp.readdir(handle, (err, list) => {
+          // SFTP status 1 is EOF: the whole directory has been read.
+          if (err && (err as { code?: unknown }).code === 1) return resolve(false);
+          return err ? reject(sftpError("list", remotePath, err)) : resolve(list);
+        });
+      });
+      if (batch === false) break;
+      for (const e of batch) {
+        if (e.filename === "." || e.filename === "..") continue;
+        found.push(e);
+        if (found.length >= limit) break;
+      }
+    }
+  } finally {
+    await new Promise<void>((resolve) => sftp.close(handle, () => resolve()));
+  }
+  return found;
+}
+
 /** File transfer over the connection's SFTP subsystem. Remote paths are literal: `~` and `$VAR` are not expanded. */
 export class CubeFiles {
   readonly #sftp: () => Promise<SFTPWrapper>;
@@ -827,15 +865,29 @@ export class CubeFiles {
     });
   }
 
-  /** The entries of the directory `remotePath`, sorted by name, without `.` and `..`. A symlink is reported as a symlink, not as its target. */
-  async list(remotePath: string): Promise<FileInfo[]> {
+  /**
+   * The entries of the directory `remotePath`, sorted by name, without `.` and `..`. A symlink is
+   * reported as a symlink, not as its target. With `maxEntries` the directory is read a batch at a
+   * time and reading stops once that many entries are in hand, so a directory of millions of
+   * files costs a bounded amount of memory. The result is then the first `maxEntries` entries the
+   * Cube returned (sorted among themselves), not the first by name; ask for one more than you
+   * show to learn whether there were more.
+   */
+  async list(remotePath: string, options: { maxEntries?: number } = {}): Promise<FileInfo[]> {
     assertRemotePath(remotePath);
+    const { maxEntries } = options;
+    if (maxEntries !== undefined && !(Number.isSafeInteger(maxEntries) && maxEntries > 0)) {
+      throw new TypeError("maxEntries must be a positive whole number.");
+    }
     const sftp = await this.#sftp();
-    const entries = await new Promise<FileEntryWithStats[]>((resolve, reject) => {
-      sftp.readdir(remotePath, (err, list) =>
-        err ? reject(sftpError("list", remotePath, err)) : resolve(list),
-      );
-    });
+    const entries =
+      maxEntries === undefined
+        ? await new Promise<FileEntryWithStats[]>((resolve, reject) => {
+            sftp.readdir(remotePath, (err, list) =>
+              err ? reject(sftpError("list", remotePath, err)) : resolve(list),
+            );
+          })
+        : await readDirectoryUpTo(sftp, remotePath, maxEntries);
     return entries
       .filter((e) => e.filename !== "." && e.filename !== "..")
       .map((e) => fileInfo(e.filename, e.attrs))

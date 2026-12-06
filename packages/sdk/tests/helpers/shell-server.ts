@@ -84,6 +84,9 @@ const TOOLS = [
   "uname",
   "hostname",
   "timeout",
+  // For sync: file lists and hashes.
+  "find",
+  "xargs",
 ];
 
 function findOnPath(name: string): string | undefined {

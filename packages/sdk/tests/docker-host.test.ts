@@ -34,6 +34,7 @@ describe("buildDockerHost", () => {
         "  IdentitiesOnly yes",
         '  UserKnownHostsFile "/home/me/.config/krova/docker/known_hosts"',
         "  StrictHostKeyChecking yes",
+        "  ForwardAgent no",
         "",
       ].join("\n"),
     );
@@ -95,7 +96,8 @@ describe("buildDockerHost", () => {
 
   test("a custom alias is checked; the default is built from the Cube id", () => {
     assert.equal(buildDockerHost(info, "x", { ...base, alias: "krova-web" }).alias, "krova-web");
-    for (const a of ["", "-x", "a b", "a\nb", "A", "a".repeat(64)]) {
+    // An alias is a Host pattern in the user's ssh config: it must always start with krova-.
+    for (const a of ["", "-x", "a b", "a\nb", "A", "a".repeat(64), "web", "a", "krova-", "krova--x", "krovaweb", "krova-A", "krova-a".padEnd(64, "a")]) {
       assert.throws(() => buildDockerHost(info, "x", { ...base, alias: a }), TypeError, a);
     }
   });
@@ -110,7 +112,7 @@ describe("defaultDockerAlias", () => {
   test("always fits the alias rules, however long or odd the id", () => {
     for (const id of ["a".repeat(200), "__x__", "X Y/Z", "", "ünï"]) {
       const alias = defaultDockerAlias(id);
-      assert.match(alias, /^[a-z0-9][a-z0-9-]{0,62}$/, JSON.stringify(id));
+      assert.match(alias, /^krova-[a-z0-9][a-z0-9-]{0,56}$/, JSON.stringify(id));
       assert.doesNotThrow(() => buildDockerHost(info, id, base), JSON.stringify(id));
     }
   });

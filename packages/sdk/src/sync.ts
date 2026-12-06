@@ -26,11 +26,12 @@
  * Nothing here is a REST call: the bytes travel over the Cube's own SSH.
  */
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { join, resolve as resolvePath } from "node:path";
 import { posix } from "node:path";
+import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { RunOptions, RunResult, SpawnedCommand, SpawnOptions } from "./ssh.js";
 
@@ -42,6 +43,9 @@ export class SyncError extends Error {
   }
 }
 
+/** How many files one `delete` may remove unless `maxDeletes` says otherwise. */
+export const DEFAULT_MAX_DELETES = 200;
+
 export interface SyncOptions {
   /**
    * Glob patterns to leave out. A pattern without a slash matches that name at any depth
@@ -52,6 +56,12 @@ export interface SyncOptions {
   exclude?: readonly string[];
   /** Remove files on the Cube that are not in the local list. See the rules above. */
   delete?: boolean;
+  /**
+   * With `delete`: refuse, before sending or removing anything, when more than this many files
+   * would be deleted. Default {@link DEFAULT_MAX_DELETES}; `Infinity` turns the limit off. A
+   * `delete` is also refused when the local folder has no files to send.
+   */
+  maxDeletes?: number;
   /**
    * Switch to pulling: copy these files or folders (relative to the remote folder) from the
    * Cube into `localDir`. Pushes nothing, deletes nothing, and refuses `delete`.
@@ -99,29 +109,84 @@ function q(arg: string): string {
 // Exclude patterns
 // ---------------------------------------------------------------------------
 
-function globToRegexSource(glob: string): string {
-  let out = "";
+/** At most this many exclude patterns, each at most this many characters. */
+export const MAX_EXCLUDE_PATTERNS = 64;
+export const MAX_EXCLUDE_LENGTH = 256;
+
+interface GlobEdge {
+  /** `null` is an edge that consumes nothing. */
+  test: ((ch: string) => boolean) | null;
+  to: number;
+}
+
+const notSlash = (ch: string) => ch !== "/";
+const anyChar = () => true;
+const isSlash = (ch: string) => ch === "/";
+
+/**
+ * A glob as a small automaton, run over the text one character at a time with the set of states
+ * it can be in. Time is the text length times the pattern length, whatever the pattern holds:
+ * no backtracking, so a pattern such as `**a**a**a**b` cannot make a match take minutes.
+ *
+ * `*` is any run without `/`, `**` any run, `**` and `/` together an optional run of folders,
+ * `?` one character that is not `/`. Everything else is itself.
+ */
+function compileGlob(glob: string): (text: string) => boolean {
+  const edges: GlobEdge[][] = [[]];
+  const node = (): number => edges.push([]) - 1;
+  let cur = 0;
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i] as string;
     if (c === "*") {
-      if (glob[i + 1] === "*") {
-        if (glob[i + 2] === "/") {
-          out += "(?:.*/)?";
-          i += 2;
-        } else {
-          out += ".*";
-          i += 1;
-        }
+      const double = glob[i + 1] === "*";
+      if (double && glob[i + 2] === "/") {
+        // (?:.*/)?
+        const loop = node();
+        const after = node();
+        (edges[cur] as GlobEdge[]).push({ test: null, to: after }, { test: null, to: loop });
+        (edges[loop] as GlobEdge[]).push({ test: anyChar, to: loop }, { test: isSlash, to: after });
+        cur = after;
+        i += 2;
       } else {
-        out += "[^/]*";
+        const next = node();
+        (edges[cur] as GlobEdge[]).push({ test: null, to: next });
+        (edges[next] as GlobEdge[]).push({ test: double ? anyChar : notSlash, to: next });
+        cur = next;
+        if (double) i += 1;
       }
-    } else if (c === "?") {
-      out += "[^/]";
     } else {
-      out += c.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+      const next = node();
+      (edges[cur] as GlobEdge[]).push({ test: c === "?" ? notSlash : (ch) => ch === c, to: next });
+      cur = next;
     }
   }
-  return out;
+  const accept = cur;
+  const close = (set: Set<number>): Set<number> => {
+    const stack = [...set];
+    while (stack.length > 0) {
+      const s = stack.pop() as number;
+      for (const e of edges[s] as GlobEdge[]) {
+        if (e.test === null && !set.has(e.to)) {
+          set.add(e.to);
+          stack.push(e.to);
+        }
+      }
+    }
+    return set;
+  };
+  return (text) => {
+    let active = close(new Set([0]));
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i] as string;
+      const next = new Set<number>();
+      for (const s of active) {
+        for (const e of edges[s] as GlobEdge[]) if (e.test !== null && e.test(ch)) next.add(e.to);
+      }
+      if (next.size === 0) return false;
+      active = close(next);
+    }
+    return active.has(accept);
+  };
 }
 
 /**
@@ -129,9 +194,15 @@ function globToRegexSource(glob: string): string {
  * path is excluded when the pattern matches it or any directory above it.
  */
 export function compileExcludes(patterns: readonly string[]): (relPath: string) => boolean {
+  if (patterns.length > MAX_EXCLUDE_PATTERNS) {
+    throw new TypeError(`Give at most ${MAX_EXCLUDE_PATTERNS} exclude patterns.`);
+  }
   const rules = patterns.map((raw) => {
     if (typeof raw !== "string" || raw.trim() === "") {
       throw new TypeError("An exclude pattern cannot be empty.");
+    }
+    if (raw.length > MAX_EXCLUDE_LENGTH) {
+      throw new TypeError(`An exclude pattern can have at most ${MAX_EXCLUDE_LENGTH} characters.`);
     }
     if (raw.includes("\0")) throw new TypeError("An exclude pattern cannot contain a NUL byte.");
     if (raw.startsWith("!")) {
@@ -144,7 +215,7 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
     if (leadingSlash) p = p.replace(/^\/+/, "");
     if (p === "") throw new TypeError("An exclude pattern cannot be empty.");
     const anchored = leadingSlash || p.includes("/");
-    return { dirOnly, anchored, re: new RegExp(`^${globToRegexSource(p)}$`) };
+    return { dirOnly, anchored, matches: compileGlob(p) };
   });
   return (relPath) => {
     const segments = relPath.split("/");
@@ -153,11 +224,11 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
       const last = rule.dirOnly ? segments.length - 1 : segments.length;
       if (rule.anchored) {
         for (let n = 1; n <= last; n++) {
-          if (rule.re.test(segments.slice(0, n).join("/"))) return true;
+          if (rule.matches(segments.slice(0, n).join("/"))) return true;
         }
       } else {
         for (let n = 0; n < last; n++) {
-          if (rule.re.test(segments[n] as string)) return true;
+          if (rule.matches(segments[n] as string)) return true;
         }
       }
     }
@@ -230,12 +301,40 @@ export function assertPullPath(path: string): string {
   if (clean === ".") {
     throw new SyncError("A pull path cannot be the whole remote folder. Name the files or folders to copy back.");
   }
+  if (pullBlockedSegment(clean) !== undefined) {
+    throw new SyncError(
+      `Cannot pull ${JSON.stringify(path)}: a path with ${PULL_BLOCKED.join(", ")} in it is never copied back to this machine.`,
+    );
+  }
   return clean;
 }
 
-/** True for a clean relative `/`-separated path with no `.`, `..` or empty segment. */
+/**
+ * Names that can make a local program run code the Cube chose: a `.git` folder (config and hooks),
+ * `.husky` and `.vscode` (hooks and tasks), `.envrc` (direnv) and `node_modules` (install scripts,
+ * and a place a build trusts). A pull never writes anything under them, however deep.
+ */
+export const PULL_BLOCKED: readonly string[] = [".git", "node_modules", ".husky", ".vscode", ".envrc"];
+
+// Characters some file systems drop from a name (zero-width and bidirectional marks), so a name
+// with one in it can be the same folder as `.git` there.
+const IGNORABLE_IN_NAMES = new RegExp("[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u206a-\\u206f\\ufeff]", "g");
+
+/** The first blocked folder or file name in a `/`-separated path, in any case, or `undefined`. */
+export function pullBlockedSegment(relPath: string): string | undefined {
+  for (const segment of relPath.split(/[\\/]/)) {
+    // Case-insensitive file systems, trailing dots and spaces (Windows), and the 8.3 name of .git.
+    const s = segment.replace(IGNORABLE_IN_NAMES, "").toLowerCase().replace(/[. ]+$/, "");
+    if (s === "git~1") return ".git";
+    const hit = PULL_BLOCKED.find((b) => b === s);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/** True for a clean relative `/`-separated path with no `.`, `..`, empty or backslash segment. */
 function isCleanRelative(path: string): boolean {
-  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
+  if (path === "" || path.startsWith("/") || path.includes("\0") || path.includes("\\")) return false;
   return path.split("/").every((s) => s !== "" && s !== "." && s !== "..");
 }
 
@@ -251,9 +350,51 @@ export interface LocalFiles {
   source: "git" | "walk";
 }
 
+/**
+ * The folder being synced can hold a `.git` whose config this program did not write (it may have
+ * come from a Cube, a download or a teammate), and git runs some commands that config names.
+ * Command-line `-c` beats the repository's config, so every setting that starts a program is
+ * switched off for the calls made here: the file system monitor (`core.fsmonitor`, a command
+ * that runs on `ls-files`), hooks, the ssh command, the pager, the askpass helper and external
+ * diff. `ls-files` and `check-ignore` run no filter, textconv or credential helper. The
+ * environment drops the variables that name a program as well.
+ */
+const GIT_NEUTRAL_CONFIG = [
+  "-c", "core.fsmonitor=false",
+  "-c", "core.hooksPath=/dev/null",
+  "-c", "core.sshCommand=",
+  "-c", "core.pager=cat",
+  "-c", "core.askPass=",
+  "-c", "core.editor=true",
+  "-c", "diff.external=",
+  "-c", "protocol.allow=never",
+  "-c", "gc.auto=0",
+];
+
+function gitEnvironment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_OPTIONAL_LOCKS: "0" };
+  for (const name of [
+    "GIT_EXTERNAL_DIFF",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_EDITOR",
+    "GIT_PROXY_COMMAND",
+    "GIT_CONFIG_PARAMETERS",
+  ]) {
+    delete env[name];
+  }
+  return env;
+}
+
 function runGit(cwd: string, args: string[], stdin?: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("git", [...GIT_NEUTRAL_CONFIG, ...args], {
+      cwd,
+      env: gitEnvironment(),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on("data", (c: Buffer) => out.push(c));
@@ -439,11 +580,32 @@ async function pushDirectory(
 ): Promise<SyncResult> {
   const root = assertRemoteRoot(remotePath);
   if (options.delete) assertDeleteTarget(root);
+  const maxDeletes = options.maxDeletes ?? DEFAULT_MAX_DELETES;
+  if (!(maxDeletes === Number.POSITIVE_INFINITY || (Number.isInteger(maxDeletes) && maxDeletes >= 0))) {
+    throw new SyncError("maxDeletes must be a whole number of 0 or more, or Infinity.");
+  }
   const excluded = compileExcludes(options.exclude ?? []);
   const local = await listLocalFiles(localDir, excluded);
   const localRoot = resolvePath(localDir);
+  // A wrong or empty local folder would otherwise make `delete` empty the Cube folder.
+  if (options.delete && local.files.length === 0) {
+    throw new SyncError(
+      "Refusing to delete: the local folder has nothing to send (no files, or all of them excluded or ignored), so every file on the Cube folder would be removed. Check the folder, or leave out delete.",
+    );
+  }
 
   must(await transport.exec(`mkdir -p -- ${q(root)}`), `create ${root} on the Cube`);
+
+  // Decide what to delete before sending or removing anything, so a refusal changes nothing.
+  let deleted: string[] = [];
+  if (options.delete) {
+    deleted = await deleteCandidates(transport, root, localRoot, local, excluded);
+    if (deleted.length > maxDeletes) {
+      throw new SyncError(
+        `Refusing to delete ${deleted.length} files on the Cube: that is more than maxDeletes (${maxDeletes}). Check that the local folder and the Cube folder are the ones you mean, then raise maxDeletes.`,
+      );
+    }
+  }
 
   const remote = await remoteHashes(transport, root, local.files);
   const changed: string[] = [];
@@ -455,15 +617,11 @@ async function pushDirectory(
 
   if (changed.length > 0) await transport.push(root, localRoot, changed);
 
-  let deleted: string[] = [];
-  if (options.delete) {
-    deleted = await deleteCandidates(transport, root, localRoot, local, excluded);
-    if (deleted.length > 0) {
-      must(
-        await transport.exec("xargs -0 -r rm -f --", { cwd: root, stdin: `${deleted.join("\0")}\0` }),
-        "delete the extra files on the Cube",
-      );
-    }
+  if (deleted.length > 0) {
+    must(
+      await transport.exec("xargs -0 -r rm -f --", { cwd: root, stdin: `${deleted.join("\0")}\0` }),
+      "delete the extra files on the Cube",
+    );
   }
 
   return {
@@ -489,13 +647,103 @@ async function pullPaths(
     await transport.exec(`find ${wanted.map((p) => q(`./${p}`)).join(" ")} -type f -print0`, { cwd: root }),
     `find ${wanted.join(", ")} on the Cube`,
   );
+  // What the Cube lists is not trusted: a pulled folder can hold a `.git` with a config that runs
+  // a command, hooks, or a link. Only plain relative names that are not blocked come back.
   const files = [...new Set(out.split("\0").filter(Boolean).map((p) => p.replace(/^\.\//, "")))]
-    .filter((p) => isCleanRelative(p))
+    .filter((p) => isCleanRelative(p) && pullBlockedSegment(p) === undefined)
     .sort();
   const localRoot = resolvePath(localDir);
   await mkdir(localRoot, { recursive: true });
   if (files.length > 0) await transport.pull(root, localRoot, files);
   return { direction: "pull", transferred: files, unchanged: 0, deleted: [], skipped: [], source: undefined };
+}
+
+/**
+ * Make sure every folder above `rel` exists under `localRoot` as a real folder, creating the
+ * missing ones one at a time, and return the folder that holds the file. A symbolic link (or
+ * anything that is not a folder) in the way is refused, so a link already sitting in the local
+ * folder cannot send a pulled file somewhere else. `localRoot` itself is the caller's choice and
+ * may be a link.
+ */
+async function ensureLocalFolder(localRoot: string, rel: string): Promise<string> {
+  const segments = rel.split("/");
+  let dir = localRoot;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const next = join(dir, segments[i] as string);
+    const shown = segments.slice(0, i + 1).join("/");
+    let info = await lstat(next).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return undefined;
+      throw err;
+    });
+    if (info === undefined) {
+      await mkdir(next).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== "EEXIST") throw err;
+      });
+      info = await lstat(next);
+    }
+    if (info.isSymbolicLink()) {
+      throw new SyncError(`Cannot write ${rel}: ${shown} is a symbolic link in the local folder, and a pull does not follow links.`);
+    }
+    if (!info.isDirectory()) {
+      throw new SyncError(`Cannot write ${rel}: ${shown} is not a folder in the local folder.`);
+    }
+    dir = next;
+  }
+  return dir;
+}
+
+/**
+ * Write `source` to `rel` under `localRoot` without ever touching the file that is there until
+ * the whole copy has arrived: the bytes go to a new file next to it (created with `wx`, so it
+ * cannot be a link or an existing file), and only a finished copy is renamed over the target.
+ * A failed copy removes its own temporary file and leaves the old file alone. A link at the
+ * target is replaced, not followed; a folder at the target is an error. `beforeCommit` runs
+ * after the last byte and before the rename; throw from it to cancel. `mode` is the permission
+ * bits of a new file (default 0o666, less the process umask).
+ */
+export async function writeLocalFile(
+  localRoot: string,
+  rel: string,
+  source: Readable,
+  options: { beforeCommit?: () => Promise<void>; mode?: number } = {},
+): Promise<void> {
+  const { beforeCommit, mode = 0o666 } = options;
+  // A refusal below can happen before anything reads `source`; an error on it then has nobody
+  // to report to, and must not become an unhandled one.
+  source.on("error", () => {});
+  try {
+    if (!isCleanRelative(rel)) throw new SyncError(`Cannot write ${JSON.stringify(rel)}: not a plain relative path.`);
+    await writeLocalFileChecked(localRoot, rel, source, beforeCommit, mode);
+  } catch (err) {
+    source.destroy();
+    throw err;
+  }
+}
+
+async function writeLocalFileChecked(
+  localRoot: string,
+  rel: string,
+  source: Readable,
+  beforeCommit: (() => Promise<void>) | undefined,
+  mode: number,
+): Promise<void> {
+  const dir = await ensureLocalFolder(localRoot, rel);
+  const target = join(dir, rel.split("/").at(-1) as string);
+  const temp = join(dir, `.krova-pull-${randomBytes(8).toString("hex")}.tmp`);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(temp, "wx", mode & 0o777);
+    await pipeline(source, handle.createWriteStream());
+    handle = undefined; // the stream closed it
+    if (beforeCommit) await beforeCommit();
+    const existing = await lstat(target).catch(() => undefined);
+    if (existing?.isDirectory()) throw new SyncError(`Cannot write ${rel}: a folder with that name is in the way.`);
+    await rename(temp, target);
+  } catch (err) {
+    await handle?.close().catch(() => {});
+    await rm(temp, { force: true });
+    throw err;
+  }
 }
 
 /** Run a sync over `transport`. See the file header for what it does. */
@@ -552,22 +800,22 @@ export function shellSyncTransport(shell: SyncShell): SyncTransport {
 
     async pull(remoteRoot, localRoot, files) {
       await mapPool(files, TRANSFER_CONCURRENCY, async (rel) => {
-        const abs = join(localRoot, ...rel.split("/"));
-        await mkdir(dirname(abs), { recursive: true });
         const cmd = await shell.spawn(["cat", "--", `./${rel}`], { cwd: remoteRoot });
         const errChunks: Buffer[] = [];
         cmd.stderr.on("data", (c: Buffer) => errChunks.push(c));
-        try {
-          await pipeline(cmd.stdout, createWriteStream(abs));
-          const end = await cmd.wait();
-          if (end.exitCode !== 0) {
-            const why = Buffer.concat(errChunks).toString("utf8").trim() || `exit code ${end.exitCode}`;
-            throw new SyncError(`Could not copy ${rel} back: ${why}`);
-          }
-        } catch (err) {
-          await rm(abs, { force: true });
+        // The file that is already here is only replaced by a complete copy of a command that succeeded.
+        await writeLocalFile(localRoot, rel, cmd.stdout, {
+          beforeCommit: async () => {
+            const end = await cmd.wait();
+            if (end.exitCode !== 0) {
+              const why = Buffer.concat(errChunks).toString("utf8").trim() || `exit code ${end.exitCode}`;
+              throw new SyncError(`Could not copy ${rel} back: ${why}`);
+            }
+          },
+        }).catch((err) => {
+          cmd.kill();
           throw err;
-        }
+        });
       });
     },
   };

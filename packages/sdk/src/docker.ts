@@ -40,7 +40,7 @@ export interface DockerHostOptions {
   knownHostsFile: string;
   /** Private key file for the entry. Without it, ssh picks a key itself (agent, default files). */
   identityFile?: string;
-  /** Host alias in the entry and in the URL: 1 to 63 of `a-z`, `0-9`, `-`, not starting with `-`. Default `krova-<cube id>`. */
+  /** Host alias in the entry and in the URL: `krova-` and then 1 to 57 of `a-z`, `0-9`, `-`. Default `krova-<cube id>`. */
   alias?: string;
 }
 
@@ -57,7 +57,9 @@ export interface DockerHost {
   knownHosts: string;
 }
 
-const ALIAS = /^[a-z0-9][a-z0-9-]{0,62}$/;
+// Always `krova-...`: the alias is a `Host` pattern in the user's ssh config, so a bare `a` or a
+// name that matches another host of theirs must never be possible.
+const ALIAS = /^krova-[a-z0-9][a-z0-9-]{0,56}$/;
 const DNS_NAME =
   /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
@@ -84,7 +86,7 @@ export function defaultDockerAlias(cubeId: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `krova-${slug}`.slice(0, 63).replace(/-+$/, "");
+  return `krova-${slug === "" ? "cube" : slug}`.slice(0, 63).replace(/-+$/, "");
 }
 
 /**
@@ -100,7 +102,7 @@ export function buildDockerHost(
   const alias = options.alias ?? defaultDockerAlias(cubeId);
   if (typeof alias !== "string" || !ALIAS.test(alias)) {
     throw new TypeError(
-      "alias must be 1 to 63 characters of a-z, 0-9 and -, and not start with -.",
+      "alias must start with krova- and then have 1 to 57 characters of a-z, 0-9 and -.",
     );
   }
   assertConfigPath("knownHostsFile", options.knownHostsFile);
@@ -142,6 +144,8 @@ export function buildDockerHost(
       : [`  IdentityFile "${options.identityFile}"`, "  IdentitiesOnly yes"]),
     `  UserKnownHostsFile "${options.knownHostsFile}"`,
     "  StrictHostKeyChecking yes",
+    // The Docker engine on a Cube must never see the user's ssh agent.
+    "  ForwardAgent no",
   ];
   const url = `ssh://${alias}`;
   return { alias, url, env: `DOCKER_HOST=${url}`, sshConfig: `${lines.join("\n")}\n`, knownHosts };

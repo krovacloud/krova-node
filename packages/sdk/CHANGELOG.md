@@ -7,6 +7,17 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 ## 0.8.0 (unreleased)
 
+### Security
+
+Found in a review of the sync engine, which treats the Cube as hostile:
+
+- A pull never writes anything under `.git`, `node_modules`, `.husky`, `.vscode` or `.envrc`, at any depth and in any letter case (`PULL_BLOCKED`, `pullBlockedSegment`). A pull path through them is refused before any command runs, and files the Cube returns under them are dropped. Before, a pulled folder could bring a `.git/config` whose `core.fsmonitor` command a later `git ls-files` on that folder would run.
+- Every local `git` call (`ls-files`, `check-ignore`) runs with `core.fsmonitor`, hooks, the ssh command, the pager, the askpass helper and external diff switched off on the command line, and with the environment variables that name a program removed.
+- A pull no longer follows a symbolic link in the local folder. Each folder from the root to the file is checked with `lstat` and a link is refused; the bytes go to a new file made with the `wx` flag next to the target and a finished copy is renamed over it (`writeLocalFile`, exported). A copy that fails leaves the file that was there (it used to be truncated, then deleted).
+- `exclude` globs are matched by a linear-time automaton, not a regular expression: `**a` repeated 14 times with `**b` used to take about 4 seconds on a 30-character path. At most 64 patterns of 256 characters (`MAX_EXCLUDE_PATTERNS`, `MAX_EXCLUDE_LENGTH`).
+- `delete` is refused when the local folder has no files to send, and when more than `maxDeletes` files would be removed (new option, default 200, `Infinity` turns it off). Both are decided before anything is sent or removed. A file name with a backslash is no longer sent or pulled.
+- `files.list(path, { maxEntries })` reads a directory a batch at a time and stops at `maxEntries`. `dockerHost` needs an alias that starts with `krova-`, and its entry says `ForwardAgent no`.
+
 ### Added
 
 - Sync a folder over SSH. `shell.files.sync(localDir, remotePath, { exclude?, delete?, pull? })` in `@krovacloud/sdk/ssh` copies a local folder to the Cube and sends only the files whose SHA-256 differs from the Cube's. The file list is `git ls-files --cached --others --exclude-standard` (a directory walk outside git), never `.git` or `node_modules`; symlinks are skipped and reported. `exclude` takes globs (a name without a slash matches at any depth, a path with a slash is anchored to the root, a trailing slash means directories, `!` is refused). `delete` removes files on the Cube that are not in the list, but never `.git`, `node_modules`, excluded or locally git-ignored files, and refuses `/`, a home directory and the system folders before anything is sent. `pull` copies the named files or folders back into `localDir` and cannot be combined with `delete`. Files move with `cat` over exec channels, so the Cube needs only `sh`, `xargs`, `sha256sum` and `find`. The engine (`syncDirectory`, `listLocalFiles`, `compileExcludes`, `SyncTransport`, `SyncError`) is exported; `krova sync` runs it over the system `ssh`. Not run against a real Cube yet.
