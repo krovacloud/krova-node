@@ -5,7 +5,7 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
-## 0.7.0 (unreleased)
+## 0.8.0 (unreleased)
 
 ### Added
 
@@ -16,6 +16,10 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 - Files on a Cube, over SSH. `shell.files.list(path)` returns a directory's entries sorted by name as `{ name, kind, sizeBytes, modifiedAt, mode, permissions }` (`permissions` is `mode` as octal text, such as `"0644"`; `kind` is `file`, `directory`, `symlink` or `other`; `modifiedAt` is ISO 8601 in UTC), `shell.files.stat(path)` returns the same for one path and follows a symlink, and `shell.files.remove(path)` deletes a file or a symlink and refuses a directory with an `SshError`, so it never deletes a tree. `shell.files.read(path, { maxBytes })` reads only the first `maxBytes` bytes. A missing or unreadable path is an `SshError` that names the path (for `read` too, which used to reject with the library's own error). New types `FileInfo`, `FileKind` and `ReadFileOptions`. There is no REST endpoint behind any of this.
 
 - `@krovacloud/sdk/docker`: `dockerHost(krova, spaceId, cubeId, { knownHostsFile, identityFile?, alias? })` returns what a local `docker` needs to run on a Cube's engine over the Cube's own SSH: the `DOCKER_HOST` url (`ssh://krova-<cube id>`), an ssh config entry with the Cube's address, port, user, key and pinned host keys, and the known_hosts lines. It writes nothing. Docker 29.8.2 runs plain `ssh` and cannot pass `-i`, `-F` or `-o`, so the url names only an alias that the entry resolves. A Cube with no pinned host key is refused, and every value that goes into the config text is checked first. `buildDockerHost` and `defaultDockerAlias` are exported too.
+
+## 0.7.0 (2026-12-05)
+
+### Added
 
 - Live output over SSH (`@krovacloud/sdk/ssh`). `shell.run` takes `onStdout` and `onStderr`, which get each chunk as a UTF-8 string while the command runs (a character cut by a chunk boundary is held back until it is whole); the buffered result is returned as before. If a callback throws, the channel is closed and `run` rejects with that error. `shell.spawn(command, { cwd?, env? })` returns `{ stdout, stderr, write, closeStdin, kill, wait }`: `stdout` and `stderr` are Node `Readable` streams of bytes, `kill(signal = "TERM")` sends an SSH signal request (only the names in the SSH protocol; it works after `closeStdin()` too, and does nothing once the command has ended), and `wait()` resolves with `{ exitCode, signal? }`.
 
