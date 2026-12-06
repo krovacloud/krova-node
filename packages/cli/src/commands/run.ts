@@ -112,7 +112,8 @@ export function runCommand(): Command {
       let interrupts = 0;
       const onSigint = () => {
         if (++interrupts > 1) process.exit(130);
-        note("interrupted: stopping and deleting the Cube (Ctrl-C again to leave now)");
+        // An existing Cube (--cube) is never deleted, so only say "deleting" when this run made one.
+        note(`interrupted: stopping${cubeId ? "" : " and deleting the Cube"} (Ctrl-C again to leave now)`);
         abort.abort();
       };
       process.on("SIGINT", onSigint);
@@ -175,7 +176,15 @@ export function runCommand(): Command {
             );
           }
           if (err.aborted) {
-            note(err.cubeId ? (err.deleted ? `Cube ${err.cubeId} deleted` : `Cube ${err.cubeId} was not deleted`) : "stopped");
+            note(
+              !err.cubeId
+                ? "stopped"
+                : cubeId
+                  ? `stopped; Cube ${err.cubeId} was left as it is`
+                  : err.deleted
+                    ? `Cube ${err.cubeId} deleted`
+                    : `Cube ${err.cubeId} was not deleted`,
+            );
             process.exitCode = 130;
             return;
           }

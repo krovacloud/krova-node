@@ -120,6 +120,23 @@ describe("files cat", () => {
     assert.match(r.stderr, /^Error: .*nope.*no such file/i);
     assert.equal(r.stdout.length, 0);
   });
+
+  test("a directory is a one-line error and exit code 1, not a stack trace", async () => {
+    const r = await runCli(["files", "cat", "web", join(fx.home, "proj", "sub"), "-i", fx.keyFile]);
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /^Error: .*proj\/sub.*is a directory/i);
+    assert.doesNotMatch(r.stderr, /Unhandled|node:events|\n\s+at /);
+    assert.equal(r.stdout.length, 0);
+  });
+});
+
+describe("files ls of a file", () => {
+  test("says it is not a directory instead of claiming it does not exist", async () => {
+    const r = await runCli(["files", "ls", "web", join(fx.home, "proj", "a.txt"), "-i", fx.keyFile]);
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /^Error: .*a\.txt.*not a directory/i);
+    assert.doesNotMatch(r.stderr, /no such file/i);
+  });
 });
 
 describe("files rm", () => {

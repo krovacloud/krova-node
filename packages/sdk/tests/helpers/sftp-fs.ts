@@ -57,7 +57,8 @@ export function serveSftp(session: Session, home: string): void {
       const code = (err as NodeJS.ErrnoException).code;
       sftp.status(
         reqid,
-        code === "ENOENT"
+        // OpenSSH's sftp-server reports ENOTDIR (opendir on a file) as NO_SUCH_FILE too.
+        code === "ENOENT" || code === "ENOTDIR"
           ? STATUS_CODE.NO_SUCH_FILE
           : code === "EACCES" || code === "EPERM"
             ? STATUS_CODE.PERMISSION_DENIED
@@ -92,9 +93,13 @@ export function serveSftp(session: Session, home: string): void {
       const fd = files.get(key(handle));
       if (fd === undefined) return sftp.status(reqid, STATUS_CODE.FAILURE);
       const buf = Buffer.alloc(length);
-      const n = readSync(fd, buf, 0, length, offset);
-      if (n === 0) return sftp.status(reqid, STATUS_CODE.EOF);
-      sftp.data(reqid, buf.subarray(0, n));
+      try {
+        const n = readSync(fd, buf, 0, length, offset);
+        if (n === 0) return sftp.status(reqid, STATUS_CODE.EOF);
+        sftp.data(reqid, buf.subarray(0, n));
+      } catch (err) {
+        fail(reqid, err); // reading a directory handle: sshd opens it, then fails the read
+      }
     });
     on("WRITE", (reqid: number, handle: Buffer, offset: number, data: Buffer) => {
       const fd = files.get(key(handle));
@@ -110,10 +115,13 @@ export function serveSftp(session: Session, home: string): void {
     on("CLOSE", (reqid: number, handle: Buffer) => {
       const k = key(handle);
       const fd = files.get(k);
+      const isDirectory = fd !== undefined && fstatSync(fd).isDirectory();
       if (fd !== undefined) closeSync(fd);
       files.delete(k);
       dirs.delete(k);
-      sftp.status(reqid, STATUS_CODE.OK);
+      // A file handle that is really a directory is closed without an answer: that is the window
+      // in which the client's read stream reports "No response from server" as a second error.
+      if (!isDirectory) sftp.status(reqid, STATUS_CODE.OK);
     });
     on("OPENDIR", (reqid: number, path: string) => {
       try {

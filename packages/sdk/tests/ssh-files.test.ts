@@ -113,6 +113,35 @@ describe("files: list, stat, remove, bounded read", () => {
     );
   });
 
+  test("read of a directory is refused with an SshError, and closing afterwards does not crash", async () => {
+    await assert.rejects(
+      () => shell.files.read("proj/sub"),
+      (err: unknown) => err instanceof SshError && /proj\/sub/.test(err.message) && /is a directory/.test(err.message),
+    );
+    // A real sshd lets a directory be opened and then fails the read; closing the connection
+    // right after used to raise a second, unhandled 'error' on the read stream. Closing a
+    // second connection here proves the process survives a refused read followed by a close.
+    const second = await server.connect();
+    await assert.rejects(() => second.files.read("proj/sub"), SshError);
+    await second.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+
+  test("list of a file says it is not a directory, with and without maxEntries", async () => {
+    for (const options of [undefined, { maxEntries: 10 }]) {
+      await assert.rejects(
+        () => shell.files.list("proj/a.txt", options),
+        (err: unknown) =>
+          err instanceof SshError && /proj\/a\.txt/.test(err.message) && /not a directory/.test(err.message),
+      );
+    }
+    // A path that does not exist at all is still reported as missing.
+    await assert.rejects(
+      () => shell.files.list("proj/missing"),
+      (err: unknown) => err instanceof SshError && /no such file/.test(err.message),
+    );
+  });
+
   test("read rejects a maxBytes that is not a positive whole number", async () => {
     for (const bad of [0, -1, 1.5, Number.NaN]) {
       await assert.rejects(() => shell.files.read("proj/a.txt", { maxBytes: bad }), TypeError);

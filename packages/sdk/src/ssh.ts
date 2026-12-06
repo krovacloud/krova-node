@@ -23,6 +23,8 @@
  * ```
  */
 import { createHash, randomBytes } from "node:crypto";
+import { promises as dnsPromises } from "node:dns";
+import { isIP } from "node:net";
 import { posix } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -82,8 +84,8 @@ export interface HostKey {
 
 /** Base class for every error this module throws on its own. */
 export class SshError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SshError";
   }
 }
@@ -417,6 +419,8 @@ export interface ConnectSshOptions {
   hostKeys: readonly HostKey[];
   /** Handshake timeout in milliseconds. Default 20000. */
   readyTimeoutMs?: number;
+  /** Abort: drops the connection (also a half-open one) and rejects with an {@link SshError}. */
+  signal?: AbortSignal;
 }
 
 export interface ConnectCubeOptions {
@@ -428,6 +432,8 @@ export interface ConnectCubeOptions {
   readyTimeoutMs?: number;
   /** Pin these keys instead of the ones `cubes.ssh()` returns, for callers that keep their own. */
   hostKeys?: readonly HostKey[];
+  /** Abort: drops the connection (also a half-open one) and rejects with an {@link SshError}. */
+  signal?: AbortSignal;
 }
 
 /** The slice of `KrovaClient` that `connectCube` uses. */
@@ -766,7 +772,36 @@ function sftpError(action: string, path: string, err: Error): SshError {
       : code === 3 || code === "EACCES" || code === "EPERM"
         ? "permission denied"
         : err.message;
-  return new SshError(`Cannot ${action} ${path}: ${why}.`);
+  return new SshError(`Cannot ${action} ${path}: ${why}.`, { cause: err });
+}
+
+/** True for the SFTP "no such file" status (2), which sshd also answers for `opendir` on a file (ENOTDIR). */
+function isNoSuchFile(failure: SshError): boolean {
+  const code = (failure.cause as { code?: unknown } | undefined)?.code;
+  return code === 2 || code === "ENOENT";
+}
+
+/**
+ * A failed read or listing says "no such file" or a bare "Failure" when the path exists but is
+ * the wrong kind of thing. Ask the Cube what the path is, and say that instead.
+ */
+async function explainWrongKind(
+  sftp: SFTPWrapper,
+  action: "read" | "list",
+  remotePath: string,
+  failure: SshError,
+): Promise<SshError> {
+  const stats = await new Promise<Stats | undefined>((resolve) => {
+    sftp.stat(remotePath, (err, s) => resolve(err ? undefined : s));
+  });
+  if (stats === undefined) return failure; // it is not there, or cannot be looked at: the first error stands
+  if (action === "list" && !stats.isDirectory() && isNoSuchFile(failure)) {
+    return new SshError(`Cannot list ${remotePath}: it is not a directory.`, { cause: failure });
+  }
+  if (action === "read" && stats.isDirectory()) {
+    return new SshError(`Cannot read ${remotePath}: it is a directory.`, { cause: failure });
+  }
+  return failure;
 }
 
 /** Read a directory with `opendir` and `readdir` batches, stopping at `limit` real entries (`.` and `..` do not count). */
@@ -857,14 +892,25 @@ export class CubeFiles {
     const sftp = await this.#sftp();
     return new Promise<Uint8Array>((resolve, reject) => {
       const chunks: Buffer[] = [];
+      let failed = false;
       // `end` is the last byte to read, inclusive.
       const rs = sftp.createReadStream(
         remotePath,
         maxBytes === undefined ? undefined : { start: 0, end: maxBytes - 1 },
       );
       rs.on("data", (chunk: Buffer) => chunks.push(chunk));
-      rs.once("error", (err: Error) => reject(sftpError("read", remotePath, err)));
-      rs.once("close", () => resolve(new Uint8Array(Buffer.concat(chunks))));
+      // Not `once`: after a failed read the stream closes its handle and reports a second error
+      // ("No response from server") if the connection ends first. With no listener that is an
+      // uncaught exception, so the first error settles the promise and later ones are dropped.
+      rs.on("error", (err: Error) => {
+        if (failed) return;
+        failed = true;
+        explainWrongKind(sftp, "read", remotePath, sftpError("read", remotePath, err)).then(reject, reject);
+      });
+      // A stream that failed to open still closes cleanly; that is not a finished read.
+      rs.once("close", () => {
+        if (!failed) resolve(new Uint8Array(Buffer.concat(chunks)));
+      });
     });
   }
 
@@ -883,14 +929,19 @@ export class CubeFiles {
       throw new TypeError("maxEntries must be a positive whole number.");
     }
     const sftp = await this.#sftp();
-    const entries =
-      maxEntries === undefined
-        ? await new Promise<FileEntryWithStats[]>((resolve, reject) => {
-            sftp.readdir(remotePath, (err, list) =>
-              err ? reject(sftpError("list", remotePath, err)) : resolve(list),
-            );
-          })
-        : await readDirectoryUpTo(sftp, remotePath, maxEntries);
+    let entries: FileEntryWithStats[];
+    try {
+      entries =
+        maxEntries === undefined
+          ? await new Promise<FileEntryWithStats[]>((resolve, reject) => {
+              sftp.readdir(remotePath, (err, list) =>
+                err ? reject(sftpError("list", remotePath, err)) : resolve(list),
+              );
+            })
+          : await readDirectoryUpTo(sftp, remotePath, maxEntries);
+    } catch (err) {
+      throw err instanceof SshError ? await explainWrongKind(sftp, "list", remotePath, err) : err;
+    }
     return entries
       .filter((e) => e.filename !== "." && e.filename !== "..")
       .map((e) => fileInfo(e.filename, e.attrs))
@@ -1881,19 +1932,31 @@ export function connectSsh(options: ConnectSshOptions): Promise<CubeShell> {
       ),
     );
   }
+  const { signal } = options;
+  const abortedError = () => new SshError("The SSH connection was aborted.");
+  if (signal?.aborted) return Promise.reject(abortedError());
   return new Promise<CubeShell>((resolve, reject) => {
     const client = new Client();
     let mismatch: HostKeyMismatchError | undefined;
     let settled = false;
+    const onAbort = () => {
+      // end() only says goodbye (and ends the writable side, so destroy() would then do nothing):
+      // a half-open connection must be dropped now.
+      client.destroy();
+      fail(abortedError());
+    };
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
       client.end();
       reject(mismatch ?? err);
     };
+    signal?.addEventListener("abort", onAbort, { once: true });
     client.once("ready", () => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
       resolve(new CubeShell(client, host, port, username));
     });
     client.once("error", (err: Error) => {
@@ -1902,31 +1965,76 @@ export function connectSsh(options: ConnectSshOptions): Promise<CubeShell> {
     client.once("close", () =>
       fail(new SshError("The SSH connection closed before it was ready.")),
     );
-    try {
-      client.connect({
-        host,
-        port,
-        username,
-        privateKey: toBuffer(options.privateKey),
-        ...(passphrase !== undefined ? { passphrase } : {}),
-        readyTimeout: options.readyTimeoutMs ?? 20_000,
-        hostVerifier: (presented: Buffer) => {
-          if (hostKeyMatches(presented, hostKeys)) return true;
-          mismatch = new HostKeyMismatchError(
-            `Host key mismatch for ${host}:${port}; the server presented ${hostKeyFingerprint(presented)}, which is not one of the pinned keys.`,
-            hostKeyFingerprint(presented),
-          );
-          return false;
-        },
-      });
-    } catch (err) {
-      fail(
-        new SshError(
-          `SSH connection failed: ${redact(err instanceof Error ? err.message : String(err), [passphrase])}`,
-        ),
-      );
-    }
+    const startConnect = (address: string) => {
+      if (settled) return; // aborted while the name was being looked up
+      try {
+        client.connect({
+          host: address,
+          port,
+          username,
+          privateKey: toBuffer(options.privateKey),
+          ...(passphrase !== undefined ? { passphrase } : {}),
+          readyTimeout: options.readyTimeoutMs ?? 20_000,
+          // The key is checked against the pinned list whatever the address came from; the name
+          // `host` is only used in the error text.
+          hostVerifier: (presented: Buffer) => {
+            if (hostKeyMatches(presented, hostKeys)) return true;
+            mismatch = new HostKeyMismatchError(
+              `Host key mismatch for ${host}:${port}; the server presented ${hostKeyFingerprint(presented)}, which is not one of the pinned keys.`,
+              hostKeyFingerprint(presented),
+            );
+            return false;
+          },
+        });
+      } catch (err) {
+        fail(
+          new SshError(
+            `SSH connection failed: ${redact(err instanceof Error ? err.message : String(err), [passphrase])}`,
+          ),
+        );
+      }
+    };
+    resolveConnectHost(host).then(startConnect, (err: Error) =>
+      fail(new SshError(`SSH connection failed: ${redact(err.message, [passphrase])}`)),
+    );
   });
+}
+
+const NO_RECORD = new Set(["ENOTFOUND", "ENODATA"]);
+
+/** Names the OS resolver answers from places other than DNS (a hosts file, mDNS), so a DNS query cannot stand in for it. */
+function isLocalName(host: string): boolean {
+  const lower = host.toLowerCase();
+  return !lower.includes(".") || lower.endsWith(".local") || lower.endsWith(".localhost");
+}
+
+/**
+ * The address to connect to for `host`. A host name is looked up with a direct DNS query
+ * (`dns.resolve4`, then `dns.resolve6`), never with `dns.lookup`: a Cube's SSH host name has no
+ * record for its first seconds, and the OS resolver behind `dns.lookup` caches that first miss for
+ * the zone's negative TTL (900 seconds on `2sc.dev`), so waiting for the record would never end.
+ * A direct query is asked again on every call, so a retry sees the record as soon as it exists.
+ * Host key pinning does not depend on the address: the key the server presents is checked against
+ * the pinned list.
+ *
+ * An IP address is returned as is. A name that only the OS can know (no dot, `.local`) and a DNS
+ * server that does not answer are left to `dns.lookup`, as before. Rejects with a `code`
+ * of `ENOTFOUND` when DNS says the name has no address.
+ */
+async function resolveConnectHost(host: string): Promise<string> {
+  if (isIP(host) !== 0 || isLocalName(host)) return host;
+  const failures: unknown[] = [];
+  for (const query of [dnsPromises.resolve4, dnsPromises.resolve6]) {
+    try {
+      const [address] = await query(host);
+      if (address !== undefined) return address;
+    } catch (err) {
+      failures.push(err);
+    }
+  }
+  const definitive = failures.every((e) => NO_RECORD.has((e as { code?: string }).code ?? ""));
+  if (!definitive) return host; // the DNS server could not be asked: let the OS try
+  throw Object.assign(new Error(`could not find an address for ${host} (ENOTFOUND)`), { code: "ENOTFOUND" });
 }
 
 /**
@@ -1953,5 +2061,6 @@ export async function connectCube(
   };
   if (options.passphrase !== undefined) connect.passphrase = options.passphrase;
   if (options.readyTimeoutMs !== undefined) connect.readyTimeoutMs = options.readyTimeoutMs;
+  if (options.signal !== undefined) connect.signal = options.signal;
   return connectSsh(connect);
 }
