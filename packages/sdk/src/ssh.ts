@@ -64,6 +64,7 @@ export {
   type SyncTransport,
   syncDirectory,
 } from "./sync.js";
+export { type Ed25519KeyPair, generateEd25519KeyPair } from "./ssh-keys.js";
 export {
   type RunJobClient,
   RunJobError,

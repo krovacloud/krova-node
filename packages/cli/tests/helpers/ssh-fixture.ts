@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { generateEd25519KeyPair } from "@krovacloud/sdk/ssh";
 import ssh2 from "ssh2";
 import { serveSftp } from "./sftp-fs.js";
 
@@ -31,8 +32,8 @@ export interface SshFixture {
 }
 
 export async function startSshFixture(): Promise<SshFixture> {
-  const hostPair = utils.generateKeyPairSync("ed25519");
-  const clientPair = utils.generateKeyPairSync("ed25519");
+  const hostPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
   const parsed = utils.parseKey(clientPair.public);
   if (parsed instanceof Error) throw parsed;
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;

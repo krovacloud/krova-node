@@ -15,16 +15,17 @@ import {
   RunTimeoutError,
   SshError,
 } from "../src/ssh.js";
+import { generateEd25519KeyPair } from "../src/ssh-keys.js";
 
 const { Server, utils } = ssh2;
 
 // An in-process ssh2 server on 127.0.0.1 that runs `exec` requests with /bin/sh,
 // so the SDK's quoting is exercised by a real shell. Keys are generated here and
 // never written anywhere.
-const hostPair = utils.generateKeyPairSync("ed25519");
-const otherHostPair = utils.generateKeyPairSync("ed25519");
-const clientPair = utils.generateKeyPairSync("ed25519");
-const strangerPair = utils.generateKeyPairSync("ed25519");
+const hostPair = generateEd25519KeyPair();
+const otherHostPair = generateEd25519KeyPair();
+const clientPair = generateEd25519KeyPair();
+const strangerPair = generateEd25519KeyPair();
 
 const pubBlob = (openssh: string) => openssh.trim().split(/\s+/)[1] as string;
 const goodHostKeys = [{ type: "ssh-ed25519", key: pubBlob(hostPair.public) }];

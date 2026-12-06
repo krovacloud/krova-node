@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import ssh2 from "ssh2";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttp, type Server } from "node:http";
 import { createServer as createTcp, type AddressInfo, type Server as TcpServer, type Socket } from "node:net";
@@ -9,7 +8,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 
 import { KrovaError } from "@krovacloud/sdk";
-import { RunJobError, SshError } from "@krovacloud/sdk/ssh";
+import { generateEd25519KeyPair, RunJobError, SshError } from "@krovacloud/sdk/ssh";
 
 import { errorHint } from "../src/lib/hints.js";
 
@@ -34,7 +33,7 @@ before(async () => {
   dirs.push(dir);
   xdg = dir;
   keyFile = join(dir, "id_ed25519");
-  writeFileSync(keyFile, ssh2.utils.generateKeyPairSync("ed25519").private, { mode: 0o600 });
+  writeFileSync(keyFile, generateEd25519KeyPair().private, { mode: 0o600 });
 
   hole = createTcp((s) => {
     sockets.push(s);

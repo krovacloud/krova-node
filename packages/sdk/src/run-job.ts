@@ -15,6 +15,7 @@
 import ssh2 from "ssh2";
 import type { Cube, CreateCubeInput, CubeSshInfo } from "./client.js";
 import { connectCube, type CubeShell, HostKeyMismatchError } from "./ssh.js";
+import { generateEd25519KeyPair } from "./ssh-keys.js";
 import {
   assertPullPath,
   assertRemoteRoot,
@@ -152,20 +153,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * A fresh ed25519 key pair for one job. ssh2's generator sometimes (about 6 in 1000) writes a
- * public key one byte short that its own parser then rejects ("Malformed OpenSSH public key"),
- * and such a key can never log in. Make another one until the public half parses.
- * @internal
- */
-export function generateJobKeyPair(): { private: string; public: string } {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const pair = utils.generateKeyPairSync("ed25519");
-    if (!(utils.parseKey(pair.public) instanceof Error)) return pair;
-  }
-  throw new Error("Could not generate a usable SSH key for the job.");
-}
-
 function publicKeyFrom(privateKey: string | Uint8Array, passphrase: string | undefined): string {
   const parsed = utils.parseKey(Buffer.from(privateKey), passphrase);
   if (parsed instanceof Error) throw new TypeError(`privateKey could not be read: ${parsed.message}`);
@@ -220,7 +207,7 @@ export async function runJob(
   let privateKey = spec.privateKey;
   let sshPublicKey = spec.sshPublicKey;
   if (privateKey === undefined) {
-    const pair = generateJobKeyPair();
+    const pair = generateEd25519KeyPair();
     privateKey = pair.private;
     sshPublicKey = pair.public.trim();
   } else {

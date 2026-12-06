@@ -5,6 +5,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import ssh2 from "ssh2";
 import type { HostKey } from "../../src/ssh.js";
+import { generateEd25519KeyPair } from "../../src/ssh-keys.js";
 
 const { utils } = ssh2;
 
@@ -56,8 +57,8 @@ export async function startOpenSsh(): Promise<OpenSsh | undefined> {
   const sshd = findSshd();
   if (!sshd) return undefined;
   const dir = mkdtempSync(join(tmpdir(), "krova-sshd-"));
-  const hostPair = utils.generateKeyPairSync("ed25519");
-  const clientPair = utils.generateKeyPairSync("ed25519");
+  const hostPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
   const hostKeyFile = join(dir, "host_ed25519");
   const authorized = join(dir, "authorized_keys");
   const identityFile = join(dir, "client_ed25519");
