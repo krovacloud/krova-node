@@ -40,7 +40,7 @@ afterEach(async () => {
   await fx.close();
 });
 
-async function connect(config: { sshKeyFile?: string; sandboxSecretEnv?: string[] }): Promise<Client> {
+async function connect(config: { sshKeyFile?: string; syncRoot?: string; sandboxSecretEnv?: string[] }): Promise<Client> {
   const server = createServer(fx.client, { apiKey: "kro_test", defaultSpaceId: fx.spaceId, ...config });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -69,9 +69,10 @@ describe("which sandbox tools are listed", () => {
     const names = (await without.listTools()).tools.map((t) => t.name);
     assert.ok(!names.includes("sandbox_up"), "sandbox_up is not listed without a key");
     assert.ok(names.includes("sandbox_down") && names.includes("sandbox_status"));
-    assert.equal(names.length, TOOLS.length - 1);
+    // Without a key the other six SSH tools (cube_exec, the file tools and cube_sync) are not listed either.
+    assert.equal(names.length, TOOLS.length - 7);
 
-    const withKey = await connect({ sshKeyFile: keyFile });
+    const withKey = await connect({ sshKeyFile: keyFile, syncRoot: tmpdir() });
     const all = (await withKey.listTools()).tools.map((t) => t.name);
     assert.ok(all.includes("sandbox_up"));
     assert.equal(all.length, TOOLS.length);

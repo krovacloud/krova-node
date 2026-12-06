@@ -75,29 +75,8 @@ export async function startRealSshd(): Promise<RealSshd | undefined> {
   writeFileSync(hostKeyFile, hostPair.private, { mode: 0o600 });
   writeFileSync(authorized, `${clientPair.public.trim()}\n`, { mode: 0o600 });
   writeFileSync(wrapper, `#!/bin/sh\nHOME='${home}'\nexport HOME\ncd "$HOME" || exit 1\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`, { mode: 0o755 });
-  const port = await freePort();
   const username = userInfo().username;
   const config = join(dir, "sshd_config");
-  writeFileSync(
-    config,
-    [
-      `Port ${port}`,
-      "ListenAddress 127.0.0.1",
-      `HostKey ${hostKeyFile}`,
-      `AuthorizedKeysFile ${authorized}`,
-      `PidFile ${join(dir, "sshd.pid")}`,
-      "PasswordAuthentication no",
-      "KbdInteractiveAuthentication no",
-      "PubkeyAuthentication yes",
-      "PermitRootLogin yes",
-      "UsePAM no",
-      "StrictModes no",
-      `AllowUsers ${username}`,
-      `ForceCommand ${wrapper}`,
-      "LogLevel ERROR",
-      "",
-    ].join("\n"),
-  );
   try {
     // sshd run as root wants its privilege-separation folder.
     mkdirSync("/run/sshd", { recursive: true, mode: 0o755 });
@@ -105,22 +84,66 @@ export async function startRealSshd(): Promise<RealSshd | undefined> {
   } catch {
     // not root: sshd does not need it
   }
-  const child: ChildProcess = spawn(sshd, ["-D", "-e", "-f", config], { stdio: ["ignore", "ignore", "pipe"] });
-  let stderr = "";
-  child.stderr?.on("data", (c: Buffer) => {
-    stderr += c.toString("utf8");
-  });
+  // Test files run side by side and each picks a "free" port before it binds, so another file's
+  // sshd can take the port first. Pick again when sshd says the port is in use.
+  let port = 0;
+  let child: ChildProcess | undefined;
   let exited = false;
-  child.once("exit", () => {
-    exited = true;
-  });
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    if (exited) throw new Error(`sshd exited early: ${stderr}`);
-    if (await accepts(port)) break;
-    if (Date.now() > deadline) throw new Error(`sshd did not start: ${stderr}`);
-    await new Promise((r) => setTimeout(r, 100));
+  for (let attempt = 1; ; attempt += 1) {
+    port = await freePort();
+    writeFileSync(
+      config,
+      [
+        `Port ${port}`,
+        "ListenAddress 127.0.0.1",
+        `HostKey ${hostKeyFile}`,
+        `AuthorizedKeysFile ${authorized}`,
+        `PidFile ${join(dir, "sshd.pid")}`,
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no",
+        "PubkeyAuthentication yes",
+        "PermitRootLogin yes",
+        "UsePAM no",
+        "StrictModes no",
+        `AllowUsers ${username}`,
+        `ForceCommand ${wrapper}`,
+        "LogLevel ERROR",
+        "",
+      ].join("\n"),
+    );
+    const started: ChildProcess = spawn(sshd, ["-D", "-e", "-f", config], { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    started.stderr?.on("data", (c: Buffer) => {
+      stderr += c.toString("utf8");
+    });
+    let ended = false;
+    started.once("exit", () => {
+      ended = true;
+    });
+    const deadline = Date.now() + 10_000;
+    let busy = false;
+    for (;;) {
+      if (ended) {
+        if (attempt < 5 && /in use/i.test(stderr)) {
+          busy = true;
+          break;
+        }
+        throw new Error(`sshd exited early: ${stderr}`);
+      }
+      if (await accepts(port)) break;
+      if (Date.now() > deadline) throw new Error(`sshd did not start: ${stderr}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (busy) continue;
+    // Our own sshd may have lost the bind a moment after another one answered: make sure it lives.
+    if (ended) throw new Error(`sshd exited early: ${stderr}`);
+    child = started;
+    started.once("exit", () => {
+      exited = true;
+    });
+    break;
   }
+  const running = child as ChildProcess;
   return {
     host: "127.0.0.1",
     port,
@@ -131,8 +154,8 @@ export async function startRealSshd(): Promise<RealSshd | undefined> {
     hostKeys: [{ type: "ssh-ed25519", key: hostPair.public.trim().split(/\s+/)[1] ?? "" }],
     async close() {
       if (!exited) {
-        child.kill("SIGTERM");
-        await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+        running.kill("SIGTERM");
+        await new Promise<void>((resolve) => running.once("exit", () => resolve()));
       }
       rmSync(dir, { recursive: true, force: true });
     },

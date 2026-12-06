@@ -56,6 +56,21 @@ export interface SandboxFixture {
   close(): Promise<void>;
 }
 
+/**
+ * An ed25519 pair whose public half ssh2 can read back. `generateKeyPairSync` now and then
+ * returns one it cannot ("Malformed OpenSSH public key"), which made a run fail at random.
+ */
+function freshKeyPair(): { pair: ReturnType<typeof utils.generateKeyPairSync>; parsed: Exclude<ReturnType<typeof utils.parseKey>, Error> } {
+  let last: unknown;
+  for (let i = 0; i < 20; i += 1) {
+    const pair = utils.generateKeyPairSync("ed25519");
+    const parsed = utils.parseKey(pair.public);
+    if (!(parsed instanceof Error)) return { pair, parsed };
+    last = parsed;
+  }
+  throw last;
+}
+
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
@@ -93,9 +108,7 @@ const wire = (c: FakeCube) => ({
  */
 export async function startSandboxFixture(): Promise<SandboxFixture> {
   const hostPair = utils.generateKeyPairSync("ed25519");
-  const clientPair = utils.generateKeyPairSync("ed25519");
-  const parsed = utils.parseKey(clientPair.public);
-  if (parsed instanceof Error) throw parsed;
+  const { pair: clientPair, parsed } = freshKeyPair();
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
   const home = mkdtempSync(join(tmpdir(), "krova-sbx-home-"));
   const commands: string[] = [];
