@@ -67,7 +67,7 @@
     "jsonc-eslint-parser": "3.3.2",
     "n8n-core": "2.49.8",
     "n8n-workflow": "2.49.6",
-    "oxfmt": "0.80.0",
+    "oxfmt": "0.81.0",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
