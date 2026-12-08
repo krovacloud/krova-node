@@ -136,6 +136,13 @@ describe("files[].from stays inside the spec's folder", () => {
     for (const f of spec.files) assert.equal(Buffer.from(readBakedFile(f)).length, 1);
   });
 
+  it("accepts a folder whose name begins with two dots, such as ..data, because it is inside", () => {
+    write("conf5b/..data/x.txt", "x");
+    const file = write("conf5b/krova.yaml", "version: 1\nname: c\nfiles:\n  - {path: /a, from: ..data/x.txt, phase: setup}\n");
+    const { spec } = loadSpecFile(file);
+    assert.equal(Buffer.from(readBakedFile(spec.files[0] as (typeof spec.files)[number])).toString(), "x");
+  });
+
   it("applies to a file named by a base spec, relative to the base's own folder", () => {
     write("conf6/base/assets/x.txt", "x");
     write("conf6/base/base.yaml", "version: 1\nfiles:\n  - {path: /a, from: assets/x.txt, phase: setup}\n");

@@ -291,6 +291,13 @@ describe("validateSpec: types and values", () => {
   it("refuses unknown timeout phases and bad values", () => {
     refuses({ ...base, timeouts: { create: "0s" } }, "/timeouts/create", /duration/);
   });
+  it("refuses a timeout too large to have a milliseconds value, which would wait forever", () => {
+    // The schema takes any run of digits; 200000000d is over Number.MAX_SAFE_INTEGER ms.
+    refuses({ ...base, timeouts: { ready: "200000000d" } }, "/timeouts/ready", /fits the tool's timer/);
+    // ttl and idle already refuse theirs through their ranges.
+    refuses({ ...base, ttl: "200000000d" }, "/ttl", /5m to 30d/);
+    refuses({ ...base, idle: { after: "200000000d" } }, "/idle/after", /10m to 7d/);
+  });
   it("reports every problem, not only the first", () => {
     const issues = issuesOf({ ...base, ttl: 5, imag: "x", resources: { vcpu: 0 } });
     assert.ok(issues.length >= 3, JSON.stringify(issues));

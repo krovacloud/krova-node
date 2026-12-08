@@ -42,7 +42,8 @@ const MAX_IDLE_MINUTES = 10_080;
 const MAX_ENV_VALUE_BYTES = 4096;
 const MAX_ENV_TOTAL_BYTES = 32 * 1024;
 const RESERVED_KEYS = new Set(["user", "network", "source", "volumes", "gpu", "dockerfile"]);
-const NAME_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
+/** The rule for a sandbox name: 1 to 63 characters, starting and ending with a letter or digit. */
+export const NAME_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
 
 let compiled: ValidateFunction | undefined;
 function validator(): ValidateFunction {
@@ -362,7 +363,11 @@ function resolve(raw: Record<string, unknown>, options: ValidateOptions, out: Sp
   const rawTimeouts = get<Record<string, string>>("timeouts") ?? {};
   const timeoutsMs = {} as Record<PhaseName, number>;
   for (const phase of Object.keys(DEFAULT_TIMEOUTS) as PhaseName[]) {
-    timeoutsMs[phase] = durationMs(rawTimeouts[phase] ?? DEFAULT_TIMEOUTS[phase]) as number;
+    const ms = durationMs(rawTimeouts[phase] ?? DEFAULT_TIMEOUTS[phase]);
+    // The schema takes any run of digits, but a duration too large for a safe integer has no
+    // milliseconds value: it would become undefined and a wait on it would never end.
+    if (ms === undefined) out.push({ path: `/timeouts/${phase}`, message: "must be a duration that fits the tool's timer (a smaller number with s, m, h or d)" });
+    else timeoutsMs[phase] = ms;
   }
 
   // ready

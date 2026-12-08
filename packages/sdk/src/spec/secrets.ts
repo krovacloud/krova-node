@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { assertEnvName, shellQuote } from "../ssh.js";
 import type { ResolvedSecret } from "./types.js";
 
@@ -67,9 +67,13 @@ export function resolveSecrets(declared: readonly ResolvedSecret[], options: Res
       }
       const path = from.slice(5);
       try {
+        // Check the size before reading, so a huge file cannot be loaded into memory first. One
+        // extra byte is allowed for the trailing newline, which is dropped.
+        if (statSync(path).size > MAX_SECRET_BYTES + 1) throw new SecretsError(`Secret ${secret.name} is over the limit of ${MAX_SECRET_BYTES} bytes.`);
         const text = readFileSync(path, "utf8");
         value = text.endsWith("\n") ? text.slice(0, -1) : text;
-      } catch {
+      } catch (err) {
+        if (err instanceof SecretsError) throw err;
         throw new SecretsError(`Secret ${secret.name}: cannot read the file ${path}.`);
       }
     } else {

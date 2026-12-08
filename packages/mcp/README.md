@@ -136,14 +136,14 @@ The server is configured entirely through environment variables:
 | `KROVA_API_KEY` | **yes** | Your Krova Cloud API key (`kro_...`). Scoped to a Space; inherits the permissions of the membership that created it. |
 | `KROVA_SPACE_ID` | no | A default Space id, so Cube tools can omit `spaceId`. |
 | `KROVA_BASE_URL` | no | Override the API base URL (defaults to the Krova Cloud production API). |
-| `KROVA_SSH_KEY_FILE` | no | Path of a private key file whose public key is in the Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`, `cube_read_file`, `cube_write_file`, `cube_list_files`, `cube_remove_file`, `cube_sync`) and `sandbox_up` log in with it. Without it the server does not list those seven tools (so a server that is given an API credential and no key, such as a hosted one, never offers them). The file must not be readable by other users (`chmod 600`). The key is never a tool input and never appears in a result. |
+| `KROVA_SSH_KEY_FILE` | no | Path of a private key file whose public key is in the Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`, `cube_read_file`, `cube_write_file`, `cube_list_files`, `cube_remove_file`, `cube_sync`) and `sandbox_up` and `sandbox_down` log in with it. Without it the server does not list those eight tools (so a server that is given an API credential and no key, such as a hosted one, never offers them). The file must not be readable by other users (`chmod 600`). The key is never a tool input and never appears in a result. |
 | `KROVA_SSH_KEY_PASSPHRASE` | no | The passphrase of an encrypted `KROVA_SSH_KEY_FILE`. |
 | `KROVA_SYNC_ROOT` | no | Absolute path of the one folder on this machine that `cube_sync` may copy from and into. A tool call names a folder inside it, relative to it; absolute paths, `..` and symbolic links that lead out of it are refused. `cube_sync` is listed only when this and `KROVA_SSH_KEY_FILE` are both set. Name a project folder, not `/` or your home directory: whatever is in it can be sent to a Cube, and a pull overwrites files in it. |
 | `KROVA_SANDBOX_SECRET_ENV` | no | Comma-separated names of the environment variables `sandbox_up` may read as secrets and send to a Cube. A spec cannot name any other, and a `KROVA_` name is never allowed. |
 
 ## Tools
 
-All 49 tools (42 when `KROVA_SSH_KEY_FILE` is not set, 48 when it is set but `KROVA_SYNC_ROOT` is not, see below), their parameters, and what they do. Every tool's `spaceId` is optional when `KROVA_SPACE_ID` is set.
+All 49 tools (41 when `KROVA_SSH_KEY_FILE` is not set, 48 when it is set but `KROVA_SYNC_ROOT` is not, see below), their parameters, and what they do. Every tool's `spaceId` is optional when `KROVA_SPACE_ID` is set.
 
 | Tool | Parameters | Description |
 | --- | --- | --- |

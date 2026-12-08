@@ -365,7 +365,7 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     throw new SpecError([
       {
         path: "/name",
-        message: `${found.length} Cubes carry the label sandbox=${spec.name} (${found.map((c) => c.id).join(", ")}). Delete the extra ones with sandbox down, then run up again.`,
+        message: `${found.length} Cubes carry the label sandbox=${spec.name} (${found.map((c) => c.id).join(", ")}). Delete the extra ones by hand, or run sandbox down --all-matching to delete all of them, then run up again.`,
       },
     ]);
   }
@@ -424,7 +424,7 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
         throw new SpecError([
           {
             path: "/name",
-            message: `${others.length} Cubes carry the label sandbox=${spec.name} (${others.map((c) => c.id).join(", ")}). Delete the extra ones with sandbox down, then run up again.`,
+            message: `${others.length} Cubes carry the label sandbox=${spec.name} (${others.map((c) => c.id).join(", ")}). Delete the extra ones by hand, or run sandbox down --all-matching to delete all of them, then run up again.`,
           },
         ]);
       }
@@ -642,14 +642,19 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
         await krova.cubes.delete(spaceId, cube.id);
         deleted = true;
       } catch (delErr) {
-        const bills = spec.ttlMinutes === null ? "it bills until you delete it" : "it bills until you delete it or its deadline passes";
-        throw new SandboxUpError({
-          phase,
-          message: `${message} The new Cube ${cube.id} could not be deleted either (${mask(describeError(delErr))}); ${bills}.`,
-          cubeId: cube.id,
-          deleted: false,
-          kept: true,
-        });
+        // A 404 means it is already gone (for example, it was deleted while it was booting): nothing is left to delete or to bill.
+        if (delErr instanceof KrovaError && delErr.status === 404) {
+          deleted = true;
+        } else {
+          const bills = spec.ttlMinutes === null ? "it bills until you delete it" : "it bills until you delete it or its deadline passes";
+          throw new SandboxUpError({
+            phase,
+            message: `${message} The new Cube ${cube.id} could not be deleted either (${mask(describeError(delErr))}); ${bills}.`,
+            cubeId: cube.id,
+            deleted: false,
+            kept: true,
+          });
+        }
       }
     }
     throw new SandboxUpError({ phase, message, cubeId: cube.id, deleted, kept: created && !deleted });
@@ -669,7 +674,9 @@ async function waitRunning(krova: KrovaClient, spaceId: string, start: Cube, opt
     }
     if (Date.now() > deadline) throw new Error(`The Cube was not running after ${Math.round((options.bootTimeoutMs ?? 300_000) / 1000)}s (last state: ${cube.state}).`);
     await sleep(interval);
-    cube = await krova.cubes.get(spaceId, cube.id);
+    const next = await readCube(krova, spaceId, cube.id);
+    if (next === undefined) throw new Error(`The Cube ${cube.id} went away while it was starting (it was deleted, or is being deleted).`);
+    cube = next;
   }
 }
 
@@ -686,6 +693,7 @@ async function connectWithRetry(krova: KrovaClient, spaceId: string, cubeId: str
         privateKey: options.ssh.privateKey,
         ...(options.ssh.passphrase !== undefined ? { passphrase: options.ssh.passphrase } : {}),
         readyTimeoutMs: 10_000,
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
       });
     } catch (err) {
       // A host key that is not the pinned one is never retried: the server presented a key, and it
@@ -736,6 +744,9 @@ export async function checkReady(shell: CubeShell, spec: SandboxSpec, ready: Rea
 
 async function waitReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: Masker, options: SandboxUpOptions): Promise<void> {
   const total = spec.timeoutsMs.ready;
+  // validateSpec refuses a duration with no milliseconds value, but a spec can be built by hand
+  // (or come from another port): a NaN deadline would make this loop run forever.
+  if (!Number.isFinite(total) || total <= 0) throw new Error("The ready timeout is not a usable duration, so the ready check was not waited for. Fix timeouts.ready in the spec.");
   const deadline = Date.now() + total;
   const interval = Math.min(options.pollIntervalMs ?? 2000, 2000);
   let last = "";

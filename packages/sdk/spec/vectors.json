@@ -28,6 +28,14 @@
         "id": "81bef62fb29cbf877f0d3189b655dc90"
       },
       {
+        "name": "the same key with its first line indented",
+        "key": "  -----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACD0000000000000000000000000000000000000000000000000AAAAA\n-----END OPENSSH PRIVATE KEY-----\n",
+        "spaceId": "space_1",
+        "sandbox": "demo",
+        "cubeId": "cube_1",
+        "id": "81bef62fb29cbf877f0d3189b655dc90"
+      },
+      {
         "name": "text that is not PEM is used exactly as given",
         "key": "some other key\n",
         "spaceId": "space_1",
@@ -128,6 +136,7 @@
       { "name": "an x- key", "spec": { "version": 1, "name": "a", "x-acme-owner": "me" }, "valid": true },
       { "name": "a reserved key", "spec": { "version": 1, "name": "a", "gpu": 1 }, "valid": false, "path": "/gpu" },
       { "name": "a bare number as a duration", "spec": { "version": 1, "name": "a", "ttl": 3600 }, "valid": false, "path": "/ttl" },
+      { "name": "a timeouts duration with no milliseconds value", "spec": { "version": 1, "name": "a", "timeouts": { "ready": "200000000d" } }, "valid": false, "path": "/timeouts/ready" },
       { "name": "ttl under 5m", "spec": { "version": 1, "name": "a", "ttl": "4m" }, "valid": false, "path": "/ttl" },
       { "name": "ttl null", "spec": { "version": 1, "name": "a", "ttl": null }, "valid": true },
       { "name": "idle under 10m", "spec": { "version": 1, "name": "a", "idle": { "after": "9m" } }, "valid": false, "path": "/idle/after" },

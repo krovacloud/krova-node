@@ -25,6 +25,7 @@ export interface FakeCube {
   deleteAt: string | null;
   createdAt: string;
   terminationProtection: boolean;
+  deleteWhenStopped: boolean;
 }
 
 export interface RecordedRequest {
@@ -56,6 +57,8 @@ export interface SandboxFixture {
   reuseOnce?: () => void;
   /** How many GETs of a Cube answer 500 before it answers normally (the read-back after a create is the first GET). */
   failGet: number;
+  /** After this many GETs of a Cube, the Cube is gone: the next GETs answer 404 (as a Cube deleted while it boots). */
+  failGet404After?: number;
   /** Runs right after a create made a Cube, before the answer (another tool touching the new Cube). */
   afterCreate?: (cube: FakeCube) => void;
   /** Make the fake sshd refuse every connection until this is cleared. */
@@ -98,7 +101,6 @@ const wire = (c: FakeCube) => ({
   idleTimeoutMinutes: null,
   lastActiveAt: null,
   deleteAfter: null,
-  deleteWhenStopped: false,
   idleAction: "stop",
   autoSnapshots: true,
   backupOnDelete: true,
@@ -195,6 +197,8 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
     return value;
   };
   let counter = 0;
+  /** GETs of a Cube, for failGet404After. */
+  let gets = 0;
 
   const addCube = (patch: Partial<FakeCube> & { name: string }): FakeCube => {
     counter += 1;
@@ -210,6 +214,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       deleteAt: null,
       createdAt: "2026-12-06T00:00:00.000Z",
       terminationProtection: false,
+      deleteWhenStopped: false,
       ...patch,
     };
     cubes.set(cube.id, cube);
@@ -266,6 +271,12 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       if (!m || !cube) return send(res, 404, { error: "Cube not found" });
       const sub = m[2];
       if (req.method === "GET" && sub === undefined) {
+        gets += 1;
+        if (fixture.failGet404After !== undefined && gets > fixture.failGet404After) {
+          // The Cube was deleted while it was booting.
+          cubes.delete(cube.id);
+          return send(res, 404, { error: "Cube not found" });
+        }
         if (fixture.failGet > 0) {
           fixture.failGet -= 1;
           return send(res, 500, { error: "temporarily unavailable" });
@@ -308,6 +319,8 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
       }
       if (req.method === "POST" && sub === "/power-off") {
         cube.state = "stopped";
+        // As the API: a Cube with deleteWhenStopped is deleted, with its disk, by a power-off.
+        if (cube.deleteWhenStopped) cubes.delete(cube.id);
         return send(res, 200, { success: true });
       }
       return send(res, 404, { error: "not found" });

@@ -46,14 +46,14 @@ export interface SandboxDownResult {
   name: string;
   /** How many live Cubes carried the label. 0 is not an error: `down` is safe to run twice. */
   found: number;
-  cubes: { id: string; action: "delete" | "stop" }[];
+  cubes: { id: string; action: "delete" | "stop" | "already-stopped" }[];
   /** Cubes with the label that were left alone, with the reason. Only with `allMatching`; otherwise `down` throws. */
   skipped: { id: string; reason: "protected" | "not-owned" }[];
 }
 
 /** `down` refused. Nothing was changed. */
 export class SandboxDownError extends Error {
-  readonly reason: "protected" | "not-owned" | "several" | "no-key";
+  readonly reason: "protected" | "not-owned" | "several" | "no-key" | "delete-when-stopped";
   readonly cubeIds: string[];
   constructor(reason: SandboxDownError["reason"], cubeIds: string[], message: string) {
     super(message);
@@ -71,11 +71,12 @@ export class SandboxDownError extends Error {
  * The label is only a name, and anyone who may manage Cubes can put it on any Cube, so `down`
  * checks it again on each Cube and then refuses, changing nothing, when: a matching Cube has
  * termination protection (for delete and for `stop` alike); more than one Cube matches (unless
- * `allMatching`, which still never touches a protected one); or the only matching Cube does not
- * carry the `sandbox-id` that `ssh` works out for it. Without `ssh` (and without `labelOnly`) it
- * refuses at once. With `ssh`, a Cube that has a `sandbox-run` label and no `sandbox-id` and was
- * made more than 15 minutes ago is also removed: it is what an `up` that failed before it bound
- * the Cube leaves behind.
+ * `allMatching`, which still never touches a protected one); the only matching Cube does not
+ * carry the `sandbox-id` that `ssh` works out for it; or `stop` is asked for a Cube with
+ * `deleteWhenStopped`, which would delete it instead of keeping it. Without `ssh` (and without
+ * `labelOnly`) it refuses at once. With `ssh`, a Cube that has a `sandbox-run` label and no
+ * `sandbox-id` and was made more than 15 minutes ago is also removed: it is what an `up` that
+ * failed before it bound the Cube leaves behind.
  */
 export async function sandboxDown(krova: KrovaClient, options: SandboxDownOptions): Promise<SandboxDownResult> {
   if (options.ssh === undefined && options.labelOnly !== true) {
@@ -110,10 +111,27 @@ export async function sandboxDown(krova: KrovaClient, options: SandboxDownOption
     }
   }
   const cubes: SandboxDownResult["cubes"] = [];
+  // A Cube with deleteWhenStopped deletes itself, and its disk, when it is powered off: --stop
+  // would delete it instead of keeping it. Refuse before anything is changed.
+  if (options.stop) {
+    const doomed = todo.filter((c) => c.deleteWhenStopped);
+    if (doomed.length > 0) {
+      const ids = doomed.map((c) => c.id).join(", ");
+      throw new SandboxDownError(
+        "delete-when-stopped",
+        doomed.map((c) => c.id),
+        `The Cube ${ids} ${doomed.length === 1 ? "is" : "are"} set to delete ${doomed.length === 1 ? "itself" : "themselves"} when stopped, so sandbox down --stop would delete ${doomed.length === 1 ? "it" : "them"} and the disk, not keep ${doomed.length === 1 ? "it" : "them"}. Nothing was changed. Run sandbox down without --stop to delete it on purpose, or turn deleteWhenStopped off first.`,
+      );
+    }
+  }
   for (const cube of todo) {
     if (options.stop) {
-      if (cube.state === "running") await krova.cubes.powerOff(options.spaceId, cube.id);
-      cubes.push({ id: cube.id, action: "stop" });
+      if (cube.state === "running") {
+        await krova.cubes.powerOff(options.spaceId, cube.id);
+        cubes.push({ id: cube.id, action: "stop" });
+      } else {
+        cubes.push({ id: cube.id, action: "already-stopped" });
+      }
     } else {
       await krova.cubes.delete(options.spaceId, cube.id);
       cubes.push({ id: cube.id, action: "delete" });
@@ -218,7 +236,9 @@ export async function sandboxStatus(krova: KrovaClient, options: SandboxStatusOp
     } else if (options.spec.ready) {
       const r = await checkReady(shell, options.spec, options.spec.ready, mask, 20_000);
       result.ready = r.ok;
-      if (!r.ok) result.notes.push(`ready: ${r.detail}`);
+      // A command can print a secret, and status may not have the values to mask it with
+      // (unlike up). Its output is not repeated here; the pass/fail is.
+      if (!r.ok) result.notes.push(options.spec.ready.kind === "command" ? "ready: the ready command did not pass. Its output is not shown: it may hold a secret that status cannot mask. Run sandbox up to see it masked." : `ready: ${r.detail}`);
     }
     if (options.spec.ports.length > 0) {
       result.ports = [];

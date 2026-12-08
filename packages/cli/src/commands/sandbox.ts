@@ -1,8 +1,9 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, relative as relativePath, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, relative as relativePath, resolve as resolvePath, sep } from "node:path";
 
 import {
   loadSpecFile,
+  NAME_PATTERN,
   resolveSecrets,
   SecretsError,
   type SandboxSpec,
@@ -54,10 +55,19 @@ function isJson(cmd: Command): boolean {
 function readSshKey(identity: string | undefined): SandboxSshKey | undefined {
   const file = identity ?? (process.env.KROVA_SSH_KEY_FILE?.trim() || undefined);
   if (!file) return undefined;
+  let stats;
+  try {
+    stats = statSync(file);
+  } catch {
+    throw new Error(`cannot read the SSH private key file ${file}`);
+  }
+  if (!stats.isFile() || stats.size === 0 || stats.size > MAX_KEY_FILE_BYTES) throw new Error(`cannot read the SSH private key file ${file}`);
+  // Other users can read it: refuse, as OpenSSH does, before the key is used anywhere.
+  if (process.platform !== "win32" && (stats.mode & 0o077) !== 0) {
+    throw new Error(`the SSH private key file ${file} can be read by other users: run chmod 600 on it`);
+  }
   let privateKey: Buffer;
   try {
-    const size = statSync(file).size;
-    if (size === 0 || size > MAX_KEY_FILE_BYTES) throw new Error("size");
     privateKey = readFileSync(file);
   } catch {
     throw new Error(`cannot read the SSH private key file ${file}`);
@@ -93,7 +103,8 @@ function realOrSame(path: string): string {
 
 function isInsideDir(dir: string, path: string): boolean {
   const rel = relativePath(dir, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  // "..data/x" is a name inside, ".." and "../x" are not: compare the first name, not a prefix.
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 interface SecretSource {
@@ -164,6 +175,9 @@ export function plain(text: string): string {
 
 /** The sandbox name and, when there is one, its spec: from `--name`, or from the spec file. */
 function nameAndSpec(file: string | undefined, name: string | undefined, lenient: boolean): { name: string; spec?: SandboxSpec } {
+  if (name !== undefined && !NAME_PATTERN.test(name)) {
+    throw new Error(`--name must be 1 to 63 letters, digits, dots, underscores or hyphens, starting and ending with a letter or digit (got ${JSON.stringify(plain(name))}).`);
+  }
   if (name !== undefined && file === undefined) return { name };
   const { spec } = load(file, lenient);
   return { name: name ?? spec.name, spec };
@@ -340,7 +354,7 @@ export function sandboxCommand(): Command {
         return;
       }
       for (const cube of result.cubes) {
-        process.stdout.write(`${cube.action === "delete" ? "Deleting" : "Powering off"} ${cube.id}\n`);
+        process.stdout.write(cube.action === "delete" ? `Deleting ${cube.id}\n` : cube.action === "stop" ? `Powering off ${cube.id}\n` : `${cube.id} is already stopped; nothing was done\n`);
       }
       for (const cube of result.skipped) {
         process.stderr.write(`left alone: ${cube.id} (${cube.reason === "protected" ? "it has termination protection" : "this SSH key did not make it"})\n`);
@@ -353,7 +367,7 @@ export function sandboxCommand(): Command {
     .argument("[file]", `the spec file (default: none when --name is given, else ${DEFAULT_SPEC_FILE})`)
     .option("--name <name>", "the sandbox name, instead of reading it from a spec file")
     .option("-i, --identity <file>", "SSH private key file; with it and a spec, status also checks the ports (or set KROVA_SSH_KEY_FILE)")
-    .option("--run-ready", "also run the spec's ready command or URL on the Cube. It runs with the secrets loaded and its output is shown as it is (status does not read the secrets, so it cannot mask them)")
+    .option("--run-ready", "also run the spec's ready command or URL on the Cube. A command's pass or fail is shown, never its output: status does not read the secrets, so it cannot mask them")
     .option("--lenient", "warn about unknown keys instead of refusing them")
     .description(
       "show the sandbox's Cube and, with an SSH key and a spec, whether its ports are listening. It does not run the spec's ready command unless you pass --run-ready. Exits 1 when there is no such sandbox.",

@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve as resolvePath } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import { MAX_SPEC_BYTES, parseSpecText } from "./parse.js";
 import { type SpecFile, type SpecIssue, SpecError, type ValidatedSpec } from "./types.js";
 import { validateSpec } from "./validate.js";
@@ -39,7 +39,8 @@ function readText(file: string): string {
 /** True when `child` is `dir` or inside it. Both are absolute and already resolved. */
 function isInside(dir: string, child: string): boolean {
   const rel = relative(dir, child);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  // "..data/x" is a name inside, ".." and "../x" are not: compare the first name, not a prefix.
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**

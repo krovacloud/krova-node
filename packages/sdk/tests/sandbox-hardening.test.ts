@@ -594,6 +594,54 @@ describe("waiting for a Cube another run is still binding", () => {
   });
 });
 
+describe("a Cube that is powered off", () => {
+  it("down --stop refuses one that would delete itself, and changes nothing", async () => {
+    fx.addCube({ name: "demo", labels: owned("demo"), deleteWhenStopped: true });
+    await assert.rejects(
+      sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", stop: true, ssh: key() }),
+      (err: unknown) => err instanceof SandboxDownError && err.reason === "delete-when-stopped" && /deleteWhenStopped/.test(err.message),
+    );
+    assert.deepEqual(changes(), []);
+    assert.ok(fx.cubes.has("cube_1"), "it was not powered off (which would have deleted it)");
+  });
+
+  it("down --stop says a Cube is already stopped instead of reporting a stop that did not happen", async () => {
+    fx.addCube({ name: "demo", labels: owned("demo"), state: "stopped" });
+    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", stop: true, ssh: key() });
+    assert.deepEqual(r.cubes, [{ id: "cube_1", action: "already-stopped" }]);
+    assert.deepEqual(changes(), []);
+  });
+
+  it("down --stop powers a running Cube off and records it", async () => {
+    fx.addCube({ name: "demo", labels: owned("demo") });
+    const r = await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", stop: true, ssh: key() });
+    assert.deepEqual(r.cubes, [{ id: "cube_1", action: "stop" }]);
+    assert.deepEqual(changes().map((c) => `${c.method} ${c.url.replace(`/api/v1/spaces/${fx.spaceId}`, "")}`), ["POST /cubes/cube_1/power-off"]);
+  });
+});
+
+describe("a Cube deleted while it boots", () => {
+  it("is reported as gone, not as one that could not be deleted", async () => {
+    // GET 1 is the read-back after the create; GET 2 is the first boot poll, which answers 404 (the Cube is gone).
+    fx.failGet404After = 2;
+    await assert.rejects(
+      sandboxUp(fx.client, upOptions({ spec: specOf() })),
+      (err: unknown) => err instanceof SandboxUpError && /went away while it was starting/.test(err.message) && !/could not be deleted/.test(err.message) && err.deleted === true,
+    );
+  });
+});
+
+describe("a ready timeout with no milliseconds value", () => {
+  it("fails at once instead of waiting forever", async () => {
+    // validateSpec refuses this, but a spec can be built by hand or come from another port.
+    const spec = specOf({ ready: "true" });
+    spec.timeoutsMs = { ...spec.timeoutsMs, ready: undefined as unknown as number };
+    const t0 = Date.now();
+    await assert.rejects(sandboxUp(fx.client, upOptions({ spec })), /ready timeout is not a usable duration/);
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  });
+});
+
 describe("the owner id does not depend on how the key file was saved", () => {
   const vectors = JSON.parse(readFileSync(join(import.meta.dirname, "..", "spec", "vectors.json"), "utf8")) as {
     ownerId: { cases: { name: string; key: string; spaceId: string; sandbox: string; cubeId: string; id: string }[] };

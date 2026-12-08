@@ -55,6 +55,15 @@ describe("resolveSecrets", () => {
     assert.throws(() => resolveSecrets([decl("T", `file:${join(dir, "missing")}`)], { env: {} }), /file .*missing/);
   });
 
+  it("refuses a file over the limit by its size before reading it, and still takes one trailing newline", () => {
+    const big = join(dir, "too-big");
+    writeFileSync(big, "x".repeat(4098));
+    assert.throws(() => resolveSecrets([decl("T", `file:${big}`)], { env: {} }), /4096 bytes/);
+    const exact = join(dir, "exact");
+    writeFileSync(exact, `${"y".repeat(4096)}\n`);
+    assert.equal(resolveSecrets([decl("T", `file:${exact}`)], { env: {} }).values.T, "y".repeat(4096));
+  });
+
   it("refuses a value with a NUL byte, and one over 4 KB, naming the secret and not the value", () => {
     assert.throws(
       () => resolveSecrets([decl("T")], { env: { T: "a\0b-secret" } }),

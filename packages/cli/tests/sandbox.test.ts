@@ -203,6 +203,15 @@ describe("krova sandbox up", () => {
     assert.deepEqual(fx.requests, []);
   });
 
+  it("refuses a key file that other users can read, before any API call", async () => {
+    chmodSync(keyFile, 0o644);
+    const file = spec(GOOD);
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file, ...ALLOW], { env: env() });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /can be read by other users.*chmod 600/);
+    assert.deepEqual(fx.requests, []);
+  });
+
   it("a failing step ends with exit 1, names the step, and deletes the new Cube", async () => {
     const file = spec(`version: 1\nname: demo\nsecrets: [TOKEN]\ncreate: 'echo "leak $TOKEN" >&2; exit 3'\n`);
     const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file, "--allow-secret-env", "TOKEN"], { env: env({ TOKEN: SECRET }) });
@@ -263,6 +272,22 @@ describe("krova sandbox down and status", () => {
     assert.match(plain.stdout + plain.stderr, /ready was not checked/);
   });
 
+  it("status --run-ready reports a failed ready command as failed, never its output (which can hold a secret)", async () => {
+    const file = spec(`version: 1
+name: demo
+secrets:
+  TOKEN: {from: MY_TOKEN}
+ready: 'if [ -f "$HOME/fail-ready" ]; then printf "%s" "$TOKEN" >&2; exit 1; fi'
+`);
+    assert.equal((await runCli(fx.client.baseUrl, ["sandbox", "up", file, ...ALLOW], { env: env() })).code, 0);
+    writeFileSync(join(fx.home, "fail-ready"), "");
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "status", file, "--run-ready"], { env: env() });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Ready\s+no/);
+    assert.ok(!r.stderr.includes(SECRET) && !r.stdout.includes(SECRET), "the secret is not printed");
+    assert.match(r.stderr, /Its output is not shown/);
+  });
+
   it("status of a sandbox that does not exist exits 1; --json says found false", async () => {
     const r = await runCli(fx.client.baseUrl, ["sandbox", "status", "--name", "ghost", "--json"]);
     assert.equal(r.code, 1);
@@ -277,6 +302,21 @@ describe("krova sandbox down and status", () => {
     const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "--stop", "-y", "--json"], { env: env() });
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual((JSON.parse(r.stdout) as { cubes: unknown[] }).cubes, [{ id: "cube_1", action: "stop" }]);
+  });
+
+  it("down --stop refuses a Cube that would delete itself when stopped, and sends no power-off", async () => {
+    fx.addCube({ name: "x", labels: owned("x"), deleteWhenStopped: true });
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "down", "--name", "x", "--stop", "-y"], { env: env() });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /deleteWhenStopped/);
+    assert.ok(!fx.requests.some((q) => q.method === "POST" && q.url.endsWith("/power-off")));
+  });
+
+  it("--name is checked before any API call", async () => {
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "status", "--name", "bad name"]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /--name must be/);
+    assert.deepEqual(fx.requests, []);
   });
 
   it("down without a key refuses before any API call, and --label-only acts on the label alone", async () => {
@@ -334,6 +374,17 @@ describe("a spec from somewhere else cannot read this machine without approval",
     const folder = join(file, "..");
     writeFileSync(join(folder, "token"), `${SECRET}\n`, { mode: 0o600 });
     writeFileSync(file, "version: 1\nname: demo\nsecrets:\n  TOKEN: {from: 'file:./token'}\n");
+    const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stderr, /in the spec's folder/);
+  });
+
+  it("a folder named ..keys is inside the spec's folder, not outside it", async () => {
+    const file = spec("version: 1\nname: demo\n");
+    const folder = join(file, "..");
+    mkdirSync(join(folder, "..keys"), { recursive: true });
+    writeFileSync(join(folder, "..keys", "token"), `${SECRET}\n`, { mode: 0o600 });
+    writeFileSync(file, "version: 1\nname: demo\nsecrets:\n  TOKEN: {from: 'file:..keys/token'}\n");
     const r = await runCli(fx.client.baseUrl, ["sandbox", "up", file], { env: env() });
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stderr, /in the spec's folder/);
