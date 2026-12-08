@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 
 import type { RunJobResult } from "@krovacloud/sdk/ssh";
 import { Command } from "commander";
 
+import { loadIdentity } from "../lib/cube-shell.js";
 import { printJSON } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
@@ -30,8 +30,12 @@ function collectOption(value: string, previous: string[] | undefined): string[] 
   return [...(previous ?? []), value];
 }
 
+/** Exit status when the connection to the Cube dropped under the command: 255, as `ssh` itself uses for a connection error. */
+const CONNECTION_LOST_EXIT = 255;
+
 /** Exit status for the CLI: the command's own code, or 128 plus the signal number as a shell reports it. */
-function exitStatus(result: Pick<RunJobResult, "exitCode" | "signal">): number {
+function exitStatus(result: Pick<RunJobResult, "exitCode" | "signal" | "connectionLost">): number {
+  if (result.connectionLost) return CONNECTION_LOST_EXIT;
   if (result.exitCode !== null) return result.exitCode;
   if (result.signal) {
     const n = osConstants.signals[`SIG${result.signal.replace(/^SIG/, "")}` as NodeJS.Signals];
@@ -95,7 +99,7 @@ export function runCommand(): Command {
       const vcpu = POSITIVE("--vcpu", opts.vcpu, 1);
       const ramGb = POSITIVE("--ram", opts.ram, 1);
       const diskGb = opts.disk === undefined ? undefined : POSITIVE("--disk", opts.disk, 10);
-      const privateKey = opts.identity ? readFileSync(opts.identity as string, "utf8") : undefined;
+      const key = opts.identity ? loadIdentity(opts.identity as string) : undefined;
 
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
@@ -136,7 +140,9 @@ export function runCommand(): Command {
             localDir: process.cwd(),
             ...(opts.dir ? { remotePath: opts.dir as string } : {}),
             exclude: (opts.exclude as string[] | undefined) ?? [],
-            ...(privateKey !== undefined ? { privateKey } : {}),
+            ...(key !== undefined
+              ? { privateKey: key.privateKey, ...(key.passphrase === undefined ? {} : { passphrase: key.passphrase }) }
+              : {}),
           },
           command,
           {
@@ -157,6 +163,11 @@ export function runCommand(): Command {
         );
 
         if (rt.json) printJSON(result);
+        if (result.connectionLost) {
+          process.stderr.write(
+            `Error: lost the connection to Cube ${result.cubeId} while the command was running, so the job was cut off.${result.deleted ? "" : " The command may still be running on the Cube."}\n`
+          );
+        }
         if (result.deleted) note(`Cube ${result.cubeId} deleted`);
         if (result.pullError) process.stderr.write(`Error: could not copy the results back: ${result.pullError}\n`);
         if (result.kept) {

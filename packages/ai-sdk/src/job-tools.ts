@@ -161,8 +161,12 @@ export interface RunJobToolOutput {
   pulled: string[];
   pullError?: string;
   cubeId: string;
-  /** False means the Cube still exists and bills until its delete deadline: tell the user. */
+  /** True when this call deleted the Cube. */
   deleted: boolean;
+  /** True when the Cube was left running on purpose (`keep`): it still bills until its delete deadline. */
+  kept: boolean;
+  /** True when the connection dropped while the command ran: `exitCode` is null for that, not for a signal. */
+  connectionLost?: true;
   deleteError?: string;
 }
 
@@ -221,6 +225,8 @@ export function krovaRunJobTool(
         ...(result.pullError === undefined ? {} : { pullError: result.pullError }),
         cubeId: result.cubeId,
         deleted: result.deleted,
+        kept: result.kept,
+        ...(result.connectionLost ? { connectionLost: true as const } : {}),
         ...(result.deleteError === undefined ? {} : { deleteError: result.deleteError }),
       };
     },

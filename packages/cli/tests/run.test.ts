@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -228,4 +228,15 @@ test("krova run: refuses a missing image, --cube without --identity, and --image
   assert.match(both.stderr, /--cube.*--image|--image.*--cube/);
   assert.deepEqual(created, []);
   assert.equal(existsSync(join(project, "out")), false);
+});
+
+test("krova run: a key other users can read is refused as `krova files` refuses it, before any request", async () => {
+  const project = tmp();
+  const key = join(tmp(), "id_ed25519");
+  writeFileSync(key, "not a real key");
+  chmodSync(key, 0o644);
+  const r = await cli(["run", "--cube", "cube_job", "-i", key, "--", "true"], project);
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr, /readable by other users|chmod 600/);
+  assert.deepEqual(created, []);
 });

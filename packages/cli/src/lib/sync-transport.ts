@@ -62,31 +62,64 @@ interface Finished {
   stderr: string;
 }
 
+/** The most one sync child may print on stdout or stderr before it is stopped: a Cube is not trusted to hold back. */
+const MAX_CHILD_OUTPUT_BYTES = 64 * 1024 * 1024;
+
 class MissingProgramError extends Error {
   constructor(readonly program: string) {
     super(`\`${program}\` was not found on your PATH`);
   }
 }
 
-function collect(child: ChildProcess, program: string): Promise<Finished> {
+interface CollectOptions {
+  /** Stop the child and fail after this many bytes on stdout or stderr. Default: no limit. */
+  maxBytes?: number;
+  /** Leave stdout to whoever it is piped to, and watch only stderr. */
+  pipedStdout?: boolean;
+}
+
+function collect(child: ChildProcess, program: string, options: CollectOptions = {}): Promise<Finished> {
+  const max = options.maxBytes ?? Number.POSITIVE_INFINITY;
   return new Promise((resolve, reject) => {
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout?.on("data", (c: Buffer) => out.push(c));
-    child.stderr?.on("data", (c: Buffer) => err.push(c));
+    let outBytes = 0;
+    let errBytes = 0;
+    let settled = false;
+    const tooMuch = () => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error(`${program} wrote more than ${max} bytes of output; it was stopped.`));
+    };
+    child.stdout?.on("data", (c: Buffer) => {
+      if (options.pipedStdout) return;
+      outBytes += c.length;
+      if (outBytes > max) return tooMuch();
+      out.push(c);
+    });
+    child.stderr?.on("data", (c: Buffer) => {
+      errBytes += c.length;
+      if (errBytes > max) return tooMuch();
+      err.push(c);
+    });
     child.stdin?.on("error", () => {});
     child.once("error", (e: NodeJS.ErrnoException) => {
+      if (settled) return;
+      settled = true;
       reject(e.code === "ENOENT" ? new MissingProgramError(program) : e);
     });
-    child.once("close", (code) =>
-      resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString("utf8") }),
-    );
+    child.once("close", (code) => {
+      if (settled) return;
+      settled = true;
+      resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString("utf8") });
+    });
   });
 }
 
-function runProgram(program: string, args: string[], stdin?: string | Buffer): Promise<Finished> {
+function runProgram(program: string, args: string[], stdin?: string | Buffer, maxBytes?: number): Promise<Finished> {
   const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
-  const done = collect(child, program);
+  const done = collect(child, program, maxBytes === undefined ? {} : { maxBytes });
   child.stdin?.end(stdin);
   return done;
 }
@@ -187,8 +220,8 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
       ...(producer.env ? { env: producer.env } : {}),
     });
     const b = spawn(consumer.program, consumer.args, { stdio: ["pipe", "pipe", "pipe"] });
-    const doneA = collect(a, producer.program);
-    const doneB = collect(b, consumer.program);
+    const doneA = collect(a, producer.program, { pipedStdout: true });
+    const doneB = collect(b, consumer.program, { maxBytes: MAX_CHILD_OUTPUT_BYTES });
     a.stdout?.pipe(b.stdin as NodeJS.WritableStream);
     a.stdin?.end(producer.stdin);
     // A failed ssh or tar ends one side early; closing the other keeps the pair from hanging.
@@ -199,7 +232,7 @@ export function sshSyncTransport(target: SshTransportTarget, tools: SyncTools = 
 
   return {
     async exec(command, options = {}): Promise<SyncExecResult> {
-      const r = await runProgram(sshBin, sshArgs(inFolder(options.cwd, command)), options.stdin);
+      const r = await runProgram(sshBin, sshArgs(inFolder(options.cwd, command)), options.stdin, MAX_CHILD_OUTPUT_BYTES);
       return { stdout: r.stdout.toString("utf8"), stderr: r.stderr, exitCode: r.code };
     },
 

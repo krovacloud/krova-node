@@ -62,25 +62,25 @@ export function defaultLogRoot(): string {
   return join(tmpdir(), `krova-mcp-${process.getuid?.() ?? "user"}`);
 }
 
-let runningExec = 0;
+let runningSsh = 0;
 
 /**
- * Run `fn` only when fewer than the limit of `cube_exec` calls are running in this server, so a
- * model that fires many at once cannot open that many connections and processes. A call over
- * the limit is refused at once, not queued.
+ * Run `fn` only when fewer than the limit of SSH calls are running in this server, so a model
+ * that fires many at once (exec, file tools, sync) cannot open that many connections and
+ * processes. A call over the limit is refused at once, not queued.
  */
-export async function withExecSlot<T>(settings: SshSettings | undefined, fn: () => Promise<T>): Promise<T> {
+export async function withSshSlot<T>(settings: SshSettings | undefined, fn: () => Promise<T>): Promise<T> {
   const max = settings?.maxConcurrentExec ?? DEFAULT_MAX_CONCURRENT_EXEC;
-  if (runningExec >= max) {
+  if (runningSsh >= max) {
     throw new Error(
-      `Too many commands are running on this server already (${max} at a time). Wait for one to finish, then try again.`,
+      `Too many SSH calls are running on this server already (${max} at a time). Wait for one to finish, then try again.`,
     );
   }
-  runningExec++;
+  runningSsh++;
   try {
     return await fn();
   } finally {
-    runningExec--;
+    runningSsh--;
   }
 }
 
@@ -161,20 +161,23 @@ export async function withCubeShell<T>(
   settings: SshSettings | undefined,
   fn: (shell: CubeShell) => Promise<T>,
 ): Promise<T> {
-  const key = loadSshKey(settings);
-  const shell = await connectCube(client, spaceId, cubeId, {
-    privateKey: key.privateKey,
-    ...(key.passphrase === undefined ? {} : { passphrase: key.passphrase }),
+  // Every SSH tool goes through here, so the limit covers exec, the file tools and sync alike.
+  return withSshSlot(settings, async () => {
+    const key = loadSshKey(settings);
+    const shell = await connectCube(client, spaceId, cubeId, {
+      privateKey: key.privateKey,
+      ...(key.passphrase === undefined ? {} : { passphrase: key.passphrase }),
+    });
+    try {
+      return await fn(shell);
+    } finally {
+      // A server that never answers the close must not hang the tool.
+      await Promise.race([
+        shell.close().catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS).unref()),
+      ]);
+    }
   });
-  try {
-    return await fn(shell);
-  } finally {
-    // A server that never answers the close must not hang the tool.
-    await Promise.race([
-      shell.close().catch(() => {}),
-      new Promise<void>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS).unref()),
-    ]);
-  }
 }
 
 // ---------------------------------------------------------------------------

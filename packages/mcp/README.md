@@ -23,7 +23,7 @@ The server speaks MCP over **stdio**, so you normally don't run it by hand — y
 
 ## Remote server (no install)
 
-Krova Cloud also hosts this server at `https://krova.cloud/mcp` over Streamable HTTP. It exposes the same tools as this package, so there is nothing to install.
+Krova Cloud also hosts this server at `https://krova.cloud/mcp` over Streamable HTTP. It exposes the same API tools as this package. The SSH tools need a key (and `cube_sync` a sync root) on the server, so the hosted server offers none of them except `cube_docker_host`; there is nothing to install.
 
 ### ChatGPT and Claude.ai
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -59,6 +59,22 @@ describe("cube_exec concurrency", () => {
       const bad = await call("cube_exec", { cubeId: "no_such_cube", command: "true" }, limited);
       assert.equal(bad.isError, true);
       assert.doesNotMatch(bad.text, /too many/i, "a failed call must not keep its slot");
+    }
+  });
+
+  it("covers cube_sync too: a second concurrent sync is refused at the limit", async () => {
+    const root = mkdtempSync(join(tmpdir(), "krova-mcp-slot-sync-"));
+    try {
+      writeFileSync(join(root, "a.txt"), "A");
+      const limited: ToolContext = { ...ctx, syncRoot: root, ssh: { ...ctx.ssh, maxConcurrentExec: 1 } };
+      const sync = () => call("cube_sync", { localPath: ".", remotePath: join(fx.home, "slot-sync") }, limited);
+      const results = await Promise.all([sync(), sync()]);
+      assert.equal(results.filter((r) => !r.isError).length, 1);
+      const refused = results.find((r) => r.isError);
+      assert.ok(refused);
+      assert.match(refused.text, /too many|at a time/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

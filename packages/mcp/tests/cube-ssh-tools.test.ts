@@ -272,6 +272,9 @@ describe("cube_exec", () => {
     assert.equal(schema.safeParse({ cubeId: "c", command: "true", timeoutSeconds: 0 }).success, false);
     assert.equal(schema.safeParse({ cubeId: "c", command: "true", timeoutSeconds: 3601 }).success, false);
     assert.equal(schema.safeParse({ cubeId: "c", command: "x".repeat(200_000) }).success, false);
+    // The whole argv is capped like a command, not only each argument.
+    assert.equal(schema.safeParse({ cubeId: "c", argv: ["x".repeat(100_000), "y".repeat(100_000)] }).success, false);
+    assert.equal(schema.safeParse({ cubeId: "c", argv: ["echo", "hi"] }).success, true);
     const env = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`V${i}`, "1"]));
     assert.equal(schema.safeParse({ cubeId: "c", command: "true", env }).success, false);
   });

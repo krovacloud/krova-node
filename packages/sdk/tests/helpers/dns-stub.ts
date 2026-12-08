@@ -18,6 +18,8 @@ export interface DnsStub {
   publish6(name: string, address: string): void;
   /** Remove every record of `name`: it is NXDOMAIN again. */
   unpublish(name: string): void;
+  /** Answer the next query of `type` for `name` with SERVFAIL, as a flaky resolver does. */
+  failOnce(name: string, type: "A" | "AAAA"): void;
   /** Number of queries received for `name`, of one type (`"A"` or `"AAAA"`) or all. */
   queries(name?: string, type?: "A" | "AAAA"): number;
   /** Restore the resolver's servers and stop the stub. */
@@ -38,6 +40,7 @@ function ipv6Bytes(address: string): Buffer {
 export async function startDnsStub(): Promise<DnsStub> {
   const a = new Map<string, string>();
   const aaaa = new Map<string, string>();
+  const failures = new Map<string, number>();
   const asked: { name: string; type: "A" | "AAAA" | "other" }[] = [];
   const socket = createSocket("udp4");
   socket.on("message", (msg, rinfo) => {
@@ -54,6 +57,17 @@ export async function startDnsStub(): Promise<DnsStub> {
     const name = labels.join(".").toLowerCase();
     asked.push({ name, type: qtype === 1 ? "A" : qtype === 28 ? "AAAA" : "other" });
     const question = msg.subarray(12, questionEnd);
+    const failureKey = `${name}:${qtype === 1 ? "A" : qtype === 28 ? "AAAA" : "other"}`;
+    const failuresLeft = failures.get(failureKey) ?? 0;
+    if (failuresLeft > 0) {
+      failures.set(failureKey, failuresLeft - 1);
+      const failed = Buffer.alloc(12);
+      msg.copy(failed, 0, 0, 2); // the query id
+      failed.writeUInt16BE(0x8182, 2); // response, recursion desired and available, SERVFAIL
+      failed.writeUInt16BE(1, 4);
+      socket.send(Buffer.concat([failed, question]), rinfo.port, rinfo.address);
+      return;
+    }
     const header = Buffer.alloc(12);
     msg.copy(header, 0, 0, 2); // the query id
     const answers: Buffer[] = [];
@@ -93,6 +107,10 @@ export async function startDnsStub(): Promise<DnsStub> {
     unpublish(name) {
       a.delete(name.toLowerCase());
       aaaa.delete(name.toLowerCase());
+    },
+    failOnce(name, type) {
+      const key = `${name.toLowerCase()}:${type}`;
+      failures.set(key, (failures.get(key) ?? 0) + 1);
     },
     queries: (name, type) =>
       asked.filter((q) => (name === undefined || q.name === name.toLowerCase()) && (type === undefined || q.type === type)).length,

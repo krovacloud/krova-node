@@ -15,6 +15,7 @@
 import ssh2 from "ssh2";
 import type { Cube, CreateCubeInput, CubeSshInfo } from "./client.js";
 import { connectCube, type CubeShell, HostKeyMismatchError } from "./ssh.js";
+import { generateEd25519KeyPair } from "./ssh-keys.js";
 import {
   assertPullPath,
   assertRemoteRoot,
@@ -100,9 +101,16 @@ export interface RunJobResult {
   deleteAt: string | null | undefined;
   /** Set when deleting the Cube failed: the Cube still exists and still bills until its deadline. */
   deleteError?: string;
-  /** The command's exit status; `null` when a signal ended it. */
+  /** The command's exit status; `null` when a signal ended it, or when `connectionLost` is true. */
   exitCode: number | null;
   signal?: string;
+  /**
+   * True when the connection to the Cube dropped while the command ran: the job was cut off, the
+   * output is only what arrived before the drop, nothing was copied back, and the command may
+   * still be running on the Cube. A Cube this call created is still deleted (`deleted`); one that
+   * existed before is left alone. Absent otherwise.
+   */
+  connectionLost?: true;
   stdout: string;
   stderr: string;
   /** What the copy to the Cube did. */
@@ -152,20 +160,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * A fresh ed25519 key pair for one job. ssh2's generator sometimes (about 6 in 1000) writes a
- * public key one byte short that its own parser then rejects ("Malformed OpenSSH public key"),
- * and such a key can never log in. Make another one until the public half parses.
- * @internal
- */
-export function generateJobKeyPair(): { private: string; public: string } {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const pair = utils.generateKeyPairSync("ed25519");
-    if (!(utils.parseKey(pair.public) instanceof Error)) return pair;
-  }
-  throw new Error("Could not generate a usable SSH key for the job.");
-}
-
 function publicKeyFrom(privateKey: string | Uint8Array, passphrase: string | undefined): string {
   const parsed = utils.parseKey(Buffer.from(privateKey), passphrase);
   if (parsed instanceof Error) throw new TypeError(`privateKey could not be read: ${parsed.message}`);
@@ -210,8 +204,9 @@ export async function runJob(
   compileExcludes(exclude);
   const info = await stat(localDir).catch(() => undefined);
   if (!info?.isDirectory()) throw new TypeError(`The local folder ${JSON.stringify(localDir)} does not exist.`);
-  const waitMs = options.waitTimeoutMs ?? DEFAULT_WAIT_MS;
-  const poll = spec.pollIntervalMs ?? DEFAULT_POLL_MS;
+  // Both end up in the wait loops' deadline and sleep: a NaN or negative value would make them spin forever.
+  const waitMs = positiveInt("waitTimeoutMs", options.waitTimeoutMs, DEFAULT_WAIT_MS);
+  const poll = positiveInt("pollIntervalMs", spec.pollIntervalMs, DEFAULT_POLL_MS);
   const { signal } = options;
   if (signal?.aborted) {
     throw new RunJobError("The job was aborted before it started.", { cause: signal.reason, deleted: false, aborted: true });
@@ -220,7 +215,7 @@ export async function runJob(
   let privateKey = spec.privateKey;
   let sshPublicKey = spec.sshPublicKey;
   if (privateKey === undefined) {
-    const pair = generateJobKeyPair();
+    const pair = generateEd25519KeyPair();
     privateKey = pair.private;
     sshPublicKey = pair.public.trim();
   } else {
@@ -329,8 +324,13 @@ export async function runJob(
 
     result = { exitCode: run.exitCode, stdout: run.stdout, stderr: run.stderr, sync };
     if (run.signal !== undefined) result.signal = run.signal;
+    if (run.connectionLost) {
+      // The connection dropped under the command: it was cut off, and nothing can be copied back.
+      result.connectionLost = true;
+      status(`lost the connection to Cube ${id} while the command was running`);
+    }
 
-    if (pull.length > 0) {
+    if (pull.length > 0 && !run.connectionLost) {
       status(`pulling ${pull.join(", ")}`);
       try {
         result.pulled = await guard(shell.files.sync(localDir, remotePath, { pull }));
