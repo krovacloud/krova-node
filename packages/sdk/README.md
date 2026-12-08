@@ -483,7 +483,26 @@ try {
 - The connection is verified against the Cube's host keys from `krova.cubes.ssh()`. A key that does not match, or a Cube with no keys captured yet, throws `HostKeyMismatchError`. If you keep your own pinned keys, pass them as `hostKeys`. There is no option to skip the check.
 - Your key is used for the connection and never logged or stored by the SDK. An encrypted key takes `passphrase`.
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
-- File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files.
+- File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files, or pass `files.read(path, { maxBytes })` to read only the first `maxBytes` bytes of a file of unknown size.
+- `files.list(path)` returns the entries of a directory, sorted by name, as `{ name, kind, sizeBytes, modifiedAt, mode, permissions }` (`mode` is the permission bits as a number, `permissions` the same as octal text such as `"0644"`): `kind` is `file`, `directory`, `symlink` (reported as itself, not as its target) or `other`, and `modifiedAt` is an ISO 8601 time in UTC. `files.stat(path)` returns the same for one path and follows a symlink. `files.remove(path)` deletes a file or a symlink (the link, not its target) and refuses a directory with an `SshError`, so it never deletes a tree. A missing path or a refused read is an `SshError` that names the path.
+
+### Docker on a Cube
+
+Krova has no Docker API either. The Docker CLI reaches the Cube's engine over the Cube's own SSH with `DOCKER_HOST=ssh://...`, and `@krovacloud/sdk/docker` builds what that needs. Nothing is read or written for you.
+
+```ts
+import { dockerHost } from "@krovacloud/sdk/docker";
+
+const host = await dockerHost(krova, spaceId, cubeId, {
+  knownHostsFile: "/home/me/.config/krova/docker/known_hosts", // where you will save host.knownHosts
+  identityFile: "/home/me/.ssh/id_ed25519", // optional: omit it and ssh picks a key
+});
+host.env;        // "DOCKER_HOST=ssh://krova-<cube id>"
+host.sshConfig;  // an ssh_config entry: address, port, user, key, pinned known_hosts, strict checking
+host.knownHosts; // the Cube's pinned host keys, in known_hosts format
+```
+
+Docker 29.8.2 runs the system `ssh` as `ssh -l <user> -p <port> -o ConnectTimeout=30 -T -- <host> docker system dial-stdio` and cannot pass `-i`, `-F` or `-o`, so the URL names only an alias and the ssh config entry supplies the rest, including the pinned host keys. Save `sshConfig` in a file of its own and add `Include <file>` at the top of `~/.ssh/config`; do not paste it into your own entries. A Cube with no pinned host key is refused, and every value that lands in the config text (address, user, port, key type and blob, paths, alias) is checked first, so a hostile value cannot add a line such as `ProxyCommand`. Bind mounts and paths in `docker run -v` resolve on the Cube, not on your machine. The Cube's login user must be allowed to use Docker, and `docker` must be on its non-interactive `PATH`. `buildDockerHost(info, cubeId, options)` does the same from a `CubeSshInfo` you already hold, and `defaultDockerAlias(cubeId)` gives the alias.
 
 ### Live output
 
@@ -513,6 +532,54 @@ const { exitCode, signal } = await proc.wait();
 - `stdout` and `stderr` are Node `Readable` streams of bytes. `write(data)` and `closeStdin()` feed stdin. `wait()` resolves with `{ exitCode, signal? }` when the command has exited.
 - `kill(signal = "TERM")` sends an SSH `signal` request: OpenSSH 7.9 and later delivers it to the command's process group. Only the names in the SSH protocol exist (`ABRT`, `ALRM`, `FPE`, `HUP`, `ILL`, `INT`, `QUIT`, `SEGV`, `TERM`, `USR1`, `USR2`, `KILL`, `PIPE`), and a server that ignores signal requests ignores this too. `kill` works after `closeStdin()` too, and does nothing once the command has ended.
 - A spawned command lives as long as the connection. For work that must outlive it, use `shell.processes`.
+
+### Sync a folder
+
+`shell.files.sync(localDir, remotePath, { exclude?, delete?, pull? })` copies a local folder to the Cube and sends only the files whose content changed. The CLI's `krova sync` runs the same rules.
+
+```ts
+const first = await shell.files.sync("./my-app", "/srv/app", { exclude: ["*.log", "tmp/"] });
+// { direction: "push", transferred: [...], unchanged: 0, deleted: [], skipped: [], source: "git" }
+const second = await shell.files.sync("./my-app", "/srv/app", { exclude: ["*.log", "tmp/"] });
+// second.transferred is [] when nothing changed
+
+// Copy result files back into ./my-app (this sends nothing and deletes nothing):
+await shell.files.sync("./my-app", "/srv/app", { pull: ["reports", "coverage/lcov.info"] });
+```
+
+- Which files: `git ls-files --cached --others --exclude-standard` run in `localDir` (tracked files, plus untracked ones that are not ignored), or a directory walk when `localDir` is not a git repository or there is no `git`. `.git` and `node_modules` are never sent, at any depth. The walk does not read `.gitignore`; use `exclude`. A symlink is skipped and listed in `skipped`, never followed. Files deleted from disk but still tracked are left out.
+- What is compared: a file is sent when the Cube has no regular file at that path or its SHA-256 differs. Size and modification time are not compared, so touching a file does not resend it. A sent file gets the local permission bits (the execute bit survives); a file whose content already matches is left alone.
+- `exclude` patterns: a pattern without a slash matches that name at any depth (`*.log`, `tmp`); one with a slash is anchored to the sync root (`build/out`, `/dist`, `docs/**/*.md`); a trailing slash means directories only. `*` stops at a slash, `**` does not, `?` is one character, and `!` negation is refused.
+- `delete: true` removes regular files and symlinks on the Cube that are not in the local list. It never removes anything under `.git` or `node_modules`, a file an `exclude` pattern matches, or (in a git repo) a file the local ignore rules ignore, so build output made on the Cube survives. Empty directories stay. `/`, the home directory (`.`, `~`, `$HOME`, `/root`, `/home/<user>`) and the system folders (`/etc`, `/usr`, `/var` and the like) are refused as the target, before anything is sent.
+- `pull` takes paths relative to `remotePath` (files or folders; no `..`, no absolute paths) and copies them to the same relative place under `localDir`. It cannot be combined with `delete`. A path that is not on the Cube rejects, and the error names it. The Cube is treated as hostile: nothing under `.git`, `node_modules`, `.husky`, `.vscode` or `.envrc` (any depth, any letter case) is ever written, a path through them is refused and files the Cube returns under them are dropped and listed in `skipped` and `skippedWhy` with a reason (a name with a colon and a Windows short name such as `GIT~1` are treated the same way); only files equal to or inside a path you asked for are kept, so a Cube whose `find` lists anything else is an error and nothing is copied; a symbolic link in the local folder is never followed; and a file is replaced only by a complete copy (a temporary file renamed into place), so a failed copy leaves the old one. Local `git` runs with `core.fsmonitor`, hooks and the other config that starts a program switched off.
+- `delete` also refuses when `localDir` has no files to send, and when more than `maxDeletes` files would go (default 200, `Infinity` for no limit), before anything is sent or removed. `exclude` takes at most 64 patterns of 256 characters and is matched in linear time.
+- `remotePath` is a path relative to the login directory or absolute. A path starting with `~` is refused, because it is not expanded. The Cube needs `sh`, `xargs`, `sha256sum`, `find`, `cat`, `mkdir`, `chmod` and `mv`.
+- Bytes move with `cat` over exec channels, four at a time, each file written to a temporary name and renamed into place. There is no block-level delta: a changed file is sent whole.
+- Errors are `SyncError`; the engine (`syncDirectory`, `listLocalFiles`, `compileExcludes`) is exported for code that has its own transport.
+
+### Run a command on a throwaway Cube
+
+`runJob(krova, spec, command, options)` creates a sandbox Cube, syncs a folder to it, runs the command in that folder with its output streamed, copies result files back, and deletes the Cube, also when something fails or you abort. `krova run` calls it.
+
+```ts
+import { KrovaClient } from "@krovacloud/sdk";
+import { runJob } from "@krovacloud/sdk/ssh";
+
+const krova = new KrovaClient({ apiKey: process.env.KROVA_API_KEY! });
+const result = await runJob(
+  krova,
+  { spaceId, image: "ubuntu-24.04", vcpu: 2, ramGb: 4, localDir: "./my-app" },
+  "npm ci && npm test",
+  { pull: ["reports"], onStdout: (c) => process.stdout.write(c) },
+);
+process.exitCode = result.exitCode ?? 1;
+```
+
+- `spec`: `spaceId`, then either `cubeId` (an existing Cube: it needs `privateKey`, and it is never deleted) or `image` or `snapshotId` for a new one, with `name`, `vcpu` (1), `ramGb` (1), `diskGb` (10), `region`, `deleteAfterMinutes` (120, 5 to 43200), `localDir` (`.`), `remotePath` (`krova-job`, where the command runs), `exclude`, `privateKey`, `passphrase`, `sshPublicKey` and `pollIntervalMs`. With no `privateKey` a key pair is made for the job: the public half goes into the new Cube and the private half stays in the process.
+- `options`: `pull`, `keep` (leave a Cube you created running; its `deleteAfterMinutes` deadline still applies), `env`, `timeoutMs`, `waitTimeoutMs` (300000), `signal`, `onStdout`, `onStderr`, `onStatus`.
+- The new Cube is a sandbox Cube: Krova deletes it at the `deleteAfterMinutes` deadline even if your process dies, and it keeps no snapshots or backup.
+- The result carries the command's `exitCode` (and `signal`), `stdout`, `stderr`, `sync`, `pulled`, the `cubeId`, and whether the Cube was `deleted`. A failed copy back is `pullError` and never changes `exitCode`. A failed delete is `deleteError`: the Cube is still there and still bills until its deadline.
+- Everything is checked before a Cube is made (the command, the image or snapshot, the local folder, the paths), because a Cube bills. After that, a failure or an abort rejects with a `RunJobError` that carries `cubeId`, `deleted`, `deleteError` and `aborted`, and `cause` is the original error.
 
 ### Background processes
 

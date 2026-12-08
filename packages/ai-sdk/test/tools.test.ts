@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CubeSshSource, RunOptions, RunResult } from "@krovacloud/sdk/ssh";
+import type { CubeSshSource, FileInfo, RunOptions, RunResult } from "@krovacloud/sdk/ssh";
 import { asSchema, type ToolSet } from "ai";
 import {
   createKrovaSandbox,
@@ -17,13 +17,17 @@ interface Calls {
   runs: { command: string | readonly string[]; options: RunOptions | undefined }[];
   reads: string[];
   writes: { path: string; data: string | Uint8Array }[];
+  lists: string[];
+  listOptions: ({ maxEntries?: number } | undefined)[];
+  removes: string[];
 }
 
 function fakeShell(opts: {
   run?: (command: string | readonly string[]) => Partial<RunResult>;
   files?: Record<string, Uint8Array | string>;
+  dirs?: Record<string, FileInfo[]>;
 }): { shell: KrovaShell; calls: Calls } {
-  const calls: Calls = { runs: [], reads: [], writes: [] };
+  const calls: Calls = { runs: [], reads: [], writes: [], lists: [], listOptions: [], removes: [] };
   const shell: KrovaShell = {
     async run(command, options) {
       calls.runs.push({ command, options });
@@ -39,10 +43,29 @@ function fakeShell(opts: {
       async write(path, data) {
         calls.writes.push({ path, data });
       },
+      async list(path, options) {
+        calls.lists.push(path);
+        calls.listOptions.push(options);
+        const dir = opts.dirs?.[path];
+        if (dir === undefined) throw new Error(`No such directory: ${path}`);
+        return dir.slice(0, options?.maxEntries);
+      },
+      async remove(path) {
+        calls.removes.push(path);
+      },
     },
   };
   return { shell, calls };
 }
+
+const entry = (name: string, kind: FileInfo["kind"] = "file", sizeBytes = 1): FileInfo => ({
+  name,
+  kind,
+  sizeBytes,
+  modifiedAt: "2026-01-01T00:00:00.000Z",
+  mode: 0o644,
+  permissions: "0644",
+});
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool generics are exercised by the real call sites; here we only drive execute().
 async function exec(t: { execute?: any }, input: unknown): Promise<any> {
@@ -172,9 +195,18 @@ test("krova_write_file creates parent directories, then writes", async () => {
   assert.deepEqual(out, { path: "/work/src/a.txt", bytesWritten: 6 });
   assert.deepEqual(
     calls.runs.map((r) => r.command),
-    [["mkdir", "-p", "/work/src"]],
+    [["mkdir", "-p", "--", "/work/src"]],
   );
   assert.deepEqual(calls.writes, [{ path: "/work/src/a.txt", data: "héllo" }]);
+});
+
+test("krova_write_file passes -- to mkdir, so a folder name that starts with - is not an option", async () => {
+  const { shell, calls } = fakeShell({});
+  await exec(krovaTools({ shell }).krova_write_file, { path: "-rf/a.txt", content: "1" });
+  assert.deepEqual(
+    calls.runs.map((r) => r.command),
+    [["mkdir", "-p", "--", "-rf"]],
+  );
 });
 
 test("krova_write_file skips mkdir for createParents false, a bare name and the root", async () => {
@@ -198,10 +230,74 @@ test("krova_write_file stops and explains when mkdir fails", async () => {
   assert.equal(calls.writes.length, 0);
 });
 
+test("krova_list_files lists a directory, and the login directory by default", async () => {
+  const { shell, calls } = fakeShell({
+    dirs: { "/srv": [entry("a"), entry("b", "directory", 4096)], ".": [entry("home.txt")] },
+  });
+  const t = krovaTools({ shell }).krova_list_files;
+  const out = await exec(t, { path: "/srv" });
+  assert.deepEqual(out, {
+    path: "/srv",
+    entries: [entry("a"), entry("b", "directory", 4096)],
+    totalEntries: 2,
+    totalIsLowerBound: false,
+    truncated: false,
+  });
+  const home = await exec(t, {});
+  assert.equal(home.path, ".");
+  assert.deepEqual(calls.lists, ["/srv", "."]);
+});
+
+test("krova_list_files caps the entries and says so", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => entry(`f${i}`));
+  const { shell, calls } = fakeShell({ dirs: { "/d": many } });
+  const out = await exec(krovaTools({ shell }).krova_list_files, { path: "/d", maxEntries: 10 });
+  assert.equal(out.entries.length, 10);
+  assert.equal(out.totalEntries, 30);
+  assert.equal(out.totalIsLowerBound, false);
+  assert.equal(out.truncated, true);
+  assert.deepEqual(
+    calls.listOptions,
+    [{ maxEntries: 1000 }],
+    "the read itself is capped, not only the slice",
+  );
+});
+
+test("krova_list_files says the total is only a lower bound when the read stopped at its cap", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => entry(`f${i}`));
+  const { shell } = fakeShell({ dirs: { "/d": many } });
+  const out = await exec(krovaTools({ shell }).krova_list_files, { path: "/d", maxEntries: 5 });
+  assert.equal(out.entries.length, 5);
+  assert.equal(out.totalEntries, 1000);
+  assert.equal(out.totalIsLowerBound, true);
+});
+
+test("krova_list_files lets a missing directory surface as an error", async () => {
+  const { shell } = fakeShell({});
+  await assert.rejects(
+    () => exec(krovaTools({ shell }).krova_list_files, { path: "/nope" }),
+    /No such directory/,
+  );
+});
+
+test("krova_remove_file removes the one path it is given", async () => {
+  const { shell, calls } = fakeShell({});
+  const out = await exec(krovaTools({ shell }).krova_remove_file, { path: "/tmp/x.log" });
+  assert.deepEqual(out, { path: "/tmp/x.log", removed: true });
+  assert.deepEqual(calls.removes, ["/tmp/x.log"]);
+  assert.equal(calls.runs.length, 0, "no shell command is involved");
+});
+
 test("the tools are named for the model and describe the Cube honestly", () => {
   const { shell } = fakeShell({});
   const tools = krovaTools({ shell });
-  assert.deepEqual(Object.keys(tools), ["krova_run", "krova_read_file", "krova_write_file"]);
+  assert.deepEqual(Object.keys(tools), [
+    "krova_run",
+    "krova_read_file",
+    "krova_write_file",
+    "krova_list_files",
+    "krova_remove_file",
+  ]);
   assert.match(tools.krova_run.description as string, /CPU-only Linux VM/);
   assert.match(tools.krova_run.description as string, /SSH/);
 });
@@ -214,6 +310,8 @@ test("input schemas require the right fields", async () => {
   assert.deepEqual(await required(tools.krova_run), ["command"]);
   assert.deepEqual(await required(tools.krova_read_file), ["path"]);
   assert.deepEqual(await required(tools.krova_write_file), ["path", "content"]);
+  assert.deepEqual(await required(tools.krova_list_files), []);
+  assert.deepEqual(await required(tools.krova_remove_file), ["path"]);
 });
 
 // Type-level check: the tools are accepted wherever `ai` wants a ToolSet. If `ai` changes the
@@ -222,7 +320,7 @@ test("the tools satisfy the ai ToolSet type", () => {
   const { shell } = fakeShell({});
   const tools = krovaTools({ shell }) satisfies ToolSet;
   const asToolSet: ToolSet = tools;
-  assert.equal(Object.keys(asToolSet).length, 3);
+  assert.equal(Object.keys(asToolSet).length, 5);
 });
 
 test("createKrovaSandbox refuses a bad maxOutputBytes before it connects", async () => {

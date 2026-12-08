@@ -6,14 +6,18 @@ import { imagesCommand, pricingCommand, regionsCommand } from "./commands/catalo
 import { completionCommand } from "./commands/completion.js";
 import { contextCommand } from "./commands/context.js";
 import { cubesCommand, rootGetCommand, rootListCommand } from "./commands/cubes.js";
+import { dockerContextCommand, dockerEnvCommand } from "./commands/docker.js";
 import { domainsCommand } from "./commands/domains.js";
+import { filesCommand } from "./commands/files.js";
 import { importsCommand } from "./commands/imports.js";
 import { loginCommand } from "./commands/login.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
 import { templatesCommand } from "./commands/templates.js";
 import { mysqlCommand, psqlCommand, redisCommand } from "./commands/dbclients.js";
 import { cpCommand, execCommand } from "./commands/exec.js";
+import { runCommand } from "./commands/run.js";
 import { sshCommand } from "./commands/ssh.js";
+import { syncCommand } from "./commands/sync.js";
 import { connectCommand, tunnelCommand } from "./commands/tunnel.js";
 import { tcpCommand } from "./commands/tcp.js";
 import { updateCommand } from "./commands/update.js";
@@ -74,6 +78,11 @@ export function buildProgram(): Command {
   program.addCommand(mysqlCommand());
   program.addCommand(execCommand());
   program.addCommand(cpCommand());
+  program.addCommand(syncCommand());
+  program.addCommand(runCommand());
+  program.addCommand(filesCommand());
+  program.addCommand(dockerContextCommand());
+  program.addCommand(dockerEnvCommand());
   program.addCommand(rootListCommand()); // `krova list` (alias `ls`)
   program.addCommand(rootGetCommand()); // `krova get`
   program.addCommand(regionsCommand());

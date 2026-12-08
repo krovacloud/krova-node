@@ -233,6 +233,12 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      '@types/ssh2':
+        specifier: ^1.15.6
+        version: 1.15.6
+      ssh2:
+        specifier: ^1.17.0
+        version: 1.17.0
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(tsx@4.23.15)(typescript@7.0.2)
@@ -258,6 +264,12 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      '@types/ssh2':
+        specifier: ^1.15.6
+        version: 1.15.6
+      ssh2:
+        specifier: ^1.17.0
+        version: 1.17.0
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(tsx@4.23.15)(typescript@7.0.2)

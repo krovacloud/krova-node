@@ -15,16 +15,17 @@ import {
   RunTimeoutError,
   SshError,
 } from "../src/ssh.js";
+import { generateEd25519KeyPair } from "../src/ssh-keys.js";
 
 const { Server, utils } = ssh2;
 
 // An in-process ssh2 server on 127.0.0.1 that runs `exec` requests with /bin/sh,
 // so the SDK's quoting is exercised by a real shell. Keys are generated here and
 // never written anywhere.
-const hostPair = utils.generateKeyPairSync("ed25519");
-const otherHostPair = utils.generateKeyPairSync("ed25519");
-const clientPair = utils.generateKeyPairSync("ed25519");
-const strangerPair = utils.generateKeyPairSync("ed25519");
+const hostPair = generateEd25519KeyPair();
+const otherHostPair = generateEd25519KeyPair();
+const clientPair = generateEd25519KeyPair();
+const strangerPair = generateEd25519KeyPair();
 
 const pubBlob = (openssh: string) => openssh.trim().split(/\s+/)[1] as string;
 const goodHostKeys = [{ type: "ssh-ed25519", key: pubBlob(hostPair.public) }];
@@ -57,17 +58,32 @@ before(async () => {
     client.on("ready", () => {
       client.on("session", (accept) => {
         const session = accept();
+        let child: ReturnType<typeof spawn> | undefined;
+        const killGroup = () => {
+          if (child?.pid === undefined) return;
+          try {
+            process.kill(-child.pid, "SIGKILL");
+          } catch {
+            // already gone
+          }
+        };
+        // Like sshd: a signal request from the client is delivered to the command's group.
+        session.on("signal", (acceptSignal) => {
+          acceptSignal?.();
+          killGroup();
+        });
         session.on("exec", (acceptExec, _reject, info) => {
           const stream = acceptExec();
-          const child = spawn("/bin/sh", ["-c", info.command], { stdio: "pipe" });
-          child.stdout.pipe(stream, { end: false });
-          child.stderr.pipe(stream.stderr, { end: false });
-          stream.pipe(child.stdin);
-          child.on("close", (code) => {
+          const proc = spawn("/bin/sh", ["-c", info.command], { stdio: "pipe", detached: true });
+          child = proc;
+          proc.stdout.pipe(stream, { end: false });
+          proc.stderr.pipe(stream.stderr, { end: false });
+          stream.pipe(proc.stdin as NodeJS.WritableStream);
+          proc.on("close", (code) => {
             stream.exit(code ?? 1);
             stream.end();
           });
-          stream.on("close", () => child.kill("SIGKILL"));
+          stream.on("close", killGroup);
         });
       });
     });
@@ -136,6 +152,16 @@ test("run writes stdin and closes it", async () => {
 
 test("run times out with RunTimeoutError and the connection survives", async () => {
   await assert.rejects(shell.run("sleep 30", { timeoutMs: 300 }), RunTimeoutError);
+  const r = await shell.run("echo still-here");
+  assert.equal(r.stdout, "still-here\n");
+});
+
+test("run stops a command that writes more than maxOutputBytes, and the connection survives", async () => {
+  await assert.rejects(shell.run("yes x", { maxOutputBytes: 64 * 1024 }), (err: unknown) => {
+    assert.ok(err instanceof SshError);
+    assert.match(err.message, /more than 65536 bytes/);
+    return true;
+  });
   const r = await shell.run("echo still-here");
   assert.equal(r.stdout, "still-here\n");
 });

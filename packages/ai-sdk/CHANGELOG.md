@@ -4,6 +4,22 @@ All notable changes to `@krovacloud/ai-sdk` are documented here. This project ad
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## Unreleased
+
+### Security
+
+- `krovaSyncTool` refuses a `pull` path that is absolute, goes up, or lies under `.git`, `node_modules`, `.husky`, `.vscode` or `.envrc`, before it touches the shell (it had no such check), and its schema caps `exclude` at 64 globs of 256 characters, 4096 characters in all and 8 `**` in one pattern, and `pull` at 64 paths. A pull keeps only files that are equal to or inside a path the model asked for, and the result lists the files it left out under `skipped` with a reason (`skippedCount` is the total). The tool does not offer the delete limit: the SDK default of 200 files applies, and `delete` is refused when the local folder has nothing to send.
+
+### Added
+
+- `krovaSyncTool({ shell, localDir, remotePath })` makes a `krova_sync` tool that copies one fixed local folder to one fixed folder on the Cube, sending only changed files, or copies result files back (`pull`). The model picks `delete`, `exclude` and `pull`; it cannot name a folder. `krovaRunJobTool({ krova, spaceId, localDir, image, ... })` makes a `krova_run_job` tool that runs a command on a new throwaway Cube with `runJob` from `@krovacloud/sdk/ssh`: it takes `command`, `pull`, `env` and `timeoutSeconds`, and returns the exit code, the output (capped like `krova_run`), the pulled paths and whether the Cube was deleted. Both need the `@krovacloud/sdk` that has `files.sync` and `runJob`.
+
+- `krova_list_files` (`path?`, `maxEntries?`) and `krova_remove_file` (`path`). The list returns the entries with their kind, size, modification time (UTC) and mode, at most `maxEntries` (default 200, at most 1000) with `totalEntries` and `truncated`. The remove deletes one file or symlink and refuses a directory.
+
+### Changed
+
+- `KrovaShell.files` now has `list` and `remove`, which a `CubeShell` from `@krovacloud/sdk/ssh` already has. A hand-written object that stands in for a shell needs the two methods.
+
 ## 0.1.1
 
 ### Fixed

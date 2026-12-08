@@ -129,6 +129,14 @@ describe("tool registry", () => {
       "accept_backup_share",
       "decline_backup_share",
       "cancel_backup_share",
+      // Inside a Cube, over its own SSH (cube-ssh-tools.test.ts covers them).
+      "cube_exec",
+      "cube_read_file",
+      "cube_write_file",
+      "cube_list_files",
+      "cube_remove_file",
+      "cube_sync", // cube-sync.test.ts
+      "cube_docker_host",
     ].sort();
     assert.deepEqual(TOOLS.map((t) => t.name).sort(), expected);
 

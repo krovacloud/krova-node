@@ -17,7 +17,13 @@ import { TOOLS } from "../src/tools.js";
 describe("MCP server (in-memory transport)", () => {
   it("advertises all tools with JSON schemas over tools/list", async () => {
     const krova = new KrovaClient({ apiKey: "kro_test", baseUrl: "http://127.0.0.1:1/unused" });
-    const server = createServer(krova, { apiKey: "kro_test" });
+    // With an SSH key configured, the tools that run commands and move files are listed too, and
+    // with a sync root as well, cube_sync.
+    const server = createServer(krova, {
+      apiKey: "kro_test",
+      sshKeyFile: "/not/read/at/startup",
+      syncRoot: "/not/read/at/startup",
+    });
 
     const client = new Client({ name: "test-client", version: "0.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -51,6 +57,28 @@ describe("MCP server (in-memory transport)", () => {
       const listCubes = tools.find((t) => t.name === "list_cubes");
       assert.ok(listCubes);
       assert.equal(listCubes.annotations?.readOnlyHint, true, "list_cubes is read-only");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("does not list the tools that need an SSH key when none is configured", async () => {
+    // The hosted server calls createServer with an API credential and a Space and no key, so
+    // it must not advertise cube_exec and the file tools it could never run.
+    const krova = new KrovaClient({ apiKey: "kro_test", baseUrl: "http://127.0.0.1:1/unused" });
+    const server = createServer(krova, { apiKey: "kro_test", defaultSpaceId: "space_x" });
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      for (const needsKey of ["cube_exec", "cube_read_file", "cube_write_file", "cube_list_files", "cube_remove_file", "cube_sync"]) {
+        assert.ok(!names.includes(needsKey), `${needsKey} is not listed without a key`);
+      }
+      assert.ok(names.includes("cube_docker_host"), "cube_docker_host needs no key and stays");
+      assert.ok(names.includes("list_cubes"));
+      assert.equal(names.length, TOOLS.length - 6);
     } finally {
       await client.close();
       await server.close();

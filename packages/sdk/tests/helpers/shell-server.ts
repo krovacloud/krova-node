@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import ssh2 from "ssh2";
 import { type CubeShell, connectSsh } from "../../src/ssh.js";
+import { generateEd25519KeyPair } from "../../src/ssh-keys.js";
+import { serveSftp } from "./sftp-fs.js";
 
 const { Server, utils } = ssh2;
 
@@ -26,6 +28,12 @@ export interface ShellServer {
   signals: string[];
   /** A fresh authenticated connection, host key pinned. The caller closes it. */
   connect(): Promise<CubeShell>;
+  /** Address, host keys and the client private key, for code that connects on its own (`runJob`, `dockerHost`). */
+  address: { host: string; port: number; user: string; hostKeys: { type: string; key: string }[] };
+  privateKey: string;
+  publicKey: string;
+  /** Let one more public key (an OpenSSH `.pub` line) log in. */
+  allowKey(publicKey: string): void;
   close(): Promise<void>;
 }
 
@@ -77,6 +85,9 @@ const TOOLS = [
   "uname",
   "hostname",
   "timeout",
+  // For sync: file lists and hashes.
+  "find",
+  "xargs",
 ];
 
 function findOnPath(name: string): string | undefined {
@@ -94,11 +105,12 @@ function findOnPath(name: string): string | undefined {
 }
 
 export async function startShellServer(options: ShellServerOptions = {}): Promise<ShellServer> {
-  const hostPair = utils.generateKeyPairSync("ed25519");
-  const clientPair = utils.generateKeyPairSync("ed25519");
+  const hostPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
   const parsed = utils.parseKey(clientPair.public);
   if (parsed instanceof Error) throw parsed;
   const allowedKey = Array.isArray(parsed) ? (parsed[0] as (typeof parsed)[0]) : parsed;
+  const allowedKeys = [allowedKey];
 
   const home = mkdtempSync(join(tmpdir(), "krova-sdk-home-"));
   let path = process.env.PATH ?? "";
@@ -126,12 +138,12 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
     client.on("close", () => connections.delete(client));
     client.on("error", () => {});
     client.on("authentication", (ctx) => {
-      if (ctx.method !== "publickey" || ctx.key.algo !== allowedKey.type) return ctx.reject();
-      if (!ctx.key.data.equals(allowedKey.getPublicSSH())) return ctx.reject();
-      if (
-        ctx.signature &&
-        allowedKey.verify(ctx.blob as Buffer, ctx.signature, ctx.hashAlgo) !== true
-      ) {
+      if (ctx.method !== "publickey") return ctx.reject();
+      const key = allowedKeys.find(
+        (k) => ctx.key.algo === k.type && ctx.key.data.equals(k.getPublicSSH()),
+      );
+      if (!key) return ctx.reject();
+      if (ctx.signature && key.verify(ctx.blob as Buffer, ctx.signature, ctx.hashAlgo) !== true) {
         return ctx.reject();
       }
       ctx.accept();
@@ -139,6 +151,7 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
     client.on("ready", () => {
       client.on("session", (accept) => {
         const session = accept();
+        serveSftp(session, home);
         let child: ReturnType<typeof spawn> | undefined;
         const killGroup = (signal: NodeJS.Signals) => {
           if (child?.pid === undefined) return;
@@ -192,6 +205,14 @@ export async function startShellServer(options: ShellServerOptions = {}): Promis
     home,
     commands,
     signals,
+    address: { host: "127.0.0.1", port, user: "root", hostKeys },
+    privateKey: clientPair.private,
+    publicKey: clientPair.public.trim(),
+    allowKey(publicKey) {
+      const k = utils.parseKey(publicKey);
+      if (k instanceof Error) throw k;
+      allowedKeys.push(Array.isArray(k) ? (k[0] as (typeof k)[0]) : k);
+    },
     async connect() {
       const shell = await connectSsh({
         host: "127.0.0.1",

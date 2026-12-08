@@ -1,6 +1,6 @@
 {
   "name": "@krovacloud/mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "mcpName": "cloud.krova/mcp",
   "description": "MCP server for Krova Cloud \u2014 let Claude, Cursor, and any MCP client provision and manage Cubes (Firecracker microVMs).",
   "license": "MIT",
@@ -72,6 +72,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/ssh2": "^1.15.6",
+    "ssh2": "^1.17.0",
     "tsdown": "0.23.8",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

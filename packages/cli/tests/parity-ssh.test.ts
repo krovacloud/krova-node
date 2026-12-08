@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import type { Command } from "commander";
+
+import * as docker from "@krovacloud/sdk/docker";
+import * as ssh from "@krovacloud/sdk/ssh";
+
+import { buildProgram } from "../src/program.js";
+
+// parity.json is keyed by REST operation, and exec, files and Docker have none (they go over the
+// Cube's own SSH, decision B1). parity-ssh.json lists them instead. This test fails when an entry
+// names an SDK function, a CLI command or a Skill word that does not exist, so a feature cannot
+// be renamed on one surface and left behind on the others. The MCP and AI SDK names are checked
+// by tests in those packages, from the same file.
+
+type Skip = { skip: string };
+interface Feature {
+  sdk: string[];
+  cli: string | string[];
+  mcp: string | Skip;
+  aiSdk: string | Skip;
+  skill: string | Skip;
+  python: Skip | string;
+}
+
+const root = join(import.meta.dirname, "..", "..", "..");
+const file = JSON.parse(readFileSync(join(root, "packages", "cli", "parity-ssh.json"), "utf8")) as {
+  rest: string;
+  features: Record<string, Feature>;
+};
+
+function findCommand(program: Command, words: string[]): Command | undefined {
+  let cmd: Command | undefined = program;
+  for (const word of words) {
+    cmd = cmd.commands.find((c) => c.name() === word || c.aliases().includes(word));
+    if (!cmd) return undefined;
+  }
+  return cmd;
+}
+
+test("the file says why there is no REST endpoint", () => {
+  assert.match(file.rest, /B1/);
+});
+
+test("every SDK function an entry names exists", () => {
+  for (const [name, f] of Object.entries(file.features)) {
+    assert.ok(f.sdk.length > 0, `${name} names an SDK function`);
+    for (const ref of f.sdk) {
+      const [module, path] = ref.split(":") as [string, string];
+      const [first, second] = path.split(".") as [string, string | undefined];
+      if (module === "docker") {
+        assert.equal(typeof (docker as Record<string, unknown>)[first], "function", `${name}: docker ${first}`);
+      } else if (module === "ssh" && second === undefined) {
+        // A plain function, such as `runJob`.
+        assert.equal(typeof (ssh as unknown as Record<string, unknown>)[first], "function", `${name}: ssh ${first}`);
+      } else if (module === "ssh") {
+        const cls = (ssh as unknown as Record<string, { prototype?: Record<string, unknown> }>)[first];
+        assert.ok(cls?.prototype && second, `${name}: ssh ${first} is a class`);
+        assert.equal(typeof cls.prototype[second as string], "function", `${name}: ${first}.${second}`);
+      } else {
+        assert.fail(`${name}: unknown module in ${ref}`);
+      }
+    }
+  }
+});
+
+test("every CLI command an entry names exists", () => {
+  const program = buildProgram();
+  for (const [name, f] of Object.entries(file.features)) {
+    for (const cli of Array.isArray(f.cli) ? f.cli : [f.cli]) {
+      assert.ok(findCommand(program, cli.split(" ")), `${name}: krova ${cli}`);
+    }
+  }
+});
+
+test("a surface that is not built says why, and the rest name the tool", () => {
+  for (const [name, f] of Object.entries(file.features)) {
+    for (const surface of ["mcp", "aiSdk", "skill", "python"] as const) {
+      const v = f[surface];
+      if (typeof v === "string") assert.ok(v.trim(), `${name}.${surface}`);
+      else assert.ok(v.skip.trim(), `${name}.${surface} needs a reason`);
+    }
+  }
+});
+
+test("the Skill mentions every tool it is told to", () => {
+  const skill = readFileSync(join(root, "skills", "krova", "SKILL.md"), "utf8");
+  for (const [name, f] of Object.entries(file.features)) {
+    if (typeof f.skill === "string") assert.ok(skill.includes(`\`${f.skill}\``), `${name}: SKILL.md names ${f.skill}`);
+  }
+});
