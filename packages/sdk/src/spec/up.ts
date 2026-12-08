@@ -2,7 +2,8 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import ssh2 from "ssh2";
 import type { CreateCubeInput, Cube, KrovaClient } from "../client.js";
 import { KrovaError } from "../error.js";
-import { type CubeShell, connectCube, HostKeyMismatchError, shellQuote } from "../ssh.js";
+import { type CubeShell, shellQuote } from "../ssh.js";
+import { type BootOptions, connectWithRetry, describeError, readCube, type SandboxSshKey, sleep, waitRunning } from "./boot.js";
 import { canonicalJson, specHash } from "./hash.js";
 import { readBakedFile } from "./load.js";
 import {
@@ -17,6 +18,7 @@ import {
   writeMarker,
 } from "./remote.js";
 import { assertMaskable, type Masker, maskSecrets, renderEnvFile } from "./secrets.js";
+import { assertNoSecretsInSetup, BuildFatal, prepareTemplate, type TemplateCacheOptions, type TemplateOutcome } from "./template-cache.js";
 import type { Command, ReadyCheck, SandboxSpec, SpecFile } from "./types.js";
 import { SpecError } from "./types.js";
 
@@ -26,7 +28,7 @@ const { utils } = ssh2;
 export const SANDBOX_LABEL = "sandbox";
 
 /** The steps `up` goes through, in order. */
-export type UpPhase = "validate" | "find" | "create-cube" | "boot" | "ssh" | "setup" | "env" | "create" | "services" | "start" | "ready";
+export type UpPhase = "validate" | "find" | "template" | "create-cube" | "boot" | "ssh" | "setup" | "env" | "create" | "services" | "start" | "ready";
 
 export interface UpEvent {
   phase: UpPhase;
@@ -42,13 +44,7 @@ export interface UpOutput {
   text: string;
 }
 
-export interface SandboxSshKey {
-  /** OpenSSH or PEM private key text. Used for this run only; never sent anywhere but the Cube's sshd. */
-  privateKey: string | Uint8Array;
-  passphrase?: string;
-  /** What goes into the new Cube's authorized_keys. Default: derived from `privateKey`. */
-  publicKey?: string;
-}
+export type { SandboxSshKey };
 
 export interface SandboxUpOptions {
   spaceId: string;
@@ -79,6 +75,14 @@ export interface SandboxUpOptions {
   /** How long to wait for a Cube that another run is binding to its owner, in ms. Default 20000. */
   ownershipWaitMs?: number;
   /**
+   * The template build cache. By default a spec with an image and a setup (a `setup` command or a
+   * baked file) is built once on a builder Cube whose disk is kept as a template, and the next run
+   * with the same setup forks it. `false` turns the cache off. `fresh` builds a new template even
+   * when one exists, and `maxAgeMs` (default 14 days) is how old a template may be. A cache that
+   * cannot be used never stops `up`: the setup runs on the sandbox Cube and a warning says why.
+   */
+  templateCache?: false | TemplateCacheOptions;
+  /**
    * Stop the run. Once the Cube exists, an abort stops the SSH work and deletes the Cube if this
    * call made it (unless `keepOnFailure`; then it is kept and the error says so). A Cube that
    * this call only found is never deleted. The caller decides what aborts: the CLI aborts on
@@ -99,6 +103,13 @@ export interface SandboxUpResult {
   image: string;
   /** The template hash, when the spec has an image (not a template). */
   specHash?: string;
+  /**
+   * What the template cache did, when this call made a Cube from a spec with a setup: `hit` (forked a
+   * template, so setup was skipped), `built` (built one, then forked it) or `uncached` (the cache was
+   * not used; `reason` says why, and setup ran on the sandbox Cube). Absent when the spec has no
+   * setup, the Cube already existed, or `templateCache` is false.
+   */
+  template?: TemplateOutcome;
   /** Names of the secrets written to the Cube. */
   secrets: string[];
   /** Optional secrets that had no value. */
@@ -129,8 +140,6 @@ export class SandboxUpError extends Error {
     this.deleted = init.deleted;
   }
 }
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** `ssh-ed25519 AAAA...`: the line a Cube's authorized_keys takes, from a private key. */
 export function publicKeyFromPrivate(privateKey: string | Uint8Array, passphrase?: string): string {
@@ -240,11 +249,6 @@ export function createBody(spec: SandboxSpec, sshPublicKey: string, runId?: stri
   return body;
 }
 
-function describeError(err: unknown): string {
-  if (err instanceof KrovaError) return `${err.message}`;
-  return err instanceof Error ? err.message : String(err);
-}
-
 const IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
 
 /**
@@ -262,17 +266,6 @@ function isKeyReused(err: unknown): boolean {
   if (!(err instanceof KrovaError) || err.status !== 422) return false;
   const body = err.body as { code?: unknown } | undefined;
   return err.code === "idempotency_key_reused" || body?.code === "idempotency_key_reused" || /idempotency/i.test(err.message);
-}
-
-/** The Cube as the API shows it now, or undefined when it is gone or on its way out. */
-async function readCube(krova: KrovaClient, spaceId: string, cubeId: string): Promise<Cube | undefined> {
-  try {
-    const c = await krova.cubes.get(spaceId, cubeId);
-    return c.state === "deleted" || c.operation === "deleting" ? undefined : c;
-  } catch (err) {
-    if (err instanceof KrovaError && err.status === 404) return undefined;
-    throw err;
-  }
 }
 
 /**
@@ -347,6 +340,10 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     if (has(s.name)) secretValues[s.name] = options.secretValues[s.name] as string;
   }
   assertMaskable(secretValues);
+  // A spec with an image and a setup gets a template. Its setup is baked into a disk that anyone who can fork it can read.
+  const cacheOptions: TemplateCacheOptions | undefined = options.templateCache === false ? undefined : (options.templateCache ?? {});
+  const cacheApplies = cacheOptions !== undefined && hash !== undefined && (spec.setup !== undefined || spec.files.some((f) => f.phase === "setup"));
+  if (cacheApplies) assertNoSecretsInSetup(spec, secretValues, readFile);
   const mask = maskSecrets(Object.values(secretValues));
   const signal = options.signal;
   const interrupted = (): never => {
@@ -373,8 +370,9 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
   emit({ phase: "find", status: "done", detail: existing ? `found ${existing.id}` : "none found" });
 
   const warnings: string[] = [];
-  let cube: Cube;
-  let created = false;
+  // Both are set by `makeCube` (a closure), which the compiler does not follow.
+  let cube!: Cube;
+  let created = false as boolean;
   /** Take over a Cube this call did not make, after proving that it is this key's own. */
   const adopt = async (candidate: Cube): Promise<Cube> => {
     if (candidate.state === "error") {
@@ -402,15 +400,14 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     return owned;
   };
   let replayDetail: string | undefined;
-  if (existing) {
-    cube = await adopt(existing);
-  } else {
-    emit({ phase: "create-cube", status: "start" });
+  let template: TemplateOutcome | undefined;
+  /** Make the Cube from `forSpec` (an image, or a template) and tell this run's own Cube from another run's. */
+  const makeCube = async (forSpec: SandboxSpec, keyTail: string): Promise<void> => {
     // A value of this run only. The Cube that comes back is this call's own exactly when it carries it.
     const runId = randomUUID();
-    const base = createBody(spec, sshPublicKey);
-    const body = createBody(spec, sshPublicKey, runId);
-    const key = options.idempotencyKey ?? stableIdempotencyKey(spaceId, spec.name, base);
+    const base = createBody(forSpec, sshPublicKey);
+    const body = createBody(forSpec, sshPublicKey, runId);
+    const key = options.idempotencyKey !== undefined ? `${options.idempotencyKey}${keyTail}` : stableIdempotencyKey(spaceId, spec.name, base);
     let made: Cube | undefined;
     let seen: Cube | undefined;
     try {
@@ -476,6 +473,51 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
       // Another run's Cube (the same key, started at the same time). Never ours to delete; it must prove it is this key's.
       replayDetail = `${seen.id} (made by another run started at the same time)`;
       cube = await adopt(seen);
+    }
+  };
+  if (existing) {
+    cube = await adopt(existing);
+  } else {
+    if (cacheApplies && cacheOptions !== undefined && hash !== undefined) {
+      // Find a template for this setup, or build one. It never makes the sandbox Cube: it only says what to make it from.
+      try {
+        template = await prepareTemplate({
+          krova,
+          spaceId,
+          spec,
+          hash,
+          sshPublicKey,
+          cache: cacheOptions,
+          readFile,
+          mask,
+          warnings,
+          ssh: options.ssh,
+          signal,
+          ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
+          ...(options.bootTimeoutMs !== undefined ? { bootTimeoutMs: options.bootTimeoutMs } : {}),
+          ...(options.sshTimeoutMs !== undefined ? { sshTimeoutMs: options.sshTimeoutMs } : {}),
+          ...(options.sshRetryMs !== undefined ? { sshRetryMs: options.sshRetryMs } : {}),
+          onEvent: (p, status, detail) => emit({ phase: p, status, ...(detail !== undefined ? { detail } : {}) }),
+          ...(options.onOutput ? { onOutput: (text, stream) => options.onOutput?.({ phase: "setup", stream, text }) } : {}),
+        });
+      } catch (err) {
+        if (!(err instanceof BuildFatal)) throw err;
+        throw new SandboxUpError({ phase: "template", message: mask(err.message), deleted: false });
+      }
+    }
+    emit({ phase: "create-cube", status: "start" });
+    if (template !== undefined && template.outcome !== "uncached") {
+      try {
+        await makeCube({ ...spec, template: template.snapshotId }, "");
+      } catch (err) {
+        // The template could not be used (deleted since the lookup, a plan or permission refusal). Nothing was made, so make the Cube from the image.
+        if (!(err instanceof KrovaError) || signal?.aborted) throw err;
+        warnings.push(`The template ${template.snapshotId} could not be used (${describeError(err)}). The Cube was made from the image and setup runs on it.`);
+        template = { hash: template.hash, outcome: "uncached", reason: describeError(err) };
+        await makeCube(spec, "-uncached");
+      }
+    } else {
+      await makeCube(spec, "");
     }
     emit({ phase: "create-cube", status: "done", detail: replayDetail ?? cube.id });
   }
@@ -559,7 +601,8 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
           if (hash !== undefined && done !== hash) {
             warnings.push("The setup in the spec has changed since this Cube was set up. It was not run again; run sandbox down and up to rebuild.");
           }
-          emit({ phase: "setup", status: "skipped", detail: "already done on this Cube" });
+          const forked = template !== undefined && template.outcome !== "uncached";
+          emit({ phase: "setup", status: "skipped", detail: forked ? "the Cube was forked from the template cache, which has the setup" : "already done on this Cube" });
         } else {
           emit({ phase: "setup", status: "start", detail: "no template cache yet: setup runs on this Cube" });
           await writeFiles("setup", bakedFiles);
@@ -626,6 +669,7 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
         user: shell.user,
         image: cube.image,
         ...(hash !== undefined ? { specHash: hash } : {}),
+        ...(template !== undefined ? { template } : {}),
         secrets: Object.keys(secretValues),
         skippedSecrets: spec.secrets.filter((s) => !(s.name in secretValues)).map((s) => s.name),
         warnings,
@@ -661,62 +705,6 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
   }
 }
 
-async function waitRunning(krova: KrovaClient, spaceId: string, start: Cube, options: SandboxUpOptions): Promise<Cube> {
-  const interval = options.pollIntervalMs ?? 2000;
-  const deadline = Date.now() + (options.bootTimeoutMs ?? 300_000);
-  let cube = start;
-  for (;;) {
-    if (options.signal?.aborted) throw new Error("Interrupted.");
-    if (cube.state === "running") return cube;
-    if (cube.state === "error" || cube.state === "deleted") {
-      const why = cube.lastError ? ` (${cube.lastError.message})` : "";
-      throw new Error(`The Cube is in the ${cube.state} state${why}.`);
-    }
-    if (Date.now() > deadline) throw new Error(`The Cube was not running after ${Math.round((options.bootTimeoutMs ?? 300_000) / 1000)}s (last state: ${cube.state}).`);
-    await sleep(interval);
-    const next = await readCube(krova, spaceId, cube.id);
-    if (next === undefined) throw new Error(`The Cube ${cube.id} went away while it was starting (it was deleted, or is being deleted).`);
-    cube = next;
-  }
-}
-
-async function connectWithRetry(krova: KrovaClient, spaceId: string, cubeId: string, options: SandboxUpOptions): Promise<CubeShell> {
-  const timeout = options.sshTimeoutMs ?? 180_000;
-  const retry = options.sshRetryMs ?? 2000;
-  const deadline = Date.now() + timeout;
-  let last: unknown;
-  let wait = retry;
-  for (;;) {
-    if (options.signal?.aborted) throw new Error("Interrupted.");
-    try {
-      return await connectCube(krova, spaceId, cubeId, {
-        privateKey: options.ssh.privateKey,
-        ...(options.ssh.passphrase !== undefined ? { passphrase: options.ssh.passphrase } : {}),
-        readyTimeoutMs: 10_000,
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      });
-    } catch (err) {
-      // A host key that is not the pinned one is never retried: the server presented a key, and it
-      // carries its fingerprint. The API has no keys for a Cube it has only just started (it
-      // captures them a little after the Cube runs), and that case has no fingerprint: wait for it.
-      if (err instanceof HostKeyMismatchError && err.fingerprint !== undefined) throw err;
-      if (err instanceof KrovaError && err.status < 500 && err.status !== 429) throw err;
-      last = err;
-    }
-    if (Date.now() >= deadline) {
-      const noKeys = last instanceof HostKeyMismatchError;
-      throw new Error(
-        noKeys
-          ? `The API had no SSH host keys for this Cube after ${Math.round(timeout / 1000)}s, so it was not trusted and no secret was sent. The keys are captured shortly after a Cube starts; run sandbox up again.`
-          : `Could not log in over SSH within ${Math.round(timeout / 1000)}s: ${describeError(last)}. If the message says authentication failed, the private key is not the one this Cube was created with.`,
-      );
-    }
-    // The last pause ends at the deadline, so the full wait is used before giving up.
-    await sleep(Math.min(wait, Math.max(1, deadline - Date.now())));
-    // Back off, up to 10 times the base pause (20 s by default).
-    wait = Math.min(Math.round(wait * 1.5), retry * 10);
-  }
-}
 
 /** One look at a ready check. Returns true when it passes. */
 export async function checkReady(shell: CubeShell, spec: SandboxSpec, ready: ReadyCheck, mask: Masker, attemptMs: number): Promise<{ ok: boolean; detail: string }> {

@@ -63,6 +63,7 @@ const snapshot: Snapshot = {
   status: "completed",
   kind: "manual",
   isTemplate: true,
+  labels: {},
   createdAt: "2026-12-04T10:00:00.000Z",
   completedAt: "2026-12-04T10:05:00.000Z",
 };
@@ -142,6 +143,38 @@ test("templates.list GETs the space's templates", async () => {
   assert.equal(seen.method, "GET");
   assert.equal(seen.url, "/api/v1/spaces/space_1/templates");
   assert.deepEqual(got, [snapshot]);
+});
+
+test("templates.list sends each label as its own label=key=value parameter", async () => {
+  const seen = record(200, { templates: [snapshot] });
+  await client().templates.list("space_1", { labels: { "spec-hash": "h1-abc", team: "ml" } });
+  assert.equal(seen.method, "GET");
+  const url = new URL(seen.url ?? "", "http://x");
+  assert.equal(url.pathname, "/api/v1/spaces/space_1/templates");
+  assert.deepEqual(url.searchParams.getAll("label"), ["spec-hash=h1-abc", "team=ml"]);
+});
+
+test("templates.list with no labels sends no filter", async () => {
+  const seen = record(200, { templates: [] });
+  await client().templates.list("space_1", { labels: {} });
+  assert.equal(seen.url, "/api/v1/spaces/space_1/templates");
+});
+
+test("snapshots.setTemplate can set labels with isTemplate in one PATCH", async () => {
+  const seen = record(200, { snapshot: { ...snapshot, labels: { "spec-hash": "h1-abc" } } });
+  const got = await client().snapshots.setTemplate("space_1", "cube_1", "snap_1", { isTemplate: true, labels: { "spec-hash": "h1-abc" } });
+  assert.equal(seen.method, "PATCH");
+  assert.deepEqual(JSON.parse(seen.body ?? ""), { isTemplate: true, labels: { "spec-hash": "h1-abc" } });
+  assert.deepEqual(got.labels, { "spec-hash": "h1-abc" });
+});
+
+test("snapshots.setTemplate can set labels alone, and refuses an empty change before sending", async () => {
+  const seen = record(200, { snapshot });
+  await client().snapshots.setTemplate("space_1", "cube_1", "snap_1", { labels: {} });
+  assert.deepEqual(JSON.parse(seen.body ?? ""), { labels: {} });
+  seen.method = undefined;
+  await assert.rejects(client().snapshots.setTemplate("space_1", "cube_1", "snap_1", {}), TypeError);
+  assert.equal(seen.method, undefined);
 });
 
 test("templates.list returns an empty array when there are none", async () => {

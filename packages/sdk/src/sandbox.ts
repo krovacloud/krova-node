@@ -46,7 +46,7 @@ import {
 export * from "./spec/index.js";
 
 export interface SandboxCreateOptions
-  extends Pick<SandboxUpOptions, "keepOnFailure" | "onEvent" | "onOutput" | "pollIntervalMs" | "bootTimeoutMs" | "sshTimeoutMs" | "sshRetryMs" | "idempotencyKey" | "signal"> {
+  extends Pick<SandboxUpOptions, "keepOnFailure" | "onEvent" | "onOutput" | "pollIntervalMs" | "bootTimeoutMs" | "sshTimeoutMs" | "sshRetryMs" | "idempotencyKey" | "signal" | "templateCache"> {
   spaceId: string;
   /** A path to a spec file, or a spec as an object (the file's own keys). */
   spec: string | Record<string, unknown>;
@@ -102,6 +102,7 @@ export class Sandbox {
       ...(options.sshTimeoutMs !== undefined ? { sshTimeoutMs: options.sshTimeoutMs } : {}),
       ...(options.sshRetryMs !== undefined ? { sshRetryMs: options.sshRetryMs } : {}),
       ...(options.idempotencyKey !== undefined ? { idempotencyKey: options.idempotencyKey } : {}),
+      ...(options.templateCache !== undefined ? { templateCache: options.templateCache } : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
     return new Sandbox(krova, options.spaceId, options.ssh, result);

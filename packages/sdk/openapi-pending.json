@@ -1,4 +1,16 @@
 {
   "description": "Spec pointers (RFC 6901) that packages/sdk/openapi.json may carry ahead of the live API, as narrow as the change allows. scripts/check-openapi-drift.mjs removes them from both documents before comparing and prints what it skipped. Empty this list after the krova-cloud deploy: the check fails while a listed pointer is already live.",
-  "ignore": []
+  "ignore": [
+    "/components/schemas/Snapshot/properties/labels",
+    "/components/schemas/Snapshot/required",
+    "/paths/~1spaces~1{spaceId}~1templates/get/parameters",
+    "/paths/~1spaces~1{spaceId}~1templates/get/responses/400",
+    "/paths/~1spaces~1{spaceId}~1templates/get/responses/503",
+    "/paths/~1spaces~1{spaceId}~1templates/get/description",
+    "/paths/~1spaces~1{spaceId}~1cubes~1{cubeId}~1snapshots~1{snapshotId}/patch/requestBody/content/application~1json/schema/properties/labels",
+    "/paths/~1spaces~1{spaceId}~1cubes~1{cubeId}~1snapshots~1{snapshotId}/patch/requestBody/content/application~1json/schema/required",
+    "/paths/~1spaces~1{spaceId}~1cubes~1{cubeId}~1snapshots~1{snapshotId}/patch/responses/503",
+    "/paths/~1spaces~1{spaceId}~1cubes~1{cubeId}~1snapshots~1{snapshotId}/patch/summary",
+    "/paths/~1spaces~1{spaceId}~1cubes~1{cubeId}~1snapshots~1{snapshotId}/patch/description"
+  ]
 }

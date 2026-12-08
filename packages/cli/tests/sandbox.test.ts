@@ -70,7 +70,117 @@ describe("krova sandbox is registered", () => {
   it("lists up, down, status and validate", () => {
     const sandbox = buildProgram().commands.find((c) => c.name() === "sandbox");
     assert.ok(sandbox);
-    assert.deepEqual(sandbox.commands.map((c) => c.name()).sort(), ["down", "status", "up", "validate"]);
+    assert.deepEqual(sandbox.commands.map((c) => c.name()).sort(), ["down", "prune", "status", "up", "validate"]);
+  });
+});
+
+describe("krova sandbox up: the template cache", () => {
+  const SETUP = `version: 1\nname: demo\nsetup: 'echo built >> "$HOME/builds"'\n`;
+  const builds = () => (existsSync(join(fx.home, "builds")) ? readFileSync(join(fx.home, "builds"), "utf8").trim().split("\n").length : 0);
+  const run = (args: string[], extra: Record<string, string> = {}) => runCli(fx.client.baseUrl, args, { env: env(extra) });
+
+  it("builds on the first run and forks on the second, and prints the template", async () => {
+    const file = spec(SETUP);
+    const first = await run(["sandbox", "up", file]);
+    assert.equal(first.code, 0, first.stderr);
+    assert.match(first.stdout, /Template\s+built, then forked snap_1 \(builder cube_1\)/);
+    const down = await run(["sandbox", "down", file, "--yes"]);
+    assert.equal(down.code, 0, down.stderr);
+    const second = await run(["sandbox", "up", file, "--json"]);
+    assert.equal(second.code, 0, second.stderr);
+    const out = JSON.parse(second.stdout) as { template: { outcome: string; snapshotId: string } };
+    assert.deepEqual([out.template.outcome, out.template.snapshotId], ["hit", "snap_1"]);
+    assert.equal(builds(), 1);
+  });
+
+  it("--fresh builds again, --max-template-age is read as a duration, and a bad one is refused before any API call", async () => {
+    const file = spec(SETUP);
+    assert.equal((await run(["sandbox", "up", file])).code, 0);
+    assert.equal((await run(["sandbox", "down", file, "--yes"])).code, 0);
+    const fresh = await run(["sandbox", "up", file, "--fresh", "--json"]);
+    assert.equal(fresh.code, 0, fresh.stderr);
+    assert.equal((JSON.parse(fresh.stdout) as { template: { outcome: string } }).template.outcome, "built");
+    assert.equal(builds(), 2);
+    assert.equal((await run(["sandbox", "down", file, "--yes"])).code, 0);
+    const aged = await run(["sandbox", "up", file, "--max-template-age", "7d", "--json"]);
+    assert.equal((JSON.parse(aged.stdout) as { template: { outcome: string } }).template.outcome, "hit");
+
+    const mark = fx.requests.length;
+    for (const bad of ["14", "0d", "10s", "soon"]) {
+      const r = await run(["sandbox", "up", file, "--max-template-age", bad]);
+      assert.equal(r.code, 1, bad);
+      assert.match(r.stderr, /--max-template-age must be a duration of at least 1 minute/);
+    }
+    assert.equal(fx.requests.length, mark);
+  });
+
+  it("carries on without the cache, and says why, when the API refuses the lookup", async () => {
+    fx.failTemplatesList = { status: 403, error: "forbidden_cube_scoped_key" };
+    const r = await run(["sandbox", "up", spec(SETUP)]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Template\s+not used/);
+    assert.match(r.stderr, /warning: The template cache was not used: .*Setup runs on the sandbox Cube instead/);
+    assert.equal(builds(), 1);
+  });
+
+  it("--dockerfile takes the image and the setup from a Dockerfile, and refuses one that a spec setup would clash with", async () => {
+    const file = spec("version: 1\nname: demo\n");
+    const dockerfile = join(file, "..", "Dockerfile");
+    writeFileSync(dockerfile, 'FROM ubuntu:24.04\nENV GREETING=hi\nRUN echo "$GREETING" >> "$HOME/builds"\n');
+    const r = await run(["sandbox", "up", file, "--dockerfile", dockerfile, "--json"]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal((JSON.parse(r.stdout) as { template: { outcome: string } }).template.outcome, "built");
+    assert.equal(readFileSync(join(fx.home, "builds"), "utf8"), "hi\n");
+
+    const clash = spec(SETUP);
+    const r2 = await run(["sandbox", "up", clash, "--dockerfile", dockerfile]);
+    assert.equal(r2.code, 1);
+    assert.match(r2.stderr, /a Dockerfile describes the build, so the spec must not also have setup/);
+
+    writeFileSync(dockerfile, "FROM ubuntu:24.04\nCMD [\"x\"]\n");
+    const r3 = await run(["sandbox", "up", spec("version: 1\nname: other\n"), "--dockerfile", dockerfile]);
+    assert.equal(r3.code, 1);
+    assert.match(r3.stderr, /line 2: CMD is not supported/);
+  });
+
+  it("refuses a secret value in the setup before any API call", async () => {
+    const file = spec(`version: 1\nname: demo\nsecrets:\n  TOKEN: {from: MY_TOKEN}\nsetup: 'echo ${SECRET}'\n`);
+    const r = await run(["sandbox", "up", file, ...ALLOW]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /holds the value of the secret TOKEN/);
+    assert.ok(!r.stderr.includes(SECRET));
+    assert.deepEqual(fx.requests, []);
+  });
+});
+
+describe("krova sandbox prune", () => {
+  const SETUP = `version: 1\nname: demo\nsetup: 'true'\n`;
+  const run = (args: string[]) => runCli(fx.client.baseUrl, args, { env: env() });
+
+  it("deletes the older builders beyond --keep, shows a dry run first, and needs the key", async () => {
+    const a = spec(SETUP);
+    const b = spec(`version: 1\nname: demo\nsetup: 'true # b'\n`);
+    assert.equal((await run(["sandbox", "up", a])).code, 0);
+    assert.equal((await run(["sandbox", "down", a, "--yes"])).code, 0);
+    assert.equal((await run(["sandbox", "up", b])).code, 0);
+
+    const noKey = await runCli(fx.client.baseUrl, ["sandbox", "prune"], { env: env({ KROVA_SSH_KEY_FILE: "" }) });
+    assert.equal(noKey.code, 1);
+    assert.match(noKey.stderr, /an SSH private key is needed/);
+
+    const dry = await run(["sandbox", "prune", "--keep", "0", "--dry-run"]);
+    assert.equal(dry.code, 0, dry.stderr);
+    assert.match(dry.stdout, /Would delete builder cube_1 for h1-/);
+    assert.equal(fx.requests.some((q) => q.method === "DELETE" && /cube_1$/.test(q.url)), false);
+
+    const real = await run(["sandbox", "prune", "--keep", "0", "--yes", "--json"]);
+    assert.equal(real.code, 0, real.stderr);
+    const out = JSON.parse(real.stdout) as { deleted: { id: string }[] };
+    assert.equal(out.deleted.length, 2);
+    assert.equal(fx.cubes.get("cube_1")?.operation, "deleting");
+    const bad = await run(["sandbox", "prune", "--keep", "-1"]);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /--keep must be a whole number/);
   });
 });
 

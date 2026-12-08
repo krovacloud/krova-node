@@ -149,7 +149,54 @@
       { "name": "a label key sandbox", "spec": { "version": 1, "name": "a", "labels": { "sandbox": "x" } }, "valid": false, "path": "/labels/sandbox" },
       { "name": "a name with a space", "spec": { "version": 1, "name": "a b" }, "valid": false, "path": "/name" },
       { "name": "a name of 64 characters", "spec": { "version": 1, "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, "valid": false, "path": "/name" },
-      { "name": "no name and no default", "spec": { "version": 1 }, "valid": false, "path": "/name" }
+      { "name": "no name and no default", "spec": { "version": 1 }, "valid": false, "path": "/name" },
+      { "name": "a label key sandbox-builder", "spec": { "version": 1, "name": "a", "labels": { "sandbox-builder": "x" } }, "valid": false, "path": "/labels/sandbox-builder" },
+      { "name": "a label key sandbox-builder-id", "spec": { "version": 1, "name": "a", "labels": { "sandbox-builder-id": "x" } }, "valid": false, "path": "/labels/sandbox-builder-id" },
+      { "name": "a label key spec-hash", "spec": { "version": 1, "name": "a", "labels": { "spec-hash": "x" } }, "valid": false, "path": "/labels/spec-hash" }
+    ]
+  },
+  "builder": {
+    "note": "The template build cache (Kanbanica #75 in Node, #134 in Python). A builder Cube carries the labels sandbox-builder=<hash>, spec-hash=<hash> and sandbox-builder-id=<id>; its template (a snapshot of the builder) carries spec-hash=<hash>. The id binds a builder to the SSH key that made it and to that one Cube, so a template that someone else labeled with the same hash is never forked.",
+    "id": {
+      "rule": "The first 32 hex digits of HMAC-SHA256(key = the SSH private key as text or bytes, message = \"krova-sandbox-builder\" NUL spaceId NUL hash NUL cubeId), where NUL is the byte 0.",
+      "cases": [
+        {
+          "name": "a builder id",
+          "privateKey": "krova-test-key",
+          "spaceId": "space_1",
+          "hash": "h1-56cfe204ea58778efa6bf33e70b8ce63",
+          "cubeId": "cube_7",
+          "id": "1800efc1d8de5d30f7b95fcacd2dfec3"
+        }
+      ]
+    },
+    "maxTemplateAgeDays": 14
+  },
+  "dockerfile": {
+    "note": "The Dockerfile subset (FROM, ARG, ENV, WORKDIR, RUN, COPY) turned into an image, baked files and one setup script. The script text is part of the template hash, so both ports must write it byte for byte. Each case gives the Dockerfile text, the files it can COPY (name to text), and either the result or a piece of the error message.",
+    "rule": "The script is \"set -e\", then 'cd \"$HOME\"', then one block per step in order. ARG and ENV: export NAME='value' (the value quoted for a POSIX shell, so ' becomes '\\''). WORKDIR p: mkdir -p 'p' || { sudo -n mkdir -p 'p' && sudo -n chown \"$(id -u):$(id -g)\" 'p'; } then cd 'p'. RUN text: \"(\\n\" + text + \"\\n)\". RUN [list]: (exec 'a' 'b'), each word quoted. COPY becomes a baked file with phase setup (path = the destination made absolute, mode = --chmod or 0644) and no script line. Lines are joined with \\n and there is no trailing newline. FROM name:tag becomes name-tag. A backslash at the end of a line joins the next line as written; comments and blank lines are dropped.",
+    "cases": [
+      {
+        "name": "every instruction",
+        "dockerfile": "FROM ubuntu:24.04\nARG V=3\nENV A='x y' B=2\nWORKDIR /srv/app\nCOPY --chmod=0600 app.conf /etc/app.conf\nRUN apt-get update && \\\n  apt-get install -y git\nRUN [\"touch\", \"it's\"]\n",
+        "fileContents": { "app.conf": "listen 80;\n" },
+        "image": "ubuntu-24.04",
+        "files": [{ "path": "/etc/app.conf", "mode": "0600" }],
+        "setup": "set -e\ncd \"$HOME\"\nexport V='3'\nexport A='x y'\nexport B='2'\nmkdir -p '/srv/app' || { sudo -n mkdir -p '/srv/app' && sudo -n chown \"$(id -u):$(id -g)\" '/srv/app'; }\ncd '/srv/app'\n(\napt-get update &&   apt-get install -y git\n)\n(exec 'touch' 'it'\\''s')"
+      },
+      {
+        "name": "non-ASCII, quotes, a backslash and a newline in a value",
+        "dockerfile": "FROM debian:13\nENV GREETING=\"héllo \\\"q\\\" 😀\"\nENV PRICE=\\$5\nRUN printf '%s\\n' \"é\"\n",
+        "image": "debian-13",
+        "files": [],
+        "setup": "set -e\ncd \"$HOME\"\nexport GREETING='héllo \"q\" 😀'\nexport PRICE='$5'\n(\nprintf '%s\\n' \"é\"\n)"
+      },
+      { "name": "a secret-looking ENV name", "dockerfile": "FROM ubuntu-24.04\nENV API_TOKEN=abc\n", "error": "looks like a secret" },
+      { "name": "an instruction outside the subset", "dockerfile": "FROM ubuntu-24.04\nEXPOSE 80\n", "error": "EXPOSE is not supported" },
+      { "name": "a second FROM", "dockerfile": "FROM ubuntu-24.04\nFROM debian-13\n", "error": "a second FROM is not supported" },
+      { "name": "variable substitution", "dockerfile": "FROM ubuntu-24.04\nENV A=$B\n", "error": "variable substitution" },
+      { "name": "COPY after RUN", "dockerfile": "FROM ubuntu-24.04\nRUN true\nCOPY a /b\n", "error": "COPY after RUN is not supported" },
+      { "name": "no FROM", "dockerfile": "RUN true\n", "error": "the first instruction must be FROM" }
     ]
   }
 }

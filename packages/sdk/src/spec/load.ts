@@ -49,7 +49,7 @@ function isInside(dir: string, child: string): boolean {
  * repository, and `from: /home/me/.ssh/id_ed25519` would copy that file to the Cube. A file that
  * does not exist yet is checked by its spelling and checked again by whoever reads it.
  */
-function confinedPath(from: string, dir: string, at: string): string {
+export function confinedPath(from: string, dir: string, at: string, owner = "the spec file"): string {
   const lexical = resolvePath(dir, from);
   let realDir: string;
   try {
@@ -75,7 +75,7 @@ function confinedPath(from: string, dir: string, at: string): string {
   const real = realWithMissingTail(lexical);
   if (!isInside(realDir, real)) {
     refuse(
-      `"${from}" is outside the folder of the spec file. A file to copy must be inside that folder (a symbolic link, or a link in a folder on the way, that leads out of it does not count). Put a copy there, or send the text as content.`,
+      `"${from}" is outside the folder of ${owner}. A file to copy must be inside that folder (a symbolic link, or a link in a folder on the way, that leads out of it does not count). Put a copy there, or send the text as content.`,
     );
   }
   // The file is checked again when it is read: a path that did not exist now may be a link then.
