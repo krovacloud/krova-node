@@ -1969,7 +1969,10 @@ export async function connectSsh(options: ConnectSshOptions): Promise<CubeShell>
     let target: ConnectTarget;
     try {
       target = await resolveConnectHost(host, {
-        graceMs: Math.min(IPV4_GRACE_MS, budgetMs / 2, Math.max(0, deadline - Date.now())),
+        // At most half of what is left, so a connection attempt always keeps the other half:
+        // on a retry the grace wait used to take the whole remainder and the last handshake
+        // got 1 ms, whose timeout then hid the connection error that caused the retry.
+        graceMs: Math.min(IPV4_GRACE_MS, Math.max(0, deadline - Date.now()) / 2),
         ...(signal ? { signal } : {}),
       });
     } catch (err) {
@@ -1985,7 +1988,10 @@ export async function connectSsh(options: ConnectSshOptions): Promise<CubeShell>
       // name: the record may be stale or only the AAAA may have answered. Look the name up again.
       // A literal IP address has nothing to look up again.
       const unreachable = UNREACHABLE.has(((err as { cause?: { code?: string } }).cause?.code) ?? "");
-      if (!target.retryable || !unreachable || signal?.aborted || Date.now() + RELOOKUP_MS >= deadline) throw err;
+      // Keep enough for a real attempt after the sleep and the record wait: a last attempt with a
+      // sliver of time can time out before its socket error is delivered, hiding the real error.
+      const canRetry = deadline - Date.now() - RELOOKUP_MS >= MIN_CONNECT_MS * 2;
+      if (!target.retryable || !unreachable || signal?.aborted || !canRetry) throw err;
       await abortableSleep(RELOOKUP_MS, signal);
     }
   }
@@ -1997,6 +2003,8 @@ const abortedError = () => new SshError("The SSH connection was aborted.");
 const IPV4_GRACE_MS = 20_000;
 /** How often DNS is asked again while waiting for a record. */
 const RELOOKUP_MS = 250;
+/** The least time a connection attempt is worth: a shorter one can time out before its socket error is delivered. */
+const MIN_CONNECT_MS = 100;
 /** Socket errors that mean "no route or nothing there": a host name is looked up again after one. */
 const UNREACHABLE = new Set(["EHOSTUNREACH", "ENETUNREACH", "ECONNREFUSED", "EADDRNOTAVAIL"]);
 
