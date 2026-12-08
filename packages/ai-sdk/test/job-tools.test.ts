@@ -231,6 +231,8 @@ test("krova_run_job: output is cut to the cap, and a failed delete is shown to t
   const { runJob } = fakeRunJob({
     stdout: "x".repeat(5000),
     deleted: false,
+    kept: true,
+    connectionLost: true,
     deleteError: "refused",
     pullError: "nope",
   });
@@ -246,6 +248,8 @@ test("krova_run_job: output is cut to the cap, and a failed delete is shown to t
   assert.equal(out.truncated, true);
   assert.ok(out.stdout.length < 400);
   assert.equal(out.deleted, false);
+  assert.equal(out.kept, true);
+  assert.equal(out.connectionLost, true, "the model can tell a dropped connection from a signal");
   assert.equal(out.deleteError, "refused");
   assert.equal(out.pullError, "nope");
 });

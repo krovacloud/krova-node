@@ -58,17 +58,32 @@ before(async () => {
     client.on("ready", () => {
       client.on("session", (accept) => {
         const session = accept();
+        let child: ReturnType<typeof spawn> | undefined;
+        const killGroup = () => {
+          if (child?.pid === undefined) return;
+          try {
+            process.kill(-child.pid, "SIGKILL");
+          } catch {
+            // already gone
+          }
+        };
+        // Like sshd: a signal request from the client is delivered to the command's group.
+        session.on("signal", (acceptSignal) => {
+          acceptSignal?.();
+          killGroup();
+        });
         session.on("exec", (acceptExec, _reject, info) => {
           const stream = acceptExec();
-          const child = spawn("/bin/sh", ["-c", info.command], { stdio: "pipe" });
-          child.stdout.pipe(stream, { end: false });
-          child.stderr.pipe(stream.stderr, { end: false });
-          stream.pipe(child.stdin);
-          child.on("close", (code) => {
+          const proc = spawn("/bin/sh", ["-c", info.command], { stdio: "pipe", detached: true });
+          child = proc;
+          proc.stdout.pipe(stream, { end: false });
+          proc.stderr.pipe(stream.stderr, { end: false });
+          stream.pipe(proc.stdin as NodeJS.WritableStream);
+          proc.on("close", (code) => {
             stream.exit(code ?? 1);
             stream.end();
           });
-          stream.on("close", () => child.kill("SIGKILL"));
+          stream.on("close", killGroup);
         });
       });
     });
@@ -137,6 +152,16 @@ test("run writes stdin and closes it", async () => {
 
 test("run times out with RunTimeoutError and the connection survives", async () => {
   await assert.rejects(shell.run("sleep 30", { timeoutMs: 300 }), RunTimeoutError);
+  const r = await shell.run("echo still-here");
+  assert.equal(r.stdout, "still-here\n");
+});
+
+test("run stops a command that writes more than maxOutputBytes, and the connection survives", async () => {
+  await assert.rejects(shell.run("yes x", { maxOutputBytes: 64 * 1024 }), (err: unknown) => {
+    assert.ok(err instanceof SshError);
+    assert.match(err.message, /more than 65536 bytes/);
+    return true;
+  });
   const r = await shell.run("echo still-here");
   assert.equal(r.stdout, "still-here\n");
 });

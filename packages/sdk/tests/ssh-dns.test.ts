@@ -165,6 +165,20 @@ test("connectSsh does not ask the OS resolver while DNS has an answer", async ()
   }
 });
 
+test("connectSsh keeps waiting when one DNS query fails, instead of taking the OS resolver shortcut", async () => {
+  const name = "flaky.cubes.invalid";
+  dns.failOnce(name, "AAAA");
+  const lookup = mock.method(nodeDns.promises, "lookup", async () => ({ address: "127.0.0.1", family: 4 }));
+  try {
+    const shell = await connectSsh({ ...connectOptions(name), readyTimeoutMs: 1200 });
+    await shell.close();
+    assert.equal(lookup.mock.callCount(), 1, "the OS resolver is still asked once, as the last resort");
+    assert.ok(dns.queries(name, "A") >= 2, "the A record was asked again while the AAAA query had failed");
+  } finally {
+    lookup.mock.restore();
+  }
+});
+
 test("connectSsh reports a name that DNS and the OS resolver both lack", async () => {
   const name = "nowhere.cubes.invalid";
   const lookup = mock.method(nodeDns.promises, "lookup", async () => {

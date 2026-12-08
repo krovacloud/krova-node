@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 
 import type { RunJobResult } from "@krovacloud/sdk/ssh";
 import { Command } from "commander";
 
+import { loadIdentity } from "../lib/cube-shell.js";
 import { printJSON } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
@@ -99,7 +99,7 @@ export function runCommand(): Command {
       const vcpu = POSITIVE("--vcpu", opts.vcpu, 1);
       const ramGb = POSITIVE("--ram", opts.ram, 1);
       const diskGb = opts.disk === undefined ? undefined : POSITIVE("--disk", opts.disk, 10);
-      const privateKey = opts.identity ? readFileSync(opts.identity as string, "utf8") : undefined;
+      const key = opts.identity ? loadIdentity(opts.identity as string) : undefined;
 
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
@@ -140,7 +140,9 @@ export function runCommand(): Command {
             localDir: process.cwd(),
             ...(opts.dir ? { remotePath: opts.dir as string } : {}),
             exclude: (opts.exclude as string[] | undefined) ?? [],
-            ...(privateKey !== undefined ? { privateKey } : {}),
+            ...(key !== undefined
+              ? { privateKey: key.privateKey, ...(key.passphrase === undefined ? {} : { passphrase: key.passphrase }) }
+              : {}),
           },
           command,
           {

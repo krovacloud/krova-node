@@ -18,6 +18,7 @@ interface Calls {
   reads: string[];
   writes: { path: string; data: string | Uint8Array }[];
   lists: string[];
+  listOptions: ({ maxEntries?: number } | undefined)[];
   removes: string[];
 }
 
@@ -26,7 +27,7 @@ function fakeShell(opts: {
   files?: Record<string, Uint8Array | string>;
   dirs?: Record<string, FileInfo[]>;
 }): { shell: KrovaShell; calls: Calls } {
-  const calls: Calls = { runs: [], reads: [], writes: [], lists: [], removes: [] };
+  const calls: Calls = { runs: [], reads: [], writes: [], lists: [], listOptions: [], removes: [] };
   const shell: KrovaShell = {
     async run(command, options) {
       calls.runs.push({ command, options });
@@ -42,11 +43,12 @@ function fakeShell(opts: {
       async write(path, data) {
         calls.writes.push({ path, data });
       },
-      async list(path) {
+      async list(path, options) {
         calls.lists.push(path);
+        calls.listOptions.push(options);
         const dir = opts.dirs?.[path];
         if (dir === undefined) throw new Error(`No such directory: ${path}`);
-        return dir;
+        return dir.slice(0, options?.maxEntries);
       },
       async remove(path) {
         calls.removes.push(path);
@@ -193,9 +195,18 @@ test("krova_write_file creates parent directories, then writes", async () => {
   assert.deepEqual(out, { path: "/work/src/a.txt", bytesWritten: 6 });
   assert.deepEqual(
     calls.runs.map((r) => r.command),
-    [["mkdir", "-p", "/work/src"]],
+    [["mkdir", "-p", "--", "/work/src"]],
   );
   assert.deepEqual(calls.writes, [{ path: "/work/src/a.txt", data: "héllo" }]);
+});
+
+test("krova_write_file passes -- to mkdir, so a folder name that starts with - is not an option", async () => {
+  const { shell, calls } = fakeShell({});
+  await exec(krovaTools({ shell }).krova_write_file, { path: "-rf/a.txt", content: "1" });
+  assert.deepEqual(
+    calls.runs.map((r) => r.command),
+    [["mkdir", "-p", "--", "-rf"]],
+  );
 });
 
 test("krova_write_file skips mkdir for createParents false, a bare name and the root", async () => {
@@ -229,6 +240,7 @@ test("krova_list_files lists a directory, and the login directory by default", a
     path: "/srv",
     entries: [entry("a"), entry("b", "directory", 4096)],
     totalEntries: 2,
+    totalIsLowerBound: false,
     truncated: false,
   });
   const home = await exec(t, {});
@@ -238,11 +250,26 @@ test("krova_list_files lists a directory, and the login directory by default", a
 
 test("krova_list_files caps the entries and says so", async () => {
   const many = Array.from({ length: 30 }, (_, i) => entry(`f${i}`));
-  const { shell } = fakeShell({ dirs: { "/d": many } });
+  const { shell, calls } = fakeShell({ dirs: { "/d": many } });
   const out = await exec(krovaTools({ shell }).krova_list_files, { path: "/d", maxEntries: 10 });
   assert.equal(out.entries.length, 10);
   assert.equal(out.totalEntries, 30);
+  assert.equal(out.totalIsLowerBound, false);
   assert.equal(out.truncated, true);
+  assert.deepEqual(
+    calls.listOptions,
+    [{ maxEntries: 1000 }],
+    "the read itself is capped, not only the slice",
+  );
+});
+
+test("krova_list_files says the total is only a lower bound when the read stopped at its cap", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => entry(`f${i}`));
+  const { shell } = fakeShell({ dirs: { "/d": many } });
+  const out = await exec(krovaTools({ shell }).krova_list_files, { path: "/d", maxEntries: 5 });
+  assert.equal(out.entries.length, 5);
+  assert.equal(out.totalEntries, 1000);
+  assert.equal(out.totalIsLowerBound, true);
 });
 
 test("krova_list_files lets a missing directory surface as an error", async () => {

@@ -204,8 +204,9 @@ export async function runJob(
   compileExcludes(exclude);
   const info = await stat(localDir).catch(() => undefined);
   if (!info?.isDirectory()) throw new TypeError(`The local folder ${JSON.stringify(localDir)} does not exist.`);
-  const waitMs = options.waitTimeoutMs ?? DEFAULT_WAIT_MS;
-  const poll = spec.pollIntervalMs ?? DEFAULT_POLL_MS;
+  // Both end up in the wait loops' deadline and sleep: a NaN or negative value would make them spin forever.
+  const waitMs = positiveInt("waitTimeoutMs", options.waitTimeoutMs, DEFAULT_WAIT_MS);
+  const poll = positiveInt("pollIntervalMs", spec.pollIntervalMs, DEFAULT_POLL_MS);
   const { signal } = options;
   if (signal?.aborted) {
     throw new RunJobError("The job was aborted before it started.", { cause: signal.reason, deleted: false, aborted: true });

@@ -291,6 +291,11 @@ export interface RunOptions {
   onStdout?: (chunk: string) => void;
   /** The same for stderr. */
   onStderr?: (chunk: string) => void;
+  /**
+   * Stop the command once stdout or stderr has carried this many bytes in all, and reject with
+   * an {@link SshError}: for output that is read into memory, such as a listing from a Cube.
+   */
+  maxOutputBytes?: number;
 }
 
 export interface SpawnOptions {
@@ -467,7 +472,7 @@ function toBuffer(data: string | Uint8Array): Buffer {
   return typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
 }
 
-type ExecOptions = Pick<RunOptions, "timeoutMs" | "stdin" | "onStdout" | "onStderr">;
+type ExecOptions = Pick<RunOptions, "timeoutMs" | "stdin" | "onStdout" | "onStderr" | "maxOutputBytes">;
 
 interface RawResult {
   stdout: Buffer;
@@ -581,6 +586,7 @@ export class CubeShell {
         const errOut: Buffer[] = [];
         let timedOut = false;
         let callbackFailed = false;
+        let capped = false;
         let timer: NodeJS.Timeout | undefined;
         if (timeoutMs !== undefined) {
           timer = setTimeout(() => {
@@ -591,6 +597,26 @@ export class CubeShell {
             stream.destroy();
           }, timeoutMs);
         }
+        const cap = options.maxOutputBytes;
+        let outBytes = 0;
+        let errBytes = 0;
+        const overCap = () => {
+          capped = true;
+          if (timer) clearTimeout(timer);
+          // Stop the command before dropping the channel: a channel closed while the command
+          // still writes can leave it running on the Cube (the peer only kills it when the
+          // channel finishes closing, which a busy stream delays). A signal request is what
+          // sshd delivers to the command's process group.
+          stream.pause();
+          try {
+            stream.signal("KILL");
+          } catch {
+            // the channel was already gone
+          }
+          reject(new SshError(`The command wrote more than ${cap} bytes of output; it was stopped.`));
+          stream.close();
+          stream.destroy();
+        };
         // One decoder per stream, so a character cut by a chunk boundary is delivered whole.
         const decoders = {
           out: options.onStdout ? new StringDecoder("utf8") : undefined,
@@ -615,21 +641,25 @@ export class CubeShell {
           }
         };
         stream.on("data", (chunk: Buffer) => {
+          outBytes += chunk.length;
+          if (cap !== undefined && outBytes > cap) return overCap();
           out.push(chunk);
           deliver(options.onStdout, decoders.out, chunk);
         });
         stream.stderr.on("data", (chunk: Buffer) => {
+          errBytes += chunk.length;
+          if (cap !== undefined && errBytes > cap) return overCap();
           errOut.push(chunk);
           deliver(options.onStderr, decoders.err, chunk);
         });
         stream.on("error", (e: Error) => {
-          if (timedOut || callbackFailed) return;
+          if (timedOut || capped || callbackFailed) return;
           if (timer) clearTimeout(timer);
           reject(new SshError(`The command channel failed: ${e.message}`));
         });
         stream.on("close", (code?: number | null, signal?: string | null) => {
           if (timer) clearTimeout(timer);
-          if (timedOut || callbackFailed) return;
+          if (timedOut || capped || callbackFailed) return;
           deliver(options.onStdout, decoders.out, undefined);
           deliver(options.onStderr, decoders.err, undefined);
           if (callbackFailed) return;
@@ -2137,9 +2167,11 @@ async function resolveConnectHost(
   let a = await tryResolve(dnsPromises.resolve4, host);
   if (a.address !== undefined) return { address: a.address, retryable: true };
   let aaaa = await tryResolve(dnsPromises.resolve6, host);
-  // Wait for the A record (or, when nothing answers yet, for any record), unless DNS could not be asked.
+  // Wait for the A record (or, when nothing answers yet, for any record), unless DNS could not be
+  // asked at all. One failed query type is not "cannot be asked": the other may simply have no
+  // record yet, so keep waiting while either type still answers.
   const until = Date.now() + options.graceMs;
-  while (a.definitive && aaaa.definitive && Date.now() < until) {
+  while ((a.definitive || aaaa.definitive) && Date.now() < until) {
     await abortableSleep(Math.min(RELOOKUP_MS, Math.max(0, until - Date.now())), options.signal);
     a = await tryResolve(dnsPromises.resolve4, host);
     if (a.address !== undefined) return { address: a.address, retryable: true };

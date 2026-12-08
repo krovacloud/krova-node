@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import type { CubeShell } from "../src/ssh.js";
+import { shellSyncTransport } from "../src/sync.js";
 import { startShellServer, type ShellServer } from "./helpers/shell-server.js";
 
 // Real sh, real sha256sum, real xargs on the other end: `files.sync` talks to the
@@ -104,6 +105,25 @@ test("sync: a sent file keeps its execute bit and spaces and quotes in names sur
   assert.equal(existsSync(join(dest, "run.sh.krova-sync.tmp")), false, "no temp file is left behind");
 });
 
+test("sync push: chmod gets no `--`, which BSD chmod reads as a file name", async () => {
+  const dir = project({ "a.txt": "A" });
+  chmodSync(join(dir, "a.txt"), 0o644);
+  const lines: string[] = [];
+  const transport = shellSyncTransport({
+    async run(command) {
+      lines.push(typeof command === "string" ? command : command.join(" "));
+      return { stdout: "", stderr: "", exitCode: 0 };
+    },
+    async spawn() {
+      throw new Error("a push never spawns");
+    },
+  });
+  await transport.push("/remote", dir, ["a.txt"]);
+  const line = lines.find((l) => l.includes("chmod "));
+  assert.ok(line, "a chmod ran");
+  assert.match(line, /chmod 644 '\.\/a\.txt\.krova-sync\.tmp'/);
+});
+
 test("sync: a git repo sends tracked and untracked files but not ignored ones, .git or node_modules", async () => {
   const dir = project({
     "src/a.ts": "a",
@@ -189,6 +209,19 @@ test("sync delete: refuses / and the home directory before sending anything", as
     await assert.rejects(() => shell.files.sync(dir, target, { delete: true }), /delete/i, target);
   }
   assert.equal(server.commands.length, before, "no command reached the Cube");
+});
+
+test("sync delete: a symlinked remote root cannot point the delete at the login directory", async () => {
+  const dir = project({ "a.txt": "A" });
+  // a.txt is the same on both sides, so a delete would remove important.txt and nothing would be sent.
+  mkdirSync(join(server.home, "victim"), { recursive: true });
+  writeFileSync(join(server.home, "victim", "a.txt"), "A");
+  writeFileSync(join(server.home, "victim", "important.txt"), "keep me");
+  const link = join(server.home, "home-link");
+  symlinkSync(server.home, link);
+  // The spelling of `home-link` is harmless; only the resolved path shows it is the login directory.
+  await assert.rejects(shell.files.sync(dir, link, { delete: true }), /login directory/i);
+  assert.equal(readFileSync(join(server.home, "victim", "important.txt"), "utf8"), "keep me");
 });
 
 test("sync: a ~ path is refused instead of becoming a folder named ~", async () => {

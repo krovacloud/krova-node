@@ -71,6 +71,12 @@ test("exclude: negation and empty patterns are refused", () => {
   assert.throws(() => compileExcludes(["a\0b"]), /NUL/);
 });
 
+test("exclude: a path too long to check is treated as excluded, so it is never sent or deleted", () => {
+  const ex = compileExcludes(["*.log"]);
+  assert.equal(ex(`dir/${"x".repeat(5000)}`), true);
+  assert.equal(ex("dir/short.txt"), false);
+});
+
 // -- remote path rules -------------------------------------------------------
 
 test("remote root: empty, ~ forms and NUL are refused; plain and absolute paths pass", () => {

@@ -309,8 +309,9 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
     return { dirOnly, anchored, matches: compileGlob(p) };
   });
   return (relPath) => {
-    // A path nobody could have is not matched (a Cube can list anything); it is never sent or deleted anyway.
-    if (relPath.length > MAX_MATCHED_PATH) return false;
+    // A path longer than any real one is treated as excluded: the patterns cannot be trusted to
+    // have looked at it, so it is never sent and never deleted.
+    if (relPath.length > MAX_MATCHED_PATH) return true;
     const segments = relPath.split("/");
     for (const rule of rules) {
       if (rule.anchored) {
@@ -328,7 +329,7 @@ export function compileExcludes(patterns: readonly string[]): (relPath: string) 
   };
 }
 
-/** A path longer than this is not looked at by `exclude` (PATH_MAX on Linux is 4096). */
+/** A path longer than this is treated as excluded (Linux PATH_MAX is 4096): it is never sent or deleted. */
 const MAX_MATCHED_PATH = 4096;
 
 // ---------------------------------------------------------------------------
@@ -605,6 +606,8 @@ export async function listLocalFiles(
 
 const HASH_CONCURRENCY = 8;
 const TRANSFER_CONCURRENCY = 4;
+/** The most a sync command's stdout or stderr may carry before it is stopped: the Cube is not trusted to hold back. */
+export const MAX_SYNC_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 async function mapPool<T, R>(items: readonly T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
@@ -720,6 +723,21 @@ async function pushDirectory(
   // Decide what to delete before sending or removing anything, so a refusal changes nothing.
   let deleted: string[] = [];
   if (options.delete) {
+    // The spelling check above is only a preflight: `find .` and the removals run with `cwd: root`,
+    // and `cd` follows a symlink, so a root that is (or goes through) a link could point the delete
+    // at a folder the spelling never described. Check where the delete really lands, after the
+    // folder exists and before anything is listed or removed.
+    const real = must(await transport.exec("pwd -P", { cwd: root }), `resolve ${root} on the Cube`).trim();
+    const home = must(
+      await transport.exec(`cd -- "\${HOME:-/}" && pwd -P`, {}),
+      "find the login directory on the Cube",
+    ).trim();
+    assertDeleteTarget(real);
+    if (home !== "" && real === home) {
+      throw new SyncError(
+        `Refusing to delete files in ${JSON.stringify(remotePath)}: it is (or leads to) the login directory, ${JSON.stringify(real)}.`,
+      );
+    }
     deleted = await deleteCandidates(transport, root, localRoot, local, excluded);
     if (deleted.length > maxDeletes) {
       throw new SyncError(
@@ -956,7 +974,7 @@ export interface SyncShell {
 export function shellSyncTransport(shell: SyncShell): SyncTransport {
   return {
     async exec(command, options = {}) {
-      const run: RunOptions = {};
+      const run: RunOptions = { maxOutputBytes: MAX_SYNC_OUTPUT_BYTES };
       if (options.cwd !== undefined) run.cwd = options.cwd;
       if (options.stdin !== undefined) run.stdin = options.stdin;
       const r = await shell.run(command, run);
@@ -971,7 +989,7 @@ export function shellSyncTransport(shell: SyncShell): SyncTransport {
         const dest = `./${rel}`;
         const tmp = `./${rel}.krova-sync.tmp`;
         const line =
-          `mkdir -p -- ${q(posix.dirname(dest))} && cat > ${q(tmp)} && chmod ${mode} -- ${q(tmp)} && mv -f -- ${q(tmp)} ${q(dest)}` +
+          `mkdir -p -- ${q(posix.dirname(dest))} && cat > ${q(tmp)} && chmod ${mode} ${q(tmp)} && mv -f -- ${q(tmp)} ${q(dest)}` +
           ` || { rm -f -- ${q(tmp)}; exit 1; }`;
         const r = await shell.run(line, { cwd: remoteRoot, stdin: data });
         if (r.exitCode !== 0) {

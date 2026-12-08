@@ -20,7 +20,7 @@ export interface KrovaShell {
   files: {
     read(remotePath: string): Promise<Uint8Array>;
     write(remotePath: string, data: string | Uint8Array): Promise<void>;
-    list(remotePath: string): Promise<FileInfo[]>;
+    list(remotePath: string, options?: { maxEntries?: number }): Promise<FileInfo[]>;
     remove(remotePath: string): Promise<void>;
   };
 }
@@ -94,8 +94,10 @@ export interface ListFilesToolInput {
 export interface ListFilesToolOutput {
   path: string;
   entries: FileInfo[];
-  /** How many entries the directory has, whether or not they are all listed. */
+  /** How many entries were read, whether or not they are all listed. */
   totalEntries: number;
+  /** True when reading stopped at the read cap, so `totalEntries` is only a lower bound. */
+  totalIsLowerBound: boolean;
   truncated: boolean;
 }
 
@@ -202,7 +204,7 @@ export function krovaTools(options: KrovaToolsOptions): KrovaTools {
       abortSignal?.throwIfAborted();
       const dir = posix.dirname(path);
       if ((createParents ?? true) && dir !== "." && dir !== "/") {
-        const made = await shell.run(["mkdir", "-p", dir], { timeoutMs: defaultTimeoutMs });
+        const made = await shell.run(["mkdir", "-p", "--", dir], { timeoutMs: defaultTimeoutMs });
         if (made.exitCode !== 0) {
           throw new Error(
             `Could not create ${dir}: ${truncateText(made.stderr.trim(), 1024).text || `exit code ${made.exitCode}`}`,
@@ -229,12 +231,14 @@ export function krovaTools(options: KrovaToolsOptions): KrovaTools {
     execute: async ({ path, maxEntries }, { abortSignal }) => {
       abortSignal?.throwIfAborted();
       const dir = path ?? ".";
-      const all = await shell.files.list(dir);
+      // Stop reading a huge directory instead of holding all of it: `totalEntries` is then a lower bound.
+      const all = await shell.files.list(dir, { maxEntries: MAX_LIST_ENTRIES });
       const max = maxEntries ?? DEFAULT_LIST_ENTRIES;
       return {
         path: dir,
         entries: all.slice(0, max),
         totalEntries: all.length,
+        totalIsLowerBound: all.length >= MAX_LIST_ENTRIES,
         truncated: all.length > max,
       };
     },

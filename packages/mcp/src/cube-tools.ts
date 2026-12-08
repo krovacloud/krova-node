@@ -9,7 +9,7 @@ import {
   type SyncOptions,
 } from "@krovacloud/sdk/ssh";
 import { z } from "zod";
-import { DEFAULT_MAX_LIST_READ, execOnCube, withCubeShell, withExecSlot } from "./cube-ssh.js";
+import { DEFAULT_MAX_LIST_READ, execOnCube, withCubeShell } from "./cube-ssh.js";
 import { resolveSyncDir } from "./sync-root.js";
 import type { ToolContext, ToolDef } from "./tools.js";
 
@@ -153,6 +153,10 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
         .array(z.string().max(MAX_COMMAND))
         .min(1)
         .max(1024)
+        .refine(
+          (argv) => argv.reduce((n, arg) => n + arg.length, 0) <= MAX_COMMAND,
+          `The arguments can have at most ${MAX_COMMAND} characters in all.`,
+        )
         .optional()
         .describe(
           "The program and its arguments, each passed as one exact argument, for example [\"grep\", \"-n\", \"--\", \"a b\", \"file.txt\"]. Send this or command.",
@@ -180,19 +184,17 @@ export const CUBE_SSH_TOOLS: ToolDef[] = [
         throw new Error("Send exactly one of command and argv.");
       }
       const spaceId = spaceOf(args.spaceId, ctx);
-      return withExecSlot(ctx.ssh, () =>
-        withCubeShell(client, spaceId, args.cubeId, ctx.ssh, (shell) =>
-          execOnCube(
-            shell,
-            {
-              command: args.command,
-              argv: args.argv,
-              cwd: args.cwd,
-              env: args.env,
-              timeoutSeconds: args.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
-            },
-            ctx.ssh,
-          ),
+      return withCubeShell(client, spaceId, args.cubeId, ctx.ssh, (shell) =>
+        execOnCube(
+          shell,
+          {
+            command: args.command,
+            argv: args.argv,
+            cwd: args.cwd,
+            env: args.env,
+            timeoutSeconds: args.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+          },
+          ctx.ssh,
         ),
       );
     },
