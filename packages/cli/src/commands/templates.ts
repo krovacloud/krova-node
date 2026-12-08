@@ -3,6 +3,12 @@ import { Command } from "commander";
 import { printJSON, printTable } from "../lib/output.js";
 import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
+import { parseLabels } from "./cubes.js";
+
+/** Collects a repeatable option's raw values, in the order given. */
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
 
 /** `krova templates` — snapshots kept to create new Cubes from. */
 export function templatesCommand(): Command {
@@ -12,12 +18,14 @@ export function templatesCommand(): Command {
 
   cmd
     .command("list")
+    .option("--label <key=value>", "only templates with this label, as key=value; repeat to add terms (up to 10, all must match exactly)", collect)
     .description("list the Space's templates")
-    .action(async (_opts, c: Command) => {
+    .action(async (opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const templates = await client.templates.list(space);
+      const labels = opts.label === undefined ? undefined : parseLabels(opts.label as string[], "--label");
+      const templates = await client.templates.list(space, labels === undefined ? undefined : { labels });
       if (rt.json) return printJSON(templates);
       printTable(
         ["ID", "NAME", "STATUS", "SIZE (BYTES)", "SOURCE CUBE", "CREATED"],

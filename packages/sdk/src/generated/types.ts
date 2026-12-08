@@ -2224,8 +2224,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Mark a snapshot as a template, or clear the mark
-         * @description A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.manage` permission. Only a `complete`, manual snapshot can become a template: an automatic snapshot is refused with 422 and `code: "snapshot_not_manual"` (pin it in the dashboard first), and one that is not complete is refused with 422. Sending the value the snapshot already has changes nothing and returns it. Clearing the mark needs no particular status. An API key limited to one Cube cannot set or clear the mark, because templates are shared across the Space: it gets 403 with the code `forbidden_cube_scoped_key`.
+         * Mark a snapshot as a template, clear the mark, or set its labels
+         * @description A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Send `isTemplate`, `labels`, or both in one call; at least one is required, and an empty body is a 400. Needs the `cube.manage` permission. Only a `complete`, manual snapshot can become a template: an automatic snapshot is refused with 422 and `code: "snapshot_not_manual"` (pin it in the dashboard first), and one that is not complete is refused with 422; when the template change is refused, the `labels` of the same request are not saved either. Sending the value the snapshot already has changes nothing and returns it. Clearing the mark needs no particular status. `labels` replaces the snapshot's whole label set (`{}` clears it) and follows the Cube label rules; find templates by label with GET /spaces/{spaceId}/templates. An API key limited to one Cube cannot set or clear the mark or the labels, because templates are shared across the Space: it gets 403 with the code `forbidden_cube_scoped_key`.
          */
         patch: {
             parameters: {
@@ -2242,7 +2242,11 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @description True to mark the snapshot as a template, false to clear the mark. Anything other than a boolean is a 400. */
-                        isTemplate: boolean;
+                        isTemplate?: boolean;
+                        /** @description The snapshot's labels, replacing the whole set; `{}` clears them. At most 32 pairs, lowercase keys, values up to 63 characters, no key starting with `krova.`. Anything else is a 400. */
+                        labels?: {
+                            [key: string]: string;
+                        };
                     };
                 };
             };
@@ -2278,6 +2282,17 @@ export interface paths {
                     };
                 };
                 429: components["responses"]["RateLimited"];
+                /** @description Krova is still applying an update that adds snapshot labels, so a change that carries `labels` cannot be made yet. Nothing was saved; try again after the `Retry-After` seconds. A change that sends only `isTemplate` is still accepted. */
+                503: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         trace?: never;
@@ -2598,11 +2613,14 @@ export interface paths {
         };
         /**
          * List snapshot templates
-         * @description The space's templates, newest first, as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark or delete one, use the snapshot routes with its `sourceCubeId`.
+         * @description The space's templates, newest first, as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A template is returned only if it carries every term exactly. A value is matched whole, never as a prefix. */
+                    label?: string[];
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -2622,7 +2640,19 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 403: components["responses"]["Forbidden"];
+                /** @description A label filter was sent while Krova is still applying an update that adds snapshot labels. Try again in a minute; the list is never returned unfiltered. */
+                503: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         put?: never;
@@ -3280,6 +3310,10 @@ export interface components {
             /** @description True when the snapshot is a template: a starting point for new Cubes (send its id as `snapshotId` on POST /spaces/{spaceId}/cubes). Retention never removes a template. Change it with PATCH .../snapshots/{snapshotId}. */
             isTemplate: boolean;
             kind: string;
+            /** @description Labels on the snapshot: key and value pairs you choose, `{}` when it has none. They follow the same rules as Cube labels (at most 32, keys lowercase, values up to 63 characters, keys starting with `krova.` reserved). Find templates by label with GET /spaces/{spaceId}/templates?label=key=value. Replace the set with PATCH .../snapshots/{snapshotId}. */
+            labels: {
+                [key: string]: string;
+            };
             name: string;
             sizeBytes: number | null;
             /** @description The Cube the snapshot was taken from. Always set, and the same as `cubeId`: a snapshot, a template included, is deleted with its Cube. */

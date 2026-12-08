@@ -1,5 +1,6 @@
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import schemaV1 from "../../spec/krova-spec-v1.json" with { type: "json" };
+import { RESERVED_BUILDER_LABELS } from "./builder-labels.js";
 import { durationMs } from "./duration.js";
 import {
   type Command,
@@ -327,6 +328,8 @@ function resolve(raw: Record<string, unknown>, options: ValidateOptions, out: Sp
       out.push({ path: "/labels/sandbox", message: 'is reserved: Krova sets the label sandbox from the name of the sandbox' });
     } else if (key === "sandbox-id" || key === "sandbox-run") {
       out.push({ path: `/labels/${key}`, message: `is reserved: Krova sets the label ${key}, which marks the Cubes this tool made` });
+    } else if (RESERVED_BUILDER_LABELS.includes(key)) {
+      out.push({ path: `/labels/${key}`, message: `is reserved: Krova sets the label ${key}, which marks the template builders and templates this tool makes` });
     } else if (key.startsWith("krova.")) {
       out.push({ path: `/labels/${escapePointer(key)}`, message: 'is reserved: label keys starting with "krova." belong to Krova' });
     }

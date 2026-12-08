@@ -41,6 +41,8 @@ function upOptions(extra: Partial<SandboxUpOptions> & { spec: ReturnType<typeof 
     ssh: { privateKey: fx.privateKey },
     pollIntervalMs: 5,
     sshRetryMs: 20,
+    // These tests are about the phases on the sandbox Cube itself; the template cache has its own tests (sandbox-template-cache.test.ts).
+    templateCache: false,
     onEvent: (e) => run.events.push(e),
     onOutput: (o) => run.output.push(o.text),
     ...extra,
@@ -100,6 +102,8 @@ describe("sandboxUp: a new sandbox", () => {
 
   it("sends no deadline for ttl null, and no disk size for a template", async () => {
     const run = newRun();
+    const source = fx.addCube({ name: "source" });
+    fx.snapshots.set("snap_9", { id: "snap_9", cubeId: source.id, name: "t", status: "complete", isTemplate: true, labels: {}, createdAt: "2026-12-01T00:00:00.000Z", completedAt: "2026-12-01T00:00:00.000Z" });
     await sandboxUp(fx.client, upOptions({ spec: specOf({ ttl: null, template: "snap_9", setup: "touch should-not-run" }) }, run));
     const post = fx.requests.find((r) => r.method === "POST");
     const body = JSON.parse(post?.body ?? "{}") as Record<string, unknown>;

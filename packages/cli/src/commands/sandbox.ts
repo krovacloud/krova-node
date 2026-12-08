@@ -2,6 +2,9 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative as relativePath, resolve as resolvePath, sep } from "node:path";
 
 import {
+  applyDockerfile,
+  DEFAULT_MAX_TEMPLATE_AGE_MS,
+  durationMs,
   loadSpecFile,
   NAME_PATTERN,
   resolveSecrets,
@@ -11,6 +14,7 @@ import {
   SpecError,
   type SpecIssue,
   sandboxDown,
+  sandboxPrune,
   sandboxStatus,
   sandboxUp,
 } from "@krovacloud/sdk/sandbox";
@@ -90,6 +94,28 @@ function requireSshKey(identity: string | undefined): SandboxSshKey {
 function load(file: string | undefined, lenient: boolean) {
   const path = file ?? DEFAULT_SPEC_FILE;
   return loadSpecFile(path, { lenient });
+}
+
+const MAX_DOCKERFILE_BYTES = 256 * 1024;
+
+/** The Dockerfile as text. A Dockerfile is a build for a template, so it is read here and applied to the spec before anything else. */
+function readDockerfile(file: string): string {
+  try {
+    if (statSync(file).size > MAX_DOCKERFILE_BYTES) throw new Error("size");
+    return readFileSync(file, "utf8");
+  } catch {
+    throw new Error(`cannot read the Dockerfile ${file} (it must exist and be under ${MAX_DOCKERFILE_BYTES / 1024} KB)`);
+  }
+}
+
+/** `--max-template-age 7d` as ms, with the units a spec uses (s, m, h, d). */
+function parseAge(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const ms = durationMs(text);
+  if (ms === undefined || ms < 60_000) {
+    throw new Error(`--max-template-age must be a duration of at least 1 minute with a unit, such as 12h or 7d; got "${text}"`);
+  }
+  return ms;
 }
 
 /** The real path of a file when it exists, else the path as written. */
@@ -226,17 +252,32 @@ export function sandboxCommand(): Command {
     .option("--lenient", "warn about unknown keys instead of refusing them")
     .option("--allow-secret-env <name>", "allow the spec to read this environment variable as a secret (repeat for more)", collect, [] as string[])
     .option("--allow-secret-file <path>", "allow the spec to read this file, outside the spec's folder, as a secret (repeat for more)", collect, [] as string[])
+    .option("--fresh", "build a new setup template even if a good one exists, then delete the older builders of this setup")
+    .option("--max-template-age <duration>", `do not use a setup template older than this, such as 12h or 7d (default ${DEFAULT_MAX_TEMPLATE_AGE_MS / 86_400_000}d)`)
+    .option("--dockerfile <file>", "take the image, baked files and setup from a Dockerfile of the supported subset (FROM, ARG, ENV, WORKDIR, RUN, COPY) instead of the spec's setup")
     .description(
-      "create the sandbox (or find it by its label) and run its setup, create, start and ready steps. Secrets are read from this machine by name, after you approve where they come from; running it again is safe. Ctrl-C deletes a Cube this run made (or keeps it with --keep-on-failure).",
+      "create the sandbox (or find it by its label) and run its setup, create, start and ready steps. A spec with a setup is built once on a builder Cube whose disk is kept as a template, and the next run forks it (the builder rents its disk until sandbox prune deletes it). Secrets are read from this machine by name, after you approve where they come from; running it again is safe. Ctrl-C deletes a Cube this run made (or keeps it with --keep-on-failure).",
     )
     .action(
       async (
         file: string | undefined,
-        opts: { identity?: string; keepOnFailure?: boolean; lenient?: boolean; allowSecretEnv: string[]; allowSecretFile: string[] },
+        opts: {
+          identity?: string;
+          keepOnFailure?: boolean;
+          lenient?: boolean;
+          allowSecretEnv: string[];
+          allowSecretFile: string[];
+          fresh?: boolean;
+          maxTemplateAge?: string;
+          dockerfile?: string;
+        },
         c: Command,
       ) => {
       // Everything that can fail on this machine fails before the API is called.
-      const { spec, warnings, file: specFile } = await explain(() => load(file, Boolean(opts.lenient)));
+      const loaded = await explain(() => load(file, Boolean(opts.lenient)));
+      const { warnings, file: specFile } = loaded;
+      const maxAgeMs = parseAge(opts.maxTemplateAge);
+      const spec = opts.dockerfile === undefined ? loaded.spec : await explain(() => applyDockerfile(loaded.spec, readDockerfile(opts.dockerfile as string), { contextDir: dirname(resolvePath(opts.dockerfile as string)) }));
       const ssh = requireSshKey(opts.identity);
       await approveSecretSources(reviewSecretSources(spec, specFile, { env: opts.allowSecretEnv, files: opts.allowSecretFile }));
       const secrets = await explain(() => resolveSecrets(spec.secrets));
@@ -273,6 +314,7 @@ export function sandboxCommand(): Command {
             ssh,
             signal: abort.signal,
             ...(opts.keepOnFailure ? { keepOnFailure: true } : {}),
+            ...(opts.fresh || maxAgeMs !== undefined ? { templateCache: { ...(opts.fresh ? { fresh: true } : {}), ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) } } : {}),
             ...(json
               ? {}
               : {
@@ -299,6 +341,10 @@ export function sandboxCommand(): Command {
       ];
       if (result.skippedSecrets.length > 0) pairs.push(["Not set", `${result.skippedSecrets.join(", ")} (optional)`]);
       if (result.specHash) pairs.push(["Setup hash", result.specHash]);
+      if (result.template) {
+        const t = result.template;
+        pairs.push(["Template", t.outcome === "uncached" ? "not used (see the warning)" : `${t.outcome === "hit" ? "forked" : "built, then forked"} ${t.snapshotId} (builder ${t.builderCubeId})`]);
+      }
       printKeyValue(pairs);
       for (const w of result.warnings) process.stderr.write(`warning: ${w}\n`);
       },
@@ -406,6 +452,45 @@ export function sandboxCommand(): Command {
         for (const p of result.ports ?? []) process.stdout.write(`Port ${p.port}  ${p.listening ? "listening" : "not listening"}\n`);
       }
       for (const n of result.notes) process.stderr.write(`note: ${n}\n`);
+    });
+
+  cmd
+    .command("prune")
+    .option("--keep <n>", "keep the newest n finished template builders for each setup (default 1)", "1")
+    .option("--max-template-age <duration>", "also delete finished builders older than this, such as 14d, whatever --keep says")
+    .option("--dry-run", "show what would be deleted and delete nothing")
+    .option("-y, --yes", "skip the confirmation prompt")
+    .option("-i, --identity <file>", "the SSH private key `up` used (or set KROVA_SSH_KEY_FILE). Required: only builders that this key made are touched")
+    .description(
+      "delete template builders you no longer need. A setup template lives in the disk of its builder Cube, which rents its disk until it is deleted, so pruning a template deletes its builder (and the template with it). A builder with no template goes too. Only builders that the SSH key made are touched, and one still being built is left alone.",
+    )
+    .action(async (opts: { keep: string; maxTemplateAge?: string; dryRun?: boolean; yes?: boolean; identity?: string }, c: Command) => {
+      const keep = Number(opts.keep);
+      if (!Number.isInteger(keep) || keep < 0) throw new Error(`--keep must be a whole number, 0 or more; got "${opts.keep}"`);
+      const maxAgeMs = parseAge(opts.maxTemplateAge);
+      const ssh = requireSshKey(opts.identity);
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const base = { spaceId: space, ssh, keep, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) };
+      if (!opts.dryRun && shouldConfirm(opts)) {
+        const plan = await sandboxPrune(client, { ...base, dryRun: true });
+        if (plan.deleted.length === 0) {
+          if (rt.json) return printJSON(plan);
+          process.stdout.write("Nothing to prune.\n");
+          return;
+        }
+        const list = plan.deleted.map((d) => `${d.id} (${d.reason})`).join(", ");
+        const ok = await confirm(`Delete ${plan.deleted.length} template builder${plan.deleted.length === 1 ? "" : "s"} and their templates: ${list}? This is permanent. [y/N] `);
+        if (!ok) return printAborted(rt.json);
+      }
+      const result = await sandboxPrune(client, { ...base, ...(opts.dryRun ? { dryRun: true } : {}) });
+      if (rt.json) return printJSON(result);
+      for (const d of result.deleted) process.stdout.write(`${result.dryRun ? "Would delete" : "Deleted"} builder ${d.id} for ${d.hash} (${d.reason})\n`);
+      for (const k of result.kept) process.stdout.write(`Kept builder ${k.id} for ${k.hash}\n`);
+      for (const s of result.skipped) process.stderr.write(`left alone: ${s.id} (${s.reason}${s.detail ? `: ${s.detail}` : ""})\n`);
+      if (result.deleted.length === 0) process.stdout.write("Nothing to prune.\n");
+      if (result.skipped.some((s) => s.reason === "delete-failed")) process.exitCode = 1;
     });
 
   return cmd;

@@ -4,6 +4,12 @@ import { printJSON, printTable } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
+import { parseLabels } from "./cubes.js";
+
+/** Collects a repeatable option's raw values, in the order given. */
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
 
 /** `krova snapshots` — snapshot and restore a Cube's disk. */
 export function snapshotsCommand(): Command {
@@ -85,16 +91,19 @@ export function snapshotsCommand(): Command {
     .argument("<cube>", "cube name or ID")
     .argument("<snapshot-id>", "the snapshot ID (see `krova snapshots list`)")
     .option("--off", "turn the template back into an ordinary snapshot")
+    .option("--label <key=value>", "set a label on the snapshot, repeatable. The labels you give REPLACE all of the snapshot's labels", collect)
     .description(
       "make a snapshot a template, which Cubes can be created from (`krova cubes create --from-snapshot`) and which retention never removes",
     )
     .action(async (cubeRef: string, snapshotId: string, opts, c: Command) => {
       const rt = getRuntime(c);
+      // Checked before any request so a typo never marks anything.
+      const labels = opts.label === undefined ? undefined : parseLabels(opts.label as string[], "--label");
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
       const on = !opts.off;
-      const snap = await client.snapshots.setTemplate(space, id, snapshotId, on);
+      const snap = await client.snapshots.setTemplate(space, id, snapshotId, labels === undefined ? on : { isTemplate: on, labels });
       if (rt.json) return printJSON(snap);
       process.stdout.write(
         on

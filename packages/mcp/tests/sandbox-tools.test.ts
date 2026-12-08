@@ -171,7 +171,7 @@ describe("sandbox_up", () => {
     const c = await connect({ sshKeyFile: keyFile });
     const up = (await c.listTools()).tools.find((t) => t.name === "sandbox_up");
     const props = Object.keys((up?.inputSchema.properties ?? {}) as object).sort();
-    assert.deepEqual(props, ["keepOnFailure", "spaceId", "spec"]);
+    assert.deepEqual(props, ["dockerfile", "fresh", "keepOnFailure", "maxTemplateAge", "spaceId", "spec"]);
   });
 
   it("refuses a key file that other users can read", async () => {
@@ -261,6 +261,61 @@ describe("sandbox_down and sandbox_status", () => {
     const c = await connect({});
     const r = JSON.parse((await call(c, "sandbox_status", { name: "x", spec: { version: 1 } })).text) as { notes: string[] };
     assert.ok(r.notes.some((n) => /no SSH key/.test(n)));
+  });
+});
+
+describe("sandbox_up: the template cache", () => {
+  // This fixture has no template or snapshot routes (404), which is how an API without the cache looks: `up` carries on without it.
+  const SETUP = { version: 1, name: "mcpcache", setup: 'echo built >> "$HOME/builds"' };
+
+  it("takes fresh, maxTemplateAge and dockerfile, and a template cache that cannot be used does not stop it", async () => {
+    const c = await connect({ sshKeyFile: keyFile });
+    const schema = (await c.listTools()).tools.find((t) => t.name === "sandbox_up")?.inputSchema as { properties: Record<string, unknown> };
+    for (const key of ["fresh", "maxTemplateAge", "dockerfile"]) assert.ok(key in schema.properties, key);
+    const r = await call(c, "sandbox_up", { spec: SETUP, fresh: true, maxTemplateAge: "7d" });
+    assert.equal(r.isError, false, r.text);
+    const out = JSON.parse(r.text) as { template: { outcome: string; reason: string }; warnings: string[] };
+    assert.equal(out.template.outcome, "uncached");
+    assert.ok(out.warnings.some((w) => /template cache was not used/.test(w)));
+    assert.equal(readFileSync(join(fx.home, "builds"), "utf8"), "built\n", "setup ran on the sandbox Cube");
+  });
+
+  it("rejects a maxTemplateAge that is not a duration", async () => {
+    const c = await connect({ sshKeyFile: keyFile });
+    for (const bad of ["14", "soon", "10s", "0d"]) {
+      const r = await call(c, "sandbox_up", { spec: SETUP, maxTemplateAge: bad });
+      assert.equal(r.isError, true, bad);
+    }
+    assert.equal(fx.requests.length, 0);
+  });
+
+  it("builds from a Dockerfile text, and refuses COPY (it would read this machine), other instructions and a spec that already has a setup", async () => {
+    const c = await connect({ sshKeyFile: keyFile });
+    const ok = await call(c, "sandbox_up", { spec: { version: 1, name: "mcpdocker" }, dockerfile: 'FROM ubuntu:24.04\nRUN echo from-dockerfile >> "$HOME/builds"\n' });
+    assert.equal(ok.isError, false, ok.text);
+    assert.equal(readFileSync(join(fx.home, "builds"), "utf8"), "from-dockerfile\n");
+    const before = fx.requests.length;
+    for (const [text, want] of [
+      ["FROM ubuntu:24.04\nCOPY a /b\n", /COPY reads a file on this machine/],
+      ["FROM ubuntu:24.04\nCMD [\"x\"]\n", /CMD is not supported/],
+    ] as const) {
+      const r = await call(c, "sandbox_up", { spec: { version: 1, name: "mcpdocker2" }, dockerfile: text });
+      assert.equal(r.isError, true);
+      assert.match(r.text, want);
+    }
+    const clash = await call(c, "sandbox_up", { spec: { version: 1, name: "mcpdocker3", setup: "true" }, dockerfile: "FROM ubuntu:24.04\nRUN true\n" });
+    assert.equal(clash.isError, true);
+    assert.match(clash.text, /must not also have setup/);
+    assert.equal(fx.requests.length, before, "refused before any API call");
+  });
+
+  it("refuses a secret value in the setup", async () => {
+    const c = await connect({ sshKeyFile: keyFile, sandboxSecretEnv: ["SBX_TOKEN"] });
+    const r = await call(c, "sandbox_up", { spec: { version: 1, name: "mcpsecret", secrets: ["SBX_TOKEN"], setup: `echo ${SECRET}` } });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /holds the value of the secret SBX_TOKEN/);
+    assert.ok(!r.text.includes(SECRET));
+    assert.equal(fx.requests.length, 0);
   });
 });
 

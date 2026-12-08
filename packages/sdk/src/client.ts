@@ -1120,22 +1120,40 @@ export class KrovaClient {
 
     /**
      * Turn a snapshot into a template (`true`) or back into an ordinary snapshot
-     * (`false`). Returns the updated {@link Snapshot}.
+     * (`false`), and set its labels. Returns the updated {@link Snapshot}.
+     *
+     * Pass a boolean to change only the template mark, or `{ isTemplate?, labels? }`
+     * to change either or both in ONE request. `labels` replaces the snapshot's
+     * whole label set (`{}` clears it); when the template change is refused (the
+     * snapshot is not manual or not complete) the labels of the same request are
+     * not saved either. An empty object is refused before anything is sent. The
+     * server answers `503` with `Retry-After` for a change that carries `labels`
+     * while it is still applying the update that adds them.
      *
      * A template is a snapshot you can create Cubes from: pass its id as
      * `snapshotId` to {@link KrovaClient.cubes.create}. Retention and automatic
      * snapshot pruning never remove a template. It is listed by
-     * {@link KrovaClient.templates.list}.
+     * {@link KrovaClient.templates.list}, which can filter by label.
      */
     setTemplate: async (
       spaceId: string,
       cubeId: string,
       snapshotId: string,
-      isTemplate: boolean,
+      change: boolean | { isTemplate?: boolean; labels?: Record<string, string> },
     ): Promise<Snapshot> => {
+      const body = typeof change === "boolean" ? { isTemplate: change } : change;
+      if (body.isTemplate === undefined && body.labels === undefined) {
+        throw new TypeError("setTemplate needs isTemplate, labels, or both.");
+      }
       const { data, error, response } = await this.raw.PATCH(
         "/spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}",
-        { params: { path: { spaceId, cubeId, snapshotId } }, body: { isTemplate } },
+        {
+          params: { path: { spaceId, cubeId, snapshotId } },
+          body: {
+            ...(body.isTemplate !== undefined ? { isTemplate: body.isTemplate } : {}),
+            ...(body.labels !== undefined ? { labels: body.labels } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (!data?.snapshot)
@@ -1149,17 +1167,27 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly templates: {
-    list(spaceId: string): Promise<Snapshot[]>;
+    list(spaceId: string, opts?: { labels?: Record<string, string> }): Promise<Snapshot[]>;
     delete: DeleteTemplate;
   } = {
     /**
      * List the Space's templates. A template is tied to the Cube it was made
      * from and is deleted with it, so each one has a `sourceCubeId`. Use
      * {@link KrovaClient.snapshots.setTemplate} to make one.
+     *
+     * Pass `labels` to filter: a template is returned only if it carries every
+     * pair, exactly (AND, at most 10 pairs, each sent as its own
+     * `label=key=value` parameter). The server answers `400` for a malformed
+     * filter and `503` while it is still applying the update that adds snapshot
+     * labels; it never returns an unfiltered list in either case. A server that
+     * does not have snapshot labels yet ignores the filter and returns every
+     * template, without a `labels` field on each: check `labels` on what comes
+     * back before trusting a match.
      */
-    list: async (spaceId: string): Promise<Snapshot[]> => {
+    list: async (spaceId: string, opts?: { labels?: Record<string, string> }): Promise<Snapshot[]> => {
+      const label = labelTerms(opts?.labels);
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/templates", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(label.length > 0 ? { query: { label } } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       return data?.templates ?? [];

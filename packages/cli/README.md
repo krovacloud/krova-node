@@ -249,8 +249,8 @@ krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk
 krova snapshots rm <cube> <snapshot-id>   # asks first in a terminal; -y/--yes skips the prompt
 
 # Templates: a snapshot you create Cubes from
-krova snapshots template <cube> <snapshot-id>         # mark a snapshot as a template; --off clears the mark
-krova templates list                                   # the Space's templates, with their source Cube
+krova snapshots template <cube> <snapshot-id>         # mark a snapshot as a template; --off clears the mark; --label key=value sets labels (replaces all)
+krova templates list                                   # the Space's templates, with their source Cube; --label key=value filters (repeatable)
 krova cubes create --name web2 --from-snapshot <snapshot-id> \
   --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --disk 20   # takes the snapshot's image, so no --image; --disk is optional (default: the source Cube's disk, never smaller)
 krova templates delete <snapshot-id>                   # deletes the template's snapshot (permanent); asks first in a terminal; -y/--yes skips the prompt
@@ -349,7 +349,13 @@ API_TOKEN=... krova sandbox up -i ~/.ssh/id_ed25519   # create it, or find it by
 krova sandbox status -i ~/.ssh/id_ed25519    # the Cube, and whether the ports listen (exit 1 if there is no such sandbox); --run-ready also runs the ready command
 krova sandbox down -y -i ~/.ssh/id_ed25519   # delete it; --stop keeps it powered off; nothing found is not an error
 krova sandbox up --json                      # one JSON result on stdout, no progress
+krova sandbox up --fresh -i ~/.ssh/id_ed25519      # build a new setup template even if a good one exists
+krova sandbox up --max-template-age 7d -i ~/.ssh/id_ed25519   # do not use a template older than 7 days
+krova sandbox up --dockerfile Dockerfile -i ~/.ssh/id_ed25519 # take the image, baked files and setup from a Dockerfile subset
+krova sandbox prune -i ~/.ssh/id_ed25519     # delete template builders you no longer need (and their templates); --dry-run shows the plan
 ```
+
+A spec with a setup is built once on a builder Cube, whose stopped disk is kept as a template; the next `up` with the same setup forks it and skips setup. The builder rents its disk until `sandbox prune` deletes it (or its deadline passes), so prune is how the cache is cleaned: `--keep <n>` (default 1) keeps the newest finished builders per setup, `--max-template-age <duration>` also deletes older ones, and a builder with no template goes too. Only builders that your SSH key made are touched, and one still being built is left alone.
 
 `up` needs a private key to log in: `--identity <file>`, or `KROVA_SSH_KEY_FILE` (a passphrase goes in `KROVA_SSH_KEY_PASSPHRASE`, never a flag). Its public key goes into a new Cube. Secrets are names in the spec; each value is read from the environment variable of that name (or `from: file:<path>`), sent over SSH on stdin to `~/.krova/secrets.env` on the Cube (mode 0600, owned by the login user), and never printed, sent to the API or put in `userData`. A secret shorter than 4 characters is refused, because it cannot be kept out of command output.
 

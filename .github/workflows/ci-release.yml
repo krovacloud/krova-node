@@ -1,18 +1,21 @@
 name: CI & Release
 
 # Build + test on every pull request and every push to main. On a push to main
-# it also releases the packages that CHANGED since their last release — each is
-# patch-bumped from its latest npm version and published (with provenance),
-# recorded as a <name>@<version> tag + GitHub release. See scripts/release.mjs.
+# the release job also releases the packages that CHANGED since their last
+# release — each is patch-bumped from its latest npm version and published
+# (with provenance), recorded as a <name>@<version> tag + GitHub release. See
+# scripts/release.mjs.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+# Least privilege by default: `test` runs pull-request code and dependency
+# install scripts, so it gets a read-only token and no OIDC. The release job
+# re-grants the write scopes it needs at job level.
 permissions:
-  contents: write # push release tags + create GitHub releases
-  id-token: write # npm provenance
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,8 +24,7 @@ concurrency:
 jobs:
   test:
     # Node 22 is the oldest supported release (engines.node >= 22) and 24 is the
-    # current LTS. Both run build, typecheck and tests. Everything that publishes
-    # or talks to the network stays on ONE leg (22), so a release happens once.
+    # current LTS. Both run build, typecheck and tests.
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # full history + tags for per-package change detection
+          # PR code and its install scripts run in this job, so the job token
+          # must not be left in .git/config for them to read.
+          persist-credentials: false
       # ⛔ No npm anywhere in this job, and that is load-bearing rather than
       # tidy. It used to `npm install -g npm@latest`, because pnpm 10 has NO
       # OIDC support at all (grep its bundle: zero occurrences of "oidc") and
@@ -93,10 +97,29 @@ jobs:
             exit 0
           fi
           exit "$status"
+
+  # The only job with write access. It runs on a push to main, once every test
+  # leg has passed, and keeps the release and MCP publish in this order.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push release tags + create GitHub releases
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history + tags for per-package change detection
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Release changed packages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.node == 22
-        # npm auth is OIDC trusted publishing (id-token: write above) — each
-        # package's npmjs.com settings trust THIS repo + workflow. No npm
+        # npm auth is OIDC trusted publishing (id-token: write in this job) —
+        # each package's npmjs.com settings trust THIS repo + workflow. No npm
         # token exists to leak or revoke.
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,7 +145,6 @@ jobs:
       # Skips silently until MCP_PRIVATE_KEY exists, so merging this cannot
       # break a release.
       - name: Publish MCP server to the official registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.node == 22
         env:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
         run: |

@@ -160,7 +160,7 @@ before(async () => {
       const { isTemplate } = JSON.parse(body) as { isTemplate: boolean };
       return json(res, 200, { snapshot: snapshot({ isTemplate }) });
     }
-    if (req.method === "GET" && url === "/api/v1/spaces/space_1/templates") {
+    if (req.method === "GET" && url.startsWith("/api/v1/spaces/space_1/templates")) {
       return json(res, 200, {
         templates: [
           snapshot(),
@@ -285,6 +285,21 @@ test("snapshots template --json prints the snapshot", async () => {
   assert.equal(JSON.parse(run.stdout).isTemplate, true);
 });
 
+test("snapshots template --label sets the labels with the template mark in one PATCH", async () => {
+  seen.length = 0;
+  const run = await runCli(api.baseUrl, ["snapshots", "template", "web", "snap_1", "--label", "team=ml", "--label", "env=ci"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(JSON.parse(writes()[0]?.body as string), { isTemplate: true, labels: { team: "ml", env: "ci" } });
+});
+
+test("snapshots template refuses a malformed --label before any request", async () => {
+  seen.length = 0;
+  const run = await runCli(api.baseUrl, ["snapshots", "template", "web", "snap_1", "--label", "nope"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /--label must look like key=value/);
+  assert.equal(seen.length, 0);
+});
+
 test("templates list shows each template with its source Cube", async () => {
   const run = await runCli(api.baseUrl, ["templates", "list"]);
   assert.equal(run.code, 0, run.stderr);
@@ -305,6 +320,15 @@ test("templates list --json prints the templates", async () => {
       ["snap_2", "cube_3"],
     ],
   );
+});
+
+test("templates list --label sends each term as its own label parameter", async () => {
+  seen.length = 0;
+  const run = await runCli(api.baseUrl, ["templates", "list", "--label", "team=ml", "--label", "env=ci"]);
+  assert.equal(run.code, 0, run.stderr);
+  const url = new URL(seen[0]?.url ?? "", "http://x");
+  assert.equal(url.pathname, "/api/v1/spaces/space_1/templates");
+  assert.deepEqual(url.searchParams.getAll("label"), ["team=ml", "env=ci"]);
 });
 
 test("templates delete finds the template's Cube in the list and deletes through its snapshot route", async () => {

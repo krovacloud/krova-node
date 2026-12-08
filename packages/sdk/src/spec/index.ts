@@ -8,7 +8,36 @@ export {
   sandboxDown,
   sandboxStatus,
 } from "./down.js";
+export {
+  applyDockerfile,
+  DockerfileError,
+  type DockerfileSetup,
+  type DockerfileSetupOptions,
+  type DockerfileStep,
+  dockerfileToSetup,
+  looksLikeSecretName,
+  type ParsedDockerfile,
+  parseDockerfile,
+} from "./dockerfile.js";
 export { DURATION_PATTERN, durationMs } from "./duration.js";
+export {
+  assertNoSecretsInSetup,
+  BUILDER_ID_LABEL,
+  BUILDER_LABEL,
+  builderOwnerId,
+  DEFAULT_MAX_TEMPLATE_AGE_MS,
+  deleteCubeWithRetry,
+  isOwnedBuilder,
+  ownedBuilderHash,
+  SPEC_HASH_LABEL,
+  type TemplateCacheOptions,
+  type TemplateOutcome,
+} from "./template-cache.js";
+export {
+  type SandboxPruneOptions,
+  type SandboxPruneResult,
+  sandboxPrune,
+} from "./prune.js";
 export {
   createBody,
   boundLabels,

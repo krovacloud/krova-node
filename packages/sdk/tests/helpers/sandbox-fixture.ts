@@ -28,6 +28,19 @@ export interface FakeCube {
   deleteWhenStopped: boolean;
 }
 
+/** A snapshot as this fixture's API keeps it. */
+export interface FakeSnapshot {
+  id: string;
+  cubeId: string;
+  name: string;
+  /** `pending` or `creating` until `snapshotPolls` list calls have passed, then `complete`; or `failed`. */
+  status: string;
+  isTemplate: boolean;
+  labels: Record<string, string>;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface RecordedRequest {
   method: string;
   url: string;
@@ -75,6 +88,30 @@ export interface SandboxFixture {
   createdAtOverride?: string;
   /** How many GETs of the SSH info answer an empty host key list, as for a Cube whose keys are not captured yet. */
   emptyHostKeys: number;
+  /** Every snapshot the fake API holds. A snapshot goes with its Cube, as in the real API. */
+  snapshots: Map<string, FakeSnapshot>;
+  /** How many snapshot list calls answer `creating` before the snapshot is `complete`. Default 1. */
+  snapshotPolls: number;
+  /** Make the next snapshot end as `failed`. */
+  snapshotFails: boolean;
+  /** Answer a Cube delete with 409 (a snapshot is in flight) this many times before it works. */
+  deleteConflicts: number;
+  /** Answer the PATCH that marks a snapshot a template with a server error. */
+  failTemplatePatch: boolean;
+  /** Answer the PATCH that clears a Cube's deadline (deleteAfter null) with a server error. */
+  failClearTtl: boolean;
+  /** Behave like an API that has no snapshot labels: no `labels` on a snapshot, the `label` filter ignored, labels in a PATCH dropped. */
+  noSnapshotLabels: boolean;
+  /** Answer the templates list with this status instead of the list. */
+  failTemplatesList?: { status: number; error: string };
+  /** Answer a snapshot create with this status. */
+  failSnapshotCreate?: { status: number; error: string };
+  /** Answer a Cube create that carries `snapshotId` with this status. */
+  failCreateFromSnapshot?: { status: number; error: string };
+  /** The plan's manual snapshots per Cube, as the pricing list shows it. Default 5. */
+  manualSnapshotLimit: number | null;
+  /** Wipe the Cube's `~/.krova` and `.profile` when a Cube is made from an image, as a new disk would be. Off by default: every Cube here shares one HOME. */
+  freshDisks: boolean;
   /** Add a Cube without going through POST, as if made earlier. */
   addCube(patch: Partial<FakeCube> & { name: string }): FakeCube;
   close(): Promise<void>;
@@ -121,7 +158,23 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   const commands: string[] = [];
   const connections = new Set<{ end(): void }>();
 
-  const fixture = { refuseSsh: false, emptyHostKeys: 0, ignoreLabelFilter: false, wrongHostKey: false, failDelete: false, failRelabel: false, failGet: 0 } as SandboxFixture;
+  const fixture = {
+    refuseSsh: false,
+    emptyHostKeys: 0,
+    ignoreLabelFilter: false,
+    wrongHostKey: false,
+    failDelete: false,
+    failRelabel: false,
+    failGet: 0,
+    snapshotPolls: 1,
+    snapshotFails: false,
+    deleteConflicts: 0,
+    failTemplatePatch: false,
+    failClearTtl: false,
+    noSnapshotLabels: false,
+    manualSnapshotLimit: 5,
+    freshDisks: false,
+  } as SandboxFixture;
   const strangerHostKey = freshKeyPair().pair.public.trim().split(/\s+/)[1] as string;
 
   const sshServer = new SshServer({ hostKeys: [hostPair.private] }, (conn) => {
@@ -199,6 +252,9 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
   let counter = 0;
   /** GETs of a Cube, for failGet404After. */
   let gets = 0;
+  const snapPolls = new Map<string, number>();
+  let snapCounter = 0;
+  const homeDir = home;
 
   const addCube = (patch: Partial<FakeCube> & { name: string }): FakeCube => {
     counter += 1;
@@ -234,6 +290,79 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
         const list = [...cubes.values()].filter((c) => fixture.ignoreLabelFilter || want.every(([k, v]) => c.labels[k] === v));
         return send(res, 200, { cubes: list.map(wire), pagination: { page: 1, limit: 100, total: list.length, totalPages: 1 } });
       }
+      if (req.method === "GET" && path === "/api/v1/space") return send(res, 200, { id: spaceId, name: "Personal", tier: "cube_lite", createdAt: "2026-01-01T00:00:00Z", plan: null });
+      if (req.method === "GET" && path === "/api/v1/pricing") {
+        return send(res, 200, {
+          currency: "USD",
+          plans: [{ slug: "cube_lite", name: "Lite", limits: { maxManualSnapshotsPerCube: fixture.manualSnapshotLimit } }],
+          tiers: [],
+        });
+      }
+      const snapshotWire = (s: FakeSnapshot) => {
+        const src = cubes.get(s.cubeId);
+        const out: Record<string, unknown> = { ...s, spaceId, sourceCubeId: s.cubeId, sizeBytes: 1024, kind: "manual", image: src?.image };
+        if (fixture.noSnapshotLabels) delete out.labels;
+        return out;
+      };
+      const alive = (s: FakeSnapshot) => {
+        const c = cubes.get(s.cubeId);
+        return c !== undefined && c.operation !== "deleting";
+      };
+      if (req.method === "GET" && path === `${base}/templates`) {
+        if (fixture.failTemplatesList) return send(res, fixture.failTemplatesList.status, { error: fixture.failTemplatesList.error });
+        const want = fixture.noSnapshotLabels ? [] : u.searchParams.getAll("label").map((t) => t.split(/=(.*)/s).slice(0, 2) as [string, string]);
+        const list = [...fixture.snapshots.values()]
+          .filter((s) => s.isTemplate && alive(s) && want.every(([k, v]) => s.labels[k] === v))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return send(res, 200, { templates: list.map(snapshotWire) });
+      }
+      const sm = /^\/api\/v1\/spaces\/[^/]+\/cubes\/([^/]+)\/snapshots(?:\/([^/]+))?$/.exec(path);
+      if (sm) {
+        const owner = cubes.get(sm[1] as string);
+        if (!owner) return send(res, 404, { error: "Cube not found" });
+        const snapId = sm[2];
+        if (req.method === "GET" && snapId === undefined) {
+          const mine = [...fixture.snapshots.values()].filter((s) => s.cubeId === owner.id);
+          for (const s of mine) {
+            if (s.status === "creating" || s.status === "pending") {
+              const n = (snapPolls.get(s.id) ?? 0) + 1;
+              snapPolls.set(s.id, n);
+              if (n > fixture.snapshotPolls) {
+                s.status = fixture.snapshotFails ? "failed" : "complete";
+                s.completedAt = s.status === "complete" ? new Date().toISOString() : null;
+              }
+            }
+          }
+          return send(res, 200, { snapshots: mine.map(snapshotWire) });
+        }
+        if (req.method === "POST" && snapId === undefined) {
+          if (fixture.failSnapshotCreate) return send(res, fixture.failSnapshotCreate.status, { error: fixture.failSnapshotCreate.error });
+          const input = body ? (JSON.parse(body) as { name?: string }) : {};
+          snapCounter += 1;
+          const snap: FakeSnapshot = {
+            id: `snap_${snapCounter}`,
+            cubeId: owner.id,
+            name: input.name ?? "snapshot",
+            status: "creating",
+            isTemplate: false,
+            labels: {},
+            createdAt: new Date().toISOString(),
+            completedAt: null,
+          };
+          fixture.snapshots.set(snap.id, snap);
+          return send(res, 201, { snapshot: snapshotWire(snap) });
+        }
+        const snap = snapId === undefined ? undefined : fixture.snapshots.get(snapId);
+        if (req.method === "PATCH" && snap) {
+          if (fixture.failTemplatePatch) return send(res, 500, { error: "template update failed" });
+          const patch = JSON.parse(body) as { isTemplate?: boolean; labels?: Record<string, string> };
+          if (patch.isTemplate === true && snap.status !== "complete") return send(res, 422, { error: "The snapshot is not complete." });
+          if (patch.isTemplate !== undefined) snap.isTemplate = patch.isTemplate;
+          if (patch.labels !== undefined && !fixture.noSnapshotLabels) snap.labels = { ...patch.labels };
+          return send(res, 200, { snapshot: snapshotWire(snap) });
+        }
+        return send(res, 404, { error: "Snapshot not found" });
+      }
       if (req.method === "POST" && path === `${base}/cubes`) {
         if (fixture.reuseOnce) {
           const hook = fixture.reuseOnce;
@@ -254,13 +383,26 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
           return send(res, 201, { cube: wire(bound.cube) });
         }
         const input = JSON.parse(body) as Record<string, unknown>;
+        let image = String(input.image ?? "snapshot-image");
+        if (typeof input.snapshotId === "string") {
+          if (fixture.failCreateFromSnapshot) return send(res, fixture.failCreateFromSnapshot.status, { error: fixture.failCreateFromSnapshot.error });
+          const source = fixture.snapshots.get(input.snapshotId);
+          if (!source || !alive(source)) return send(res, 404, { error: "Snapshot not found" });
+          if (source.status !== "complete") return send(res, 422, { error: "The snapshot is not complete." });
+          image = cubes.get(source.cubeId)?.image ?? image;
+        } else if (fixture.freshDisks) {
+          const home = options.sshd?.home ?? homeDir;
+          rmSync(join(home, ".krova"), { recursive: true, force: true });
+          rmSync(join(home, ".profile"), { force: true });
+        }
         const cube = addCube({
           name: String(input.name),
           state: "pending",
           labels: (input.labels as Record<string, string>) ?? {},
-          image: String(input.image ?? "snapshot-image"),
+          image,
           resources: { vcpu: 2, ramGb: 4, diskGb: 20, ...((input.resources as object) ?? {}) },
           createdAt: fixture.createdAtOverride ?? new Date().toISOString(),
+          ...(typeof input.deleteAfter === "number" ? { deleteAt: new Date(Date.now() + input.deleteAfter * 60_000).toISOString() } : {}),
         });
         if (typeof idem === "string") idempotent.set(idem, { body: canonical, cube: { ...cube } });
         fixture.afterCreate?.(cube);
@@ -303,13 +445,20 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
         });
       }
       if (req.method === "PATCH" && sub === undefined) {
-        const patch = JSON.parse(body) as { labels?: Record<string, string> };
+        const patch = JSON.parse(body) as { labels?: Record<string, string>; deleteAfter?: number | null };
         if (fixture.failRelabel) return send(res, 500, { error: "label update failed" });
+        if (patch.deleteAfter === null && fixture.failClearTtl) return send(res, 500, { error: "deadline update failed" });
         if (patch.labels !== undefined) cube.labels = { ...patch.labels };
+        if (patch.deleteAfter === null) cube.deleteAt = null;
+        else if (typeof patch.deleteAfter === "number") cube.deleteAt = new Date(Date.now() + patch.deleteAfter * 60_000).toISOString();
         return send(res, 200, { cube: wire(cube) });
       }
       if (req.method === "DELETE" && sub === undefined) {
         if (fixture.failDelete) return send(res, 500, { error: "delete failed" });
+        if (fixture.deleteConflicts > 0) {
+          fixture.deleteConflicts -= 1;
+          return send(res, 409, { error: "A snapshot of this Cube is in progress." });
+        }
         cube.operation = "deleting";
         return send(res, 200, { success: true, cube: wire(cube) });
       }
@@ -334,6 +483,7 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
     spaceId,
     requests,
     cubes,
+    snapshots: new Map<string, FakeSnapshot>(),
     privateKey: options.sshd?.privateKey ?? clientPair.private,
     publicKey: options.sshd?.publicKey ?? clientPair.public.trim(),
     home: options.sshd?.home ?? home,
