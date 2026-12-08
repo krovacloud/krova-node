@@ -315,12 +315,18 @@ importers:
 
   packages/sdk:
     dependencies:
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
       ssh2:
         specifier: ^1.17.0
         version: 1.17.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@krovacloud/webhook':
         specifier: workspace:*

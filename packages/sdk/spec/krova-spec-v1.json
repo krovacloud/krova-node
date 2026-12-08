@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krova.cloud/schemas/krova-spec/v1.json",
+  "title": "Krova sandbox spec, version 1",
+  "description": "A krova.yaml (or JSON) file that describes one sandbox Cube. Version 1 is add-only: keys are only ever added, optional, with defaults that keep old behavior. A key that is not listed here and does not start with x- is an error. Rules the schema cannot express (ranges of durations, an image with a template, a secret that is also an env name, size totals, the label key sandbox) are checked by the readers and listed in vectors.json.",
+  "type": "object",
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 1, "description": "Always 1. A reader that does not know a higher version refuses it." },
+    "$schema": { "type": "string", "description": "Ignored by readers. Lets an editor find this schema." },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$",
+      "description": "The sandbox name, stored as the label sandbox=<name> and used as the Cube name. Letters, digits, dots, underscores and hyphens, 1 to 63 characters, starting and ending with a letter or digit. Defaults to the name of the folder the spec is in."
+    },
+    "image": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A platform image id from GET /images. Default ubuntu-24.04. Not an OCI reference. Not allowed with template." },
+    "template": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A snapshot id to create the Cube from. Not allowed with image. The setup phase is not run, because the template already holds it." },
+    "extends": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "A local path to a base spec, relative to this file. Maps merge per key and the later file wins, lists and commands replace. Depth 3, no URLs." },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "vcpu": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Virtual CPUs. Default 2." },
+        "ramGb": { "type": "integer", "minimum": 1, "maximum": 128, "description": "RAM in whole GB. Default 4." },
+        "diskGb": { "type": "integer", "minimum": 5, "maximum": 64000, "multipleOf": 5, "description": "Disk in GB, in steps of 5. Default 20." }
+      },
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} }
+    },
+    "region": { "type": "string", "minLength": 1, "maxLength": 64, "description": "A region slug from GET /regions. Checked by the API." },
+    "ttl": {
+      "type": ["string", "null"],
+      "pattern": "^[1-9][0-9]*[smhd]$",
+      "description": "How long the sandbox lives before Krova deletes it: a duration such as 30m, 24h or 7d, from 5m to 30d. null keeps it until you delete it. Default 24h."
+    },
+    "idle": {
+      "type": "object",
+      "required": ["after"],
+      "properties": {
+        "after": { "$ref": "#/$defs/duration", "description": "Idle time before the action, 10m to 7d." },
+        "action": { "enum": ["stop", "delete"], "description": "What Krova does when the sandbox has been idle that long. Default stop." }
+      },
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} }
+    },
+    "labels": {
+      "type": "object",
+      "maxProperties": 30,
+      "propertyNames": { "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$" },
+      "additionalProperties": { "type": "string", "pattern": "^([A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?)?$" },
+      "description": "Cube labels. The API rules apply, and the keys sandbox and sandbox-id are Krova's (they take two of the 32 labels a Cube can have)."
+    },
+    "workdir": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Where the phases run on the Cube. Default ~/work." },
+    "env": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^(?!KROVA_)[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string", "maxLength": 4096 },
+      "description": "Literal environment variables, written over SSH to ~/.krova/env. Never read from your machine. At most 64 variables, 4 KB a value and 32 KB in total. Names may not start with KROVA_."
+    },
+    "setupEnv": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^(?!KROVA_)[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string", "maxLength": 4096 },
+      "description": "Literal variables visible to the setup phase only. They are part of the template hash."
+    },
+    "secrets": {
+      "type": ["array", "object"],
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(?!KROVA_)[A-Za-z_][A-Za-z0-9_]*$" },
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^(?!KROVA_)[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": {
+        "type": ["object", "null"],
+        "properties": {
+          "from": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Where to read the value on your machine: an environment variable name, or file:<path>. Defaults to the secret's own name." },
+          "required": { "type": "boolean", "description": "Default true. A missing required secret stops sandbox up before any API call." },
+          "description": { "type": "string", "maxLength": 1024 },
+          "documentationUrl": { "type": "string", "maxLength": 2048 }
+        },
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} }
+      },
+      "description": "Secret names. The values are read from the machine that runs the tool and sent over SSH to a file on the Cube that only its login user can read (mode 0600). They are never in the spec, the create request, labels or logs."
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "content": { "type": "string", "maxLength": 1048576 },
+          "from": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "A local file to copy, relative to the spec file." },
+          "mode": { "type": "string", "pattern": "^[0-7]{3,4}$", "description": "Octal permissions as a string, such as \"0644\". A string, because YAML reads a bare 0644 as the number 644." },
+          "phase": { "enum": ["setup", "create"], "description": "setup files are baked into the template and hashed. create files are written for each Cube. Default create." }
+        },
+        "oneOf": [{ "required": ["content"] }, { "required": ["from"] }],
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} }
+      }
+    },
+    "setup": { "$ref": "#/$defs/command", "description": "Runs once per template with only setupEnv. It never sees env or secrets." },
+    "create": { "$ref": "#/$defs/command", "description": "Runs once per Cube, after env, secrets and files are written." },
+    "start": { "$ref": "#/$defs/command", "description": "Runs on every sandbox up." },
+    "ready": {
+      "anyOf": [
+        { "$ref": "#/$defs/command" },
+        {
+          "type": "object",
+          "required": ["port"],
+          "properties": { "port": { "$ref": "#/$defs/port" } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["url"],
+          "properties": {
+            "url": { "type": "string", "pattern": "^https?://" },
+            "status": { "type": "integer", "minimum": 100, "maximum": 599 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["run"],
+          "properties": { "run": { "$ref": "#/$defs/command" } },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What sandbox up waits for: a command that exits 0, {port}, {url, status} or {run}. It is retried until it passes or the ready timeout ends. The port and the url are checked from inside the Cube."
+    },
+    "test": { "$ref": "#/$defs/command", "description": "Not run by sandbox up." },
+    "timeouts": {
+      "type": "object",
+      "properties": {
+        "setup": { "$ref": "#/$defs/duration" },
+        "create": { "$ref": "#/$defs/duration" },
+        "start": { "$ref": "#/$defs/duration" },
+        "ready": { "$ref": "#/$defs/duration" },
+        "test": { "$ref": "#/$defs/duration" }
+      },
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "description": "Per phase. Defaults: setup 10m, create 5m, start 5m, ready 2m, test 30m."
+    },
+    "services": {
+      "type": "object",
+      "properties": {
+        "compose": { "type": ["string", "array"], "minLength": 1, "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "run": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "required": ["compose"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "description": "docker compose up -d at create. Needs an image with Docker."
+    },
+    "ports": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": ["integer", "object"],
+        "minimum": 1,
+        "maximum": 65535,
+        "required": ["port"],
+        "properties": {
+          "port": { "$ref": "#/$defs/port" },
+          "label": { "type": "string", "maxLength": 128 },
+          "protocol": { "enum": ["http", "tcp"] },
+          "visibility": { "enum": ["private"], "description": "Only private is accepted until previews ship." }
+        },
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} }
+      },
+      "description": "Ports the app listens on inside the Cube. sandbox status checks them. Nothing is exposed."
+    },
+    "sync": {
+      "type": "object",
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "exclude": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "description": "Copy a local folder to the Cube with krova sync."
+    },
+    "user": false,
+    "network": false,
+    "source": false,
+    "volumes": false,
+    "gpu": false,
+    "dockerfile": false
+  },
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*[smhd]$",
+      "description": "A whole number and a unit: s, m, h or d, such as 30m, 24h or 7d. A bare number is refused."
+    },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "command": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 131072, "description": "Run by /bin/sh -c." },
+        { "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "maxLength": 131072 }, "description": "Run with no shell." },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "minLength": 1, "maxLength": 131072 },
+              { "type": "array", "minItems": 1, "maxItems": 256, "items": { "type": "string", "maxLength": 131072 } }
+            ]
+          },
+          "description": "Named commands that run in parallel."
+        }
+      ]
+    }
+  }
+}

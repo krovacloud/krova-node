@@ -25,6 +25,7 @@ import { CLI_VERSION, versionCommand } from "./commands/version.js";
 import { webhooksCommand } from "./commands/webhooks.js";
 import { whoamiCommand } from "./commands/whoami.js";
 import { parseOutputFormat } from "./lib/output-format.js";
+import { sandboxCommand } from "./commands/sandbox.js";
 
 // cobra-style persistent flags: usable on any command, before or after it.
 // Skips a flag a command already defines locally (e.g. login's own --context).
@@ -92,6 +93,7 @@ export function buildProgram(): Command {
   program.addCommand(versionCommand());
   program.addCommand(updateCommand());
   program.addCommand(completionCommand());
+  program.addCommand(sandboxCommand());
 
   applyGlobals(program);
 

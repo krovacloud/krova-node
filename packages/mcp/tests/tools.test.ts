@@ -137,6 +137,10 @@ describe("tool registry", () => {
       "cube_remove_file",
       "cube_sync", // cube-sync.test.ts
       "cube_docker_host",
+      // Sandboxes from a krova.yaml spec (sandbox-tools.test.ts covers them).
+      "sandbox_up",
+      "sandbox_down",
+      "sandbox_status",
     ].sort();
     assert.deepEqual(TOOLS.map((t) => t.name).sort(), expected);
 

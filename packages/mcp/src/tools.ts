@@ -2,14 +2,17 @@ import { KrovaClient, KrovaError, krovaErrorFrom, type paths } from "@krovacloud
 import { z } from "zod";
 import { CUBE_SSH_TOOLS } from "./cube-tools.js";
 import type { SshSettings } from "./cube-ssh.js";
+import { SANDBOX_TOOLS } from "./sandbox-tools.js";
 
 /** Ambient context threaded into every handler (e.g. the default Space id). */
 export interface ToolContext {
   defaultSpaceId?: string;
-  /** SSH key and limits for the tools that act inside a Cube (`cube_exec` and the file tools). */
+  /** SSH key and limits for the tools that act inside a Cube (`cube_exec` and the file tools, `sandbox_up`). */
   ssh?: SshSettings;
   /** `KROVA_SYNC_ROOT`: the one local folder `cube_sync` may copy from and into. */
   syncRoot?: string | undefined;
+  /** Names of the environment variables `sandbox_up` may read as secrets (`KROVA_SANDBOX_SECRET_ENV`). */
+  sandboxSecretEnv?: string[] | undefined;
 }
 
 /**
@@ -1017,6 +1020,8 @@ export const TOOLS: ToolDef[] = [
   }),
   // Commands and files inside a Cube, over its own SSH (see cube-tools.ts).
   ...CUBE_SSH_TOOLS,
+  // Sandboxes from a krova.yaml spec (see sandbox-tools.ts).
+  ...SANDBOX_TOOLS,
 ];
 
 /** The MCP `content` payload returned by a tool call. */

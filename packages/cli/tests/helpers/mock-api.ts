@@ -53,7 +53,7 @@ export interface CliRun {
  * Run the BUILT CLI entry (the file `npx krova` runs; CI builds before it
  * tests) against `baseUrl`. `stdin` is written to the child and closed.
  */
-export function runCli(baseUrl: string, args: string[], opts: { stdin?: string } = {}): Promise<CliRun> {
+export function runCli(baseUrl: string, args: string[], opts: { stdin?: string; env?: Record<string, string>; cwd?: string } = {}): Promise<CliRun> {
   return startCli(baseUrl, args, opts).done;
 }
 
@@ -61,14 +61,17 @@ export function runCli(baseUrl: string, args: string[], opts: { stdin?: string }
 export function startCli(
   baseUrl: string,
   args: string[],
-  opts: { stdin?: string } = {},
+  opts: { stdin?: string; env?: Record<string, string>; cwd?: string } = {},
 ): { child: ChildProcess; done: Promise<CliRun> } {
   const entry = join(import.meta.dirname, "..", "..", "dist", "index.js");
   const child = spawn(
     process.execPath,
     [entry, ...args, "--api-key", "kro_test", "--space", "space_1", "--base-url", baseUrl],
     // An empty HOME keeps the run away from the developer's saved contexts.
-    { env: { ...process.env, HOME: "/nonexistent-krova-home", KROVA_API_KEY: "" } },
+    {
+      env: { ...process.env, HOME: "/nonexistent-krova-home", KROVA_API_KEY: "", ...opts.env },
+      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+    },
   );
   const done = new Promise<CliRun>((resolve) => {
     let stdout = "";
