@@ -1,13 +1,11 @@
 {
   "compilerOptions": {
     "strict": true,
-    "module": "commonjs",
-    // n8n community nodes use node10-style module resolution (expected by the
-    // n8n-workflow / n8n-core toolchain). TypeScript 6 flags this as the TS5107
-    // deprecation error, so we permit it until the n8n scaffold moves to
-    // node16-style resolution.
-    "moduleResolution": "node",
-    "ignoreDeprecations": "6.0",
+    // TypeScript 7 removed moduleResolution node10 (TS5108). n8n-workflow 3
+    // ships an exports map, so node16 resolves it, and with no "type": "module"
+    // in this package node16 still emits CommonJS for the n8n loader.
+    "module": "node16",
+    "moduleResolution": "node16",
     "target": "es2021",
     "lib": ["es2021", "es2022.error"],
     "declaration": true,
