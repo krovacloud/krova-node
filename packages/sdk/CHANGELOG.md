@@ -20,6 +20,7 @@ Found in a review of the sync engine, which treats the Cube as hostile:
 - A push no longer falls back to a plain directory walk, which ignores `.gitignore` and would list a git-ignored `.env`, when git fails. The walk is used only when there is no git program or the folder is not a repository; any other git error (a repository owned by another user, for example) rejects with a `SyncError`.
 - `delete` is refused when the local folder has no files to send, and when more than `maxDeletes` files would be removed (new option, default 200, `Infinity` turns it off). Both are decided before anything is sent or removed. A file name with a backslash is no longer sent or pulled.
 - `files.list(path, { maxEntries })` reads a directory a batch at a time and stops at `maxEntries`. `dockerHost` needs an alias that starts with `krova-`, and its entry says `ForwardAgent no`.
+- A host key from the API is written into `known_hosts` only when its type is one OpenSSH accepts (`ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, `ssh-rsa`) and its key is a base64 blob (`isValidHostKey`, exported). `@krovacloud/sdk/docker` and the CLI's pinning share the check, so a newline, space, comma or wildcard in either field can no longer add a pin line or widen one.
 
 ### Added
 

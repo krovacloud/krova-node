@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,8 +18,11 @@ import {
   isHostname,
   isUnpinned,
   knownHostsHost,
+  knownHostsPath,
+  type SshInfo,
   validateSSHHost,
   validateSSHUser,
+  writeKnownHosts,
 } from "../src/lib/ssh.js";
 import { mappingConnectTarget } from "../src/lib/output.js";
 import { flattenRows } from "../src/commands/catalog.js";
@@ -139,6 +142,88 @@ test("isUnpinned reports true until that exact host:port has been pinned", () =>
     if (prev === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = prev;
   }
+});
+
+// ── known_hosts pinning ────────────────────────────────────────────────────
+
+const HOST_KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests";
+const sshInfo = (over: Partial<SshInfo> = {}): SshInfo => ({
+  host: "1.2.3.4",
+  port: 2222,
+  user: "root",
+  hostKeys: [{ type: "ssh-ed25519", key: HOST_KEY }],
+  ...over,
+});
+
+/** Run `fn` with an empty XDG config home, so known_hosts is a throwaway file. */
+function withConfigDir<T>(fn: () => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "krova-cli-pin-"));
+  const prev = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = dir;
+  try {
+    return fn();
+  } finally {
+    if (prev === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("writeKnownHosts refuses a host key type with a newline or a second pin", () => {
+  withConfigDir(() => {
+    for (const type of [
+      "ssh-ed25519\n@cert-authority *",
+      "ssh-ed25519,ssh-rsa",
+      "*.example.com",
+      "ssh-dss",
+    ]) {
+      assert.throws(
+        () => writeKnownHosts(sshInfo({ hostKeys: [{ type, key: HOST_KEY }] })),
+        /host key/,
+        type
+      );
+    }
+    assert.equal(existsSync(knownHostsPath()), false, "nothing was written");
+  });
+});
+
+test("writeKnownHosts refuses a key blob with a newline and a second pin line", () => {
+  withConfigDir(() => {
+    const injected = `${HOST_KEY}\n@cert-authority * ssh-ed25519 ${HOST_KEY}`;
+    assert.throws(
+      () => writeKnownHosts(sshInfo({ hostKeys: [{ type: "ssh-ed25519", key: injected }] })),
+      /host key/
+    );
+    assert.equal(existsSync(knownHostsPath()), false, "no pin line was written");
+  });
+});
+
+test("writeKnownHosts refuses a host pattern, a comma list and surrounding space", () => {
+  withConfigDir(() => {
+    for (const host of ["*.example.com", "1.2.3.4,cube.example.com", "1.2.3.4\n", " 1.2.3.4"]) {
+      assert.throws(() => writeKnownHosts(sshInfo({ host })), Error, JSON.stringify(host));
+    }
+    assert.equal(existsSync(knownHostsPath()), false, "nothing was written");
+  });
+});
+
+test("writeKnownHosts pins a normal key as one line per host and replaces a stale pin", () => {
+  withConfigDir(() => {
+    const path = writeKnownHosts(
+      sshInfo({
+        hostKeys: [
+          { type: "ssh-ed25519", key: HOST_KEY },
+          { type: "ecdsa-sha2-nistp256", key: "AAAAE2VjZHNh" },
+        ],
+      })
+    );
+    assert.equal(
+      readFileSync(path, "utf8"),
+      `[1.2.3.4]:2222 ssh-ed25519 ${HOST_KEY}\n[1.2.3.4]:2222 ecdsa-sha2-nistp256 AAAAE2VjZHNh\n`
+    );
+    writeKnownHosts(sshInfo({ hostKeys: [{ type: "ssh-rsa", key: HOST_KEY }] }));
+    assert.equal(readFileSync(path, "utf8"), `[1.2.3.4]:2222 ssh-rsa ${HOST_KEY}\n`);
+  });
 });
 
 test("buildSSHArgs: strict host-key opts, -- before destination, remote cmd appended", () => {
