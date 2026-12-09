@@ -416,7 +416,8 @@
             "description": "What Krova does when the Cube has been idle for idleTimeoutMinutes: \"stop\" powers it off and \"delete\" deletes it.",
             "enum": [
               "stop",
-              "delete"
+              "delete",
+              "pause"
             ],
             "type": "string"
           },
@@ -484,7 +485,9 @@
                   "stopping",
                   "resizing",
                   "moving",
-                  "deleting"
+                  "deleting",
+                  "pausing",
+                  "resuming"
                 ],
                 "type": "string"
               },
@@ -492,7 +495,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the Cube is doing while it is between states, or null when it is at rest. \"creating\" is its first boot, \"starting\" a boot after it has run before, \"stopping\" a power-off, \"resizing\" a live resize with the Cube still running, \"moving\" a move to another server (the Cube can still read running), and \"deleting\" a delete that is running. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. \"stopping\" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it."
+            "description": "What the Cube is doing while it is between states, or null when it is at rest. \"creating\" is its first boot, \"starting\" a boot after it has run before, \"stopping\" a power-off, \"resizing\" a live resize with the Cube still running, \"moving\" a move to another server (the Cube can still read running), and \"deleting\" a delete that is running. \"pausing\" is a pause that is writing the memory of the Cube to disk, and \"resuming\" a resume that is loading it back. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. \"stopping\" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it."
           },
           "publicIpv4": {
             "nullable": true,
@@ -536,6 +539,7 @@
               "booting",
               "running",
               "stopped",
+              "paused",
               "stopping",
               "resizing",
               "error",
@@ -1067,6 +1071,93 @@
         ],
         "type": "object"
       },
+      "Preview": {
+        "description": "A private preview link of a Cube port. The link itself (hostname plus a secret token) is returned once, by the create call, and never again: a preview read shows the hostname and the state but cannot show the token. Anyone who holds the link can open the port until the preview expires or is revoked.",
+        "example": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+          "endReason": null,
+          "endedAt": null,
+          "expiresAt": "2026-01-01T01:00:00Z",
+          "hostname": "3000-abcdefghijklmnopqrst.s03.2sc.dev",
+          "id": "k2m8x5ytq1wz7vbe0pcj4nra",
+          "mode": "view",
+          "port": 3000,
+          "readyAt": "2026-01-01T00:00:20Z",
+          "status": "ready"
+        },
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cubeId": {
+            "type": "string"
+          },
+          "endReason": {
+            "description": "Why it ended: `customer`, `expired`, `cube_deleted`, `cube_moved` (the Cube moved to another space), `revoked` (Krova ended it, for example for a suspended Cube) or `create_failed`.",
+            "nullable": true,
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "Metadata only, shown with the preview. It does not restrict what a visitor can do: a viewer link and a control link are different ports of your own app, not different permissions.",
+            "enum": [
+              "view",
+              "control"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "readyAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "description": "`creating`: the name and the host entry are being made, and the link must not be opened yet. `ready`: the link works. `revoking`: a revoke is in flight and stays so until the host confirms it. `revoked`, `expired`, `failed`: the link no longer works.",
+            "enum": [
+              "creating",
+              "ready",
+              "revoking",
+              "revoked",
+              "expired",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cubeId",
+          "port",
+          "mode",
+          "status",
+          "hostname",
+          "expiresAt",
+          "createdAt",
+          "readyAt",
+          "endedAt",
+          "endReason"
+        ],
+        "type": "object"
+      },
       "PricingPlan": {
         "properties": {
           "includedUsageUsdPerMonth": {
@@ -1184,6 +1275,7 @@
           "id": "zq1l7vb3ndm5k0cx8ahs2ypr",
           "isTemplate": false,
           "kind": "manual",
+          "labels": {},
           "name": "nightly",
           "sizeBytes": 1073741824,
           "sourceCubeId": "tz4a98xxat96iws9zmbrgj3a",
@@ -2708,10 +2800,11 @@
                   },
                   "idleAction": {
                     "default": "stop",
-                    "description": "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it. \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.",
+                    "description": "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it, \"pause\" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. \"pause\" needs idleTimeoutMinutes too, and is not available on the Free plan.",
                     "enum": [
                       "stop",
-                      "delete"
+                      "delete",
+                      "pause"
                     ],
                     "type": "string"
                   },
@@ -3550,10 +3643,11 @@
                     "type": "boolean"
                   },
                   "idleAction": {
-                    "description": "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it. \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.",
+                    "description": "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it, \"pause\" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. \"pause\" needs idleTimeoutMinutes too, and is not available on the Free plan.",
                     "enum": [
                       "stop",
-                      "delete"
+                      "delete",
+                      "pause"
                     ],
                     "type": "string"
                   },
@@ -4371,6 +4465,91 @@
         ]
       }
     },
+    "/spaces/{spaceId}/cubes/{cubeId}/pause": {
+      "post": {
+        "description": "Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: \"cube_paused\"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. Pausing is not available until it is enabled for the platform, and a server that cannot pause refuses. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cube": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Cube"
+                        }
+                      ],
+                      "description": "The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`.",
+                      "nullable": true
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "cube"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Pause queued"
+          },
+          "403": {
+            "description": "The plan cannot pause (`code: \"pause_free_plan\"`), or the Cube is suspended."
+          },
+          "404": {
+            "description": "The Cube was not found, or pausing is not available yet (`code: \"pause_not_available\"`)."
+          },
+          "409": {
+            "description": "The Cube is not running, is already paused (`code: \"already_paused\"`) or being paused (`code: \"pause_in_progress\"`), is being moved to another server, or its server cannot pause (`code: \"pause_not_available\"`)."
+          },
+          "422": {
+            "description": "The Cube has more than 32 GB of RAM (`code: \"pause_ram_too_large\"`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "The Cube's server is holding as much paused memory as it can (`code: \"pause_host_full\"`) or has no disk room for the memory file (`code: \"pause_disk_full\"`). Both are retryable: retry after the `Retry-After` seconds, or power the Cube off."
+          }
+        },
+        "summary": "Pause a running Cube with its memory",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
     "/spaces/{spaceId}/cubes/{cubeId}/power-off": {
       "post": {
         "description": "Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: \"power_off_in_progress\"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off.",
@@ -4498,6 +4677,294 @@
         "summary": "Power off a running Cube",
         "tags": [
           "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/previews": {
+      "get": {
+        "description": "Newest first, at most 200. A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "previews": {
+                      "items": {
+                        "$ref": "#/components/schemas/Preview"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "previews"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Preview list"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "List a Cube's preview links",
+        "tags": [
+          "Previews"
+        ]
+      },
+      "post": {
+        "description": "Makes a private link to one port of the Cube. The link is returned in this response and never again; anyone who holds it can open the port until `expiresAt` or a revoke, so share it as you would a password. Krova does not store the link, not even for an idempotent retry: repeating the request with the same `Idempotency-Key` returns the preview with `link` set to `null` and `linkShownOnce` set to `true`. If you lost the link, revoke the preview and create another. Open it in a browser: the first visit trades the token for a cookie and redirects to the clean address. Do not paste it into a command-line tool or a script, where it lands in shell history and logs. A preview is created in the background: the link works once `status` is `ready` (the `cube.preview.created` webhook, or poll the GET). Opening it earlier can cache a failed lookup for up to 15 minutes. The cookie is `SameSite=Lax`, so a preview page embedded in an iframe on another site will not carry its cookie. `mode` is recorded and returned but does not restrict a visitor. Ports 22, 2019, 2822, 2823 and 2824 are refused, and so is a Cube whose SSH port was changed. A Cube holds at most 25 previews and a space 100; a space can create 30 an hour.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "mode": {
+                    "description": "Metadata shown with the preview. Defaults to `view`.",
+                    "enum": [
+                      "view",
+                      "control"
+                    ],
+                    "type": "string"
+                  },
+                  "port": {
+                    "description": "The Cube port the link opens.",
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "ttlSeconds": {
+                    "description": "How long the link lasts. Defaults to 3600 (one hour); the longest is 7 days.",
+                    "maximum": 604800,
+                    "minimum": 60,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "link": {
+                      "description": "The private link, with its token. Shown once. Open it in a browser once `preview.status` is `ready`. On a replay of an idempotent request it is `null`: the link was in the first response and is never stored.",
+                      "example": "https://3000-abcdefghijklmnopqrst.s03.2sc.dev/?krova_token=Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "linkShownOnce": {
+                      "description": "Present and `true` only on a replay of an idempotent request: the link was already shown, and is not shown again. Revoke the preview and create another if it was lost.",
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "preview": {
+                      "$ref": "#/components/schemas/Preview"
+                    }
+                  },
+                  "required": [
+                    "preview",
+                    "link"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Preview accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Previews are off, the Cube is suspended or has no address, its SSH port was changed, or a cap is reached."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Create a private preview link for a Cube port",
+        "tags": [
+          "Previews"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": {
+      "delete": {
+        "description": "Takes the link away. The host is told first and the call is repeated until the host confirms, so a preview can show `revoking` for a short while. A repeated call answers the same.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "previewId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "preview": {
+                      "$ref": "#/components/schemas/Preview"
+                    }
+                  },
+                  "required": [
+                    "preview"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Revoke started"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Revoke a preview",
+        "tags": [
+          "Previews"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "previewId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "preview": {
+                      "$ref": "#/components/schemas/Preview"
+                    }
+                  },
+                  "required": [
+                    "preview"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The preview"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Get a preview",
+        "tags": [
+          "Previews"
         ]
       }
     },
@@ -4918,6 +5385,91 @@
         "summary": "Restore a Cube from a snapshot",
         "tags": [
           "Snapshots"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/resume": {
+      "post": {
+        "description": "Queues a resume: the Cube's memory is loaded back on the server that paused it and the Cube carries on where it left off. The plan's Running Cubes limit and the credit balance are checked as for a start, and the server must have room for the Cube's CPU and RAM: if it has none, the answer is a retryable 503 `host_full` with a `Retry-After` header, and the Cube stays paused with its memory kept. Resuming bills the 60-second start minimum. If the memory cannot be loaded (its files are gone, or the server's hardware or the disk changed), the Cube ends `stopped` with its disk intact and an Activity line saying so; start it to boot it fresh. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. `operation` reads `resuming` until the Cube is running again; the `cube.resumed` and `cube.running` webhooks follow.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cube": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Cube"
+                        }
+                      ],
+                      "description": "The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`.",
+                      "nullable": true
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "cube"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Resume queued"
+          },
+          "403": {
+            "description": "The plan's Running Cubes limit is reached, or the Cube is suspended."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The Cube is not paused (`code: \"not_paused\"`) or is already being resumed (`code: \"resume_in_progress\"`)."
+          },
+          "422": {
+            "description": "The space does not have enough credits to run it."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "The Cube's server has no room for it right now (`code: \"host_full\"`). Retry after the `Retry-After` seconds; nothing is evicted and the Cube stays paused."
+          }
+        },
+        "summary": "Resume a paused Cube",
+        "tags": [
+          "Cubes"
         ]
       }
     },
@@ -5813,6 +6365,9 @@
                         "cube.created",
                         "cube.running",
                         "cube.stopped",
+                        "cube.paused",
+                        "cube.resumed",
+                        "cube.pause_expiring",
                         "cube.error",
                         "cube.deleted",
                         "cube.expiring",
@@ -5820,6 +6375,9 @@
                         "cube.transfer.started",
                         "cube.transfer.completed",
                         "cube.transfer.failed",
+                        "cube.preview.created",
+                        "cube.preview.revoked",
+                        "cube.preview.expired",
                         "cube.resize.started",
                         "cube.resize.completed",
                         "cube.resize.failed",
@@ -6127,6 +6685,10 @@
     },
     {
       "name": "Domains"
+    },
+    {
+      "description": "Private preview links to a port of a Cube, for browsing. A link carries a secret token and is shown once.",
+      "name": "Previews"
     },
     {
       "name": "TCP mappings"

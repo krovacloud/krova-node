@@ -833,11 +833,11 @@ export interface paths {
                         /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
-                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it. "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too, and is not available on the Free plan.
                          * @default stop
                          * @enum {string}
                          */
-                        idleAction?: "stop" | "delete";
+                        idleAction?: "stop" | "delete" | "pause";
                         /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         /** @description The image to boot, from GET /images. Required unless you send `snapshotId`; sending both is a 400, because a Cube created from a snapshot always boots the snapshot's image. */
@@ -1363,10 +1363,10 @@ export interface paths {
                         /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
-                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it. "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too, and is not available on the Free plan.
                          * @enum {string}
                          */
-                        idleAction?: "stop" | "delete";
+                        idleAction?: "stop" | "delete" | "pause";
                         /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
@@ -1779,6 +1779,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/cubes/{cubeId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause a running Cube with its memory
+         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. Pausing is not available until it is enabled for the platform, and a server that cannot pause refuses. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pause queued */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
+                            success: boolean;
+                        };
+                    };
+                };
+                /** @description The plan cannot pause (`code: "pause_free_plan"`), or the Cube is suspended. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The Cube was not found, or pausing is not available yet (`code: "pause_not_available"`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The Cube is not running, is already paused (`code: "already_paused"`) or being paused (`code: "pause_in_progress"`), is being moved to another server, or its server cannot pause (`code: "pause_not_available"`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The Cube has more than 32 GB of RAM (`code: "pause_ram_too_large"`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: components["responses"]["RateLimited"];
+                /** @description The Cube's server is holding as much paused memory as it can (`code: "pause_host_full"`) or has no disk room for the memory file (`code: "pause_disk_full"`). Both are retryable: retry after the `Retry-After` seconds, or power the Cube off. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/cubes/{cubeId}/power-off": {
         parameters: {
             query?: never;
@@ -1862,6 +1947,191 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/cubes/{cubeId}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a Cube's preview links
+         * @description Newest first, at most 200. A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Preview list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            previews: components["schemas"]["Preview"][];
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Create a private preview link for a Cube port
+         * @description Makes a private link to one port of the Cube. The link is returned in this response and never again; anyone who holds it can open the port until `expiresAt` or a revoke, so share it as you would a password. Krova does not store the link, not even for an idempotent retry: repeating the request with the same `Idempotency-Key` returns the preview with `link` set to `null` and `linkShownOnce` set to `true`. If you lost the link, revoke the preview and create another. Open it in a browser: the first visit trades the token for a cookie and redirects to the clean address. Do not paste it into a command-line tool or a script, where it lands in shell history and logs. A preview is created in the background: the link works once `status` is `ready` (the `cube.preview.created` webhook, or poll the GET). Opening it earlier can cache a failed lookup for up to 15 minutes. The cookie is `SameSite=Lax`, so a preview page embedded in an iframe on another site will not carry its cookie. `mode` is recorded and returned but does not restrict a visitor. Ports 22, 2019, 2822, 2823 and 2824 are refused, and so is a Cube whose SSH port was changed. A Cube holds at most 25 previews and a space 100; a space can create 30 an hour.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Metadata shown with the preview. Defaults to `view`.
+                         * @enum {string}
+                         */
+                        mode?: "view" | "control";
+                        /** @description The Cube port the link opens. */
+                        port: number;
+                        /** @description How long the link lasts. Defaults to 3600 (one hour); the longest is 7 days. */
+                        ttlSeconds?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Preview accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description The private link, with its token. Shown once. Open it in a browser once `preview.status` is `ready`. On a replay of an idempotent request it is `null`: the link was in the first response and is never stored.
+                             * @example https://3000-abcdefghijklmnopqrst.s03.2sc.dev/?krova_token=Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE
+                             */
+                            link: string | null;
+                            /**
+                             * @description Present and `true` only on a replay of an idempotent request: the link was already shown, and is not shown again. Revoke the preview and create another if it was lost.
+                             * @example true
+                             */
+                            linkShownOnce?: boolean;
+                            preview: components["schemas"]["Preview"];
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                404: components["responses"]["NotFound"];
+                /** @description Previews are off, the Cube is suspended or has no address, its SSH port was changed, or a cap is reached. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: components["responses"]["IdempotencyKeyReused"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a preview */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                    previewId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The preview */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            preview: components["schemas"]["Preview"];
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a preview
+         * @description Takes the link away. The host is told first and the call is repeated until the host confirms, so a preview can show `revoking` for a short while. A repeated call answers the same.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                    previewId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Revoke started */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            preview: components["schemas"]["Preview"];
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2095,6 +2365,85 @@ export interface paths {
                     };
                 };
                 429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/cubes/{cubeId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a paused Cube
+         * @description Queues a resume: the Cube's memory is loaded back on the server that paused it and the Cube carries on where it left off. The plan's Running Cubes limit and the credit balance are checked as for a start, and the server must have room for the Cube's CPU and RAM: if it has none, the answer is a retryable 503 `host_full` with a `Retry-After` header, and the Cube stays paused with its memory kept. Resuming bills the 60-second start minimum. If the memory cannot be loaded (its files are gone, or the server's hardware or the disk changed), the Cube ends `stopped` with its disk intact and an Activity line saying so; start it to boot it fresh. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. `operation` reads `resuming` until the Cube is running again; the `cube.resumed` and `cube.running` webhooks follow.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Resume queued */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`. */
+                            cube: components["schemas"]["Cube"] | null;
+                            success: boolean;
+                        };
+                    };
+                };
+                /** @description The plan's Running Cubes limit is reached, or the Cube is suspended. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+                /** @description The Cube is not paused (`code: "not_paused"`) or is already being resumed (`code: "resume_in_progress"`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The space does not have enough credits to run it. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: components["responses"]["RateLimited"];
+                /** @description The Cube's server has no room for it right now (`code: "host_full"`). Retry after the `Retry-After` seconds; nothing is evicted and the Cube stays paused. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -2712,7 +3061,7 @@ export interface paths {
                     "application/json": {
                         /** @description Optional label. Trimmed; an empty or non-string value is stored as null. */
                         description?: string;
-                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed")[];
+                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.paused" | "cube.resumed" | "cube.pause_expiring" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.preview.created" | "cube.preview.revoked" | "cube.preview.expired" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed")[];
                         /** Format: uri */
                         url: string;
                     };
@@ -3015,7 +3364,7 @@ export interface components {
              * @description What Krova does when the Cube has been idle for idleTimeoutMinutes: "stop" powers it off and "delete" deletes it.
              * @enum {string}
              */
-            idleAction: "stop" | "delete";
+            idleAction: "stop" | "delete" | "pause";
             /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". */
             idleTimeoutMinutes: number | null;
             image: string;
@@ -3035,8 +3384,8 @@ export interface components {
                 message: string;
             } | null;
             name: string;
-            /** @description What the Cube is doing while it is between states, or null when it is at rest. "creating" is its first boot, "starting" a boot after it has run before, "stopping" a power-off, "resizing" a live resize with the Cube still running, "moving" a move to another server (the Cube can still read running), and "deleting" a delete that is running. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. "stopping" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it. */
-            operation: ("creating" | "starting" | "stopping" | "resizing" | "moving" | "deleting") | null;
+            /** @description What the Cube is doing while it is between states, or null when it is at rest. "creating" is its first boot, "starting" a boot after it has run before, "stopping" a power-off, "resizing" a live resize with the Cube still running, "moving" a move to another server (the Cube can still read running), and "deleting" a delete that is running. "pausing" is a pause that is writing the memory of the Cube to disk, and "resuming" a resume that is loading it back. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. "stopping" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it. */
+            operation: ("creating" | "starting" | "stopping" | "resizing" | "moving" | "deleting" | "pausing" | "resuming") | null;
             publicIpv4: string | null;
             resources: {
                 diskGb: number;
@@ -3050,7 +3399,7 @@ export interface components {
             /** @description The account to SSH in as: `ubuntu` or `debian` on Cubes created from images that ship a default user, `root` on Cubes created before that change or imported from an archive that has none. The same value on create, GET and GET .../ssh (`user`). Recorded while the Cube provisions; the create response reports the image's default user, which is what the recorded value will be. */
             sshUser: string;
             /** @enum {string} */
-            state: "pending" | "booting" | "running" | "stopped" | "stopping" | "resizing" | "error" | "deleted";
+            state: "pending" | "booting" | "running" | "stopped" | "paused" | "stopping" | "resizing" | "error" | "deleted";
             /** @description Per-cube opt-in flag. When true, customer-initiated destroy paths return 409 with `error.code = "termination_protected"`. Power-off, wake, restart, restore, network-reset, and snapshot ops are NOT termination and remain allowed. Default false. */
             terminationProtection: boolean;
             /**
@@ -3247,6 +3596,48 @@ export interface components {
             total: number;
             totalPages: number;
         };
+        /**
+         * @description A private preview link of a Cube port. The link itself (hostname plus a secret token) is returned once, by the create call, and never again: a preview read shows the hostname and the state but cannot show the token. Anyone who holds the link can open the port until the preview expires or is revoked.
+         * @example {
+         *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "cubeId": "tz4a98xxat96iws9zmbrgj3a",
+         *       "endReason": null,
+         *       "endedAt": null,
+         *       "expiresAt": "2026-01-01T01:00:00Z",
+         *       "hostname": "3000-abcdefghijklmnopqrst.s03.2sc.dev",
+         *       "id": "k2m8x5ytq1wz7vbe0pcj4nra",
+         *       "mode": "view",
+         *       "port": 3000,
+         *       "readyAt": "2026-01-01T00:00:20Z",
+         *       "status": "ready"
+         *     }
+         */
+        Preview: {
+            /** Format: date-time */
+            createdAt: string;
+            cubeId: string;
+            /** @description Why it ended: `customer`, `expired`, `cube_deleted`, `cube_moved` (the Cube moved to another space), `revoked` (Krova ended it, for example for a suspended Cube) or `create_failed`. */
+            endReason: string | null;
+            /** Format: date-time */
+            endedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            hostname: string;
+            id: string;
+            /**
+             * @description Metadata only, shown with the preview. It does not restrict what a visitor can do: a viewer link and a control link are different ports of your own app, not different permissions.
+             * @enum {string}
+             */
+            mode: "view" | "control";
+            port: number;
+            /** Format: date-time */
+            readyAt: string | null;
+            /**
+             * @description `creating`: the name and the host entry are being made, and the link must not be opened yet. `ready`: the link works. `revoking`: a revoke is in flight and stays so until the host confirms it. `revoked`, `expired`, `failed`: the link no longer works.
+             * @enum {string}
+             */
+            status: "creating" | "ready" | "revoking" | "revoked" | "expired" | "failed";
+        };
         PricingPlan: {
             /** @description The monthly usage credit in USD. 0 on Free, which has a one-time welcome credit instead. It does not roll over. */
             includedUsageUsdPerMonth: number;
@@ -3290,6 +3681,7 @@ export interface components {
          *       "id": "zq1l7vb3ndm5k0cx8ahs2ypr",
          *       "isTemplate": false,
          *       "kind": "manual",
+         *       "labels": {},
          *       "name": "nightly",
          *       "sizeBytes": 1073741824,
          *       "sourceCubeId": "tz4a98xxat96iws9zmbrgj3a",
