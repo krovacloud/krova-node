@@ -18,6 +18,7 @@ Found in a review that treats the Cube as hostile:
 - `--exclude` is checked before anything connects: at most 64 patterns, 256 characters each, 4096 in all, and 8 `**` in one pattern.
 - A push stops with an error when git fails for a reason other than "no git" or "not a repository" (a repository owned by another user, for example), instead of listing every file and sending a git-ignored `.env`.
 - `krova docker-context --add-include` writes `~/.ssh/config` through a temporary file and a rename (a link is followed to the real file and kept, the mode is kept), and an `Include` line inside a `Host` or `Match` block no longer counts as already present.
+- The host keys from the API are checked before they are pinned in `~/.config/krova/known_hosts`: the type must be `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521` or `ssh-rsa`, the key a base64 blob, and the host one plain token. A newline, space, comma or wildcard is refused and nothing is written, so a hostile API response can no longer add a `@cert-authority` or wildcard pin line that every later Cube connection would trust.
 
 ### Added
 

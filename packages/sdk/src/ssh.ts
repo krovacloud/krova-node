@@ -83,6 +83,32 @@ export interface HostKey {
   key: string;
 }
 
+/** The host-key algorithms known_hosts may pin, as OpenSSH names them. */
+const HOST_KEY_TYPES: ReadonlySet<string> = new Set([
+  "ssh-ed25519",
+  "ecdsa-sha2-nistp256",
+  "ecdsa-sha2-nistp384",
+  "ecdsa-sha2-nistp521",
+  "ssh-rsa",
+]);
+
+/** A base64 key blob: no whitespace, newline, comma or host-pattern character. */
+const HOST_KEY_BLOB = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * True when a host key from the API can be written into known_hosts as one
+ * `<type> <base64>` pin: an accepted OpenSSH type and a base64 blob. A newline,
+ * space, comma or wildcard in either field could add a line or widen the pin.
+ */
+export function isValidHostKey(entry: HostKey): boolean {
+  return (
+    typeof entry?.type === "string" &&
+    typeof entry?.key === "string" &&
+    HOST_KEY_TYPES.has(entry.type) &&
+    HOST_KEY_BLOB.test(entry.key)
+  );
+}
+
 /** Base class for every error this module throws on its own. */
 export class SshError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -258,7 +284,7 @@ export function hostKeyMatches(presented: Uint8Array, pinned: readonly HostKey[]
   if (presented.length === 0) return false;
   const blob = Buffer.from(presented);
   for (const entry of pinned) {
-    if (typeof entry.key !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(entry.key)) continue;
+    if (typeof entry.key !== "string" || !HOST_KEY_BLOB.test(entry.key)) continue;
     const decoded = Buffer.from(entry.key, "base64");
     if (decoded.length > 0 && decoded.equals(blob)) return true;
   }

@@ -33,7 +33,7 @@
  */
 import { isIP } from "node:net";
 import type { CubeSshInfo } from "./client.js";
-import { type CubeSshSource, SshError } from "./ssh.js";
+import { type CubeSshSource, isValidHostKey, SshError } from "./ssh.js";
 
 export interface DockerHostOptions {
   /** Where the `known_hosts` text is going to be saved. The config entry points at it. */
@@ -63,8 +63,6 @@ const ALIAS = /^krova-[a-z0-9][a-z0-9-]{0,56}$/;
 const DNS_NAME =
   /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
-const KEY_TYPE = /^[a-z0-9][a-z0-9@.-]{0,63}$/;
-const KEY_BLOB = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** A path that goes between double quotes in ssh_config: no quote, backslash, `%`, or control character. */
 function assertConfigPath(label: string, path: unknown): asserts path is string {
@@ -127,7 +125,7 @@ export function buildDockerHost(
   const field = info.port === 22 ? host : `[${host}]:${info.port}`;
   const knownHosts = info.hostKeys
     .map((k) => {
-      if (!KEY_TYPE.test(k.type) || !KEY_BLOB.test(k.key)) {
+      if (!isValidHostKey(k)) {
         throw new SshError("The Cube's host key is not in the expected form.");
       }
       return `${field} ${k.type} ${k.key}\n`;

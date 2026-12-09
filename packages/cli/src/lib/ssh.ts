@@ -2,13 +2,15 @@
 // Ports the Go CLI's option-injection guards and known_hosts pinning verbatim.
 
 import { spawn } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
 
 import { constants as osConstants } from "node:os";
 
 import type { Command } from "commander";
+
+import { isValidHostKey } from "@krovacloud/sdk/ssh";
 
 import { rawRequest } from "./client.js";
 import { configDir } from "./config.js";
@@ -113,11 +115,29 @@ export function isUnpinned(host: string, port: number): boolean {
 }
 
 /** Pin the cube's host keys to ~/.config/krova/known_hosts (0600), pruning any
- *  stale line for the same host:port (rebuilt cubes can reuse an IP+DNAT port). */
+ *  stale line for the same host:port (rebuilt cubes can reuse an IP+DNAT port).
+ *  The host and every key are checked first, so a hostile API response can
+ *  never add a line or widen the pin; nothing is written when a check fails. */
 export function writeKnownHosts(info: SshInfo): string {
   const path = knownHostsPath();
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  // The host is written as one known_hosts token: validate the exact string,
+  // never a trimmed copy (the field may not carry a pattern, comma or space).
+  if (info.host !== info.host.trim()) throw new Error("invalid ssh host");
+  validateSSHHost(info.host);
+  if (!Number.isInteger(info.port) || info.port < 0 || info.port > 65535) {
+    throw new Error("invalid ssh port");
+  }
   const field = knownHostsHost(info.host, info.port);
+  const pins = info.hostKeys.map((k) => {
+    if (!isValidHostKey(k)) {
+      throw new Error(
+        "the server returned a host key that is not an accepted key type and base64 blob"
+      );
+    }
+    return `${field} ${k.type} ${k.key}`;
+  });
+
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
   let existing = "";
   try {
@@ -128,12 +148,9 @@ export function writeKnownHosts(info: SshInfo): string {
   const kept = existing
     .split("\n")
     .filter((line) => line.trim() && line.split(/\s+/)[0] !== field);
-  writeFileSync(path, kept.length ? `${kept.join("\n")}\n` : "", { mode: 0o600 });
+  const lines = [...kept, ...pins];
+  writeFileSync(path, lines.length ? `${lines.join("\n")}\n` : "", { mode: 0o600 });
   chmodSync(path, 0o600);
-
-  for (const k of info.hostKeys) {
-    appendFileSync(path, `${field} ${k.type} ${k.key}\n`);
-  }
   return path;
 }
 

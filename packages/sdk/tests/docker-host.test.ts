@@ -81,9 +81,27 @@ describe("buildDockerHost", () => {
       ["port too big", { port: 70000 }],
       ["bad key blob", { hostKeys: [{ type: "ssh-ed25519", key: "AAA\nBBB" }] }],
       ["bad key type", { hostKeys: [{ type: "ssh-ed25519 x", key: KEY }] }],
+      ["wildcard key", { hostKeys: [{ type: "ssh-ed25519", key: "*" }] }],
+      ["comma in key", { hostKeys: [{ type: "ssh-ed25519", key: `${KEY},ssh-rsa` }] }],
+      ["unknown key type", { hostKeys: [{ type: "ssh-dss", key: KEY }] }],
     ];
     for (const [label, patch] of bad) {
       assert.throws(() => buildDockerHost({ ...info, ...patch }, "cube_abc", base), Error, label);
+    }
+  });
+
+  test("only the OpenSSH host-key types are accepted", () => {
+    for (const type of [
+      "ssh-ed25519",
+      "ecdsa-sha2-nistp256",
+      "ecdsa-sha2-nistp384",
+      "ecdsa-sha2-nistp521",
+      "ssh-rsa",
+    ]) {
+      assert.doesNotThrow(
+        () => buildDockerHost({ ...info, hostKeys: [{ type, key: KEY }] }, "cube_abc", base),
+        type,
+      );
     }
   });
 
