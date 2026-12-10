@@ -4,14 +4,27 @@ import { NodeOperationError } from 'n8n-workflow';
 const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
 /**
+ * The key as header text: a string as it is, a finite number or a bigint as its
+ * digits (an expression such as `={{ $json.orderId }}` hands over a number, and
+ * that was sent before this check existed). Anything else, an object, an array or
+ * a boolean, is not a key and gives `null`.
+ */
+function idempotencyKeyText(key: unknown): string | null {
+	if (typeof key === 'string') return key;
+	if ((typeof key === 'number' && Number.isFinite(key)) || typeof key === 'bigint') return String(key);
+	return null;
+}
+
+/**
  * Why an Idempotency Key may not be sent, or `null` when it may. The API ignores
  * a key that is empty or longer than 255 characters (after trimming) without an
  * error, so the action would run with no dedupe. The same rule as
  * `idempotencyParams` in @krovacloud/sdk, which this package does not depend on.
  */
 export function checkIdempotencyKey(key: unknown): string | null {
-	if (typeof key !== 'string') return 'Idempotency Key must be text.';
-	const length = key.trim().length;
+	const text = idempotencyKeyText(key);
+	if (text === null) return 'Idempotency Key must be text or a number.';
+	const length = text.trim().length;
 	if (length >= 1 && length <= MAX_IDEMPOTENCY_KEY_LENGTH) return null;
 	return `Idempotency Key must be 1 to ${MAX_IDEMPOTENCY_KEY_LENGTH} characters (got ${length}): the API ignores any other key and the action would run with no dedupe.`;
 }
@@ -25,6 +38,8 @@ export async function idempotencyKeyPreSend(
 	if (key === undefined) return requestOptions;
 	const problem = checkIdempotencyKey(key);
 	if (problem) throw new NodeOperationError(this.getNode(), problem);
+	// A number or bigint goes out as its text, as the header always was.
+	requestOptions.headers = { ...requestOptions.headers, 'Idempotency-Key': idempotencyKeyText(key) as string };
 	return requestOptions;
 }
 

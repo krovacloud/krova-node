@@ -542,7 +542,7 @@ function pauseResumeCmd(kind: "pause" | "resume"): Command {
       if (!rt.json) process.stdout.write(`${verb} cube ${id}\n`);
       // The API claims the Cube before it answers, so a Cube that is back where it started after
       // that has refused the action: a failed pause reads `running` again (or `stopped` when it
-      // keeps failing), a refused resume `paused` again. Before the claim shows, `running` or
+      // never finishes and is force-stopped), a refused resume `paused` again. Before the claim shows, `running` or
       // `paused` is just where the Cube still is, so the failure counts only once the Cube was seen
       // doing the action (the answer's own `operation`, or a look).
       const operation = pausing ? "pausing" : "resuming";
@@ -552,7 +552,7 @@ function pauseResumeCmd(kind: "pause" | "resume"): Command {
         message: (state) =>
           pausing
             ? state === "stopped"
-              ? `the pause did not happen: cube ${cubeRef} ended stopped (a pause that keeps failing powers the Cube off, its disk is kept)`
+              ? `the pause did not happen: cube ${cubeRef} ended stopped (Krova stops a pause that never finishes; its disk is kept)`
               : `the pause did not happen: cube ${cubeRef} is running again (the pause failed and the Cube was left running; try again)`
             : `the resume did not happen: cube ${cubeRef} is paused again (its memory is kept; try again)`,
         seen: answer.cube?.operation === operation,

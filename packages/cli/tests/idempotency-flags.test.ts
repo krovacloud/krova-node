@@ -70,6 +70,14 @@ test("an --idempotency-key over 255 characters fails before any request, since t
   assert.equal(ok.code, 0, ok.stderr);
 });
 
+test("a whitespace-only --idempotency-key fails before any request", async () => {
+  calls = [];
+  const run = await runCli(api.baseUrl, ["cubes", "pause", "web", "--idempotency-key", "   "]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /idempotencyKey must be 1 to 255 characters \(got 0\)/);
+  assert.deepEqual(calls, []);
+});
+
 test("`tcp add` without the new flags sends neither a label nor a key", async () => {
   calls = [];
   const run = await runCli(api.baseUrl, ["tcp", "add", "web", "--port", "5432", "--whitelist", "10.0.0.0/8"]);

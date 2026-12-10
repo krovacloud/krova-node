@@ -66,7 +66,7 @@ test('checkIdempotencyKey accepts 1 to 255 characters and refuses the rest', () 
 	assert.match(checkIdempotencyKey('k'.repeat(256)), /Idempotency Key must be 1 to 255 characters \(got 256\)/);
 	assert.match(checkIdempotencyKey(''), /1 to 255 characters \(got 0\)/);
 	assert.match(checkIdempotencyKey('   '), /1 to 255 characters \(got 0\)/);
-	assert.match(checkIdempotencyKey(5), /must be text/);
+	assert.match(checkIdempotencyKey({}), /must be text or a number/);
 });
 
 test('a key of 255 characters goes out as the Idempotency-Key header', async () => {
@@ -79,6 +79,19 @@ test('a key over 255 characters stops the node before the request, with a clear 
 		send({ ...cube, cubeActionOptions: { idempotencyKey: 'k'.repeat(256) } }),
 		/Idempotency Key must be 1 to 255 characters \(got 256\)/,
 	);
+});
+
+test('a numeric key, as ={{ $json.orderId }} hands over, is sent as its text', async () => {
+	assert.equal(checkIdempotencyKey(12345), null);
+	assert.equal(checkIdempotencyKey(12345n), null);
+	const options = await send({ ...cube, cubeActionOptions: { idempotencyKey: 12345 } });
+	assert.equal(options.headers['Idempotency-Key'], '12345');
+});
+
+test('an object, an array or a boolean is still refused as a key', () => {
+	for (const key of [{ a: 1 }, ['k'], true, false, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+		assert.match(checkIdempotencyKey(key), /must be text or a number/, String(key));
+	}
 });
 
 test('an empty key stops the node too, since the API would ignore it', async () => {

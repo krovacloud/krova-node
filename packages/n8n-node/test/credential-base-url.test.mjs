@@ -86,6 +86,16 @@ test('authenticate lets a cleartext base URL through when the credential allows 
 	assert.equal(loopback.headers['X-API-KEY'], 'kro_x');
 });
 
+test('a missing API key sends an empty header, never the text "undefined"', async () => {
+	const cred = new KrovaApi();
+	for (const apiKey of [undefined, null]) {
+		const out = await cred.authenticate({ apiKey, baseUrl: 'https://krova.cloud/api/v1' }, { url: '/space' });
+		assert.equal(out.headers['X-API-KEY'], '', String(apiKey));
+	}
+	const real = await cred.authenticate({ apiKey: 'kro_real', baseUrl: 'https://krova.cloud/api/v1' }, { url: '/space' });
+	assert.equal(real.headers['X-API-KEY'], 'kro_real');
+});
+
 test('a blank base URL is not checked here, and a credential saved before the switch existed is checked', async () => {
 	const cred = new KrovaApi();
 	const blank = await cred.authenticate({ apiKey: 'kro_x', baseUrl: '  ' }, { url: '/space' });

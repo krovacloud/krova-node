@@ -48,7 +48,7 @@ export class KrovaApi implements ICredentialType {
 	authenticate: IAuthenticate = async (credentials, requestOptions) => {
 		const baseUrl = typeof credentials.baseUrl === 'string' ? credentials.baseUrl : '';
 		if (baseUrl.trim() !== '') assertSafeBaseUrl(baseUrl, credentials.allowInsecureBaseUrl === true);
-		requestOptions.headers = { ...requestOptions.headers, 'X-API-KEY': String(credentials.apiKey) };
+		requestOptions.headers = { ...requestOptions.headers, 'X-API-KEY': String(credentials.apiKey ?? '') };
 		return requestOptions;
 	};
 
