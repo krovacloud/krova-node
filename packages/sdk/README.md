@@ -10,7 +10,7 @@ The official TypeScript SDK for the [Krova Cloud](https://krova.cloud) API — a
 ## Highlights
 
 - **Fully typed** — request bodies, responses, and path params are generated from the Krova Cloud OpenAPI spec via [`openapi-typescript`](https://github.com/openapi-ts/openapi-typescript) + [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch).
-- **Ergonomic helpers** — `client.cubes`, `domains`, `snapshots`, `tcpMappings`, `imports`, `backups`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
+- **Ergonomic helpers** — `client.cubes`, `domains`, `previews`, `snapshots`, `tcpMappings`, `imports`, `backups`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
 - **Full escape hatch** — `client.raw` exposes the underlying typed client for every operation in the bundled OpenAPI spec (Domains, TCP mappings, Snapshots, Backups, Imports, Webhooks, and more).
 - **Zero-config resilience** — automatic retries on `429` / `503`, honoring `Retry-After`.
 - **ESM + CJS** — ships both, with bundled `.d.ts` declarations. No runtime dependencies beyond `openapi-fetch`.
@@ -137,6 +137,8 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `delete` | `(spaceId, cubeId)` | enqueues deletion |
 | `powerOff` | `(spaceId, cubeId)` | enqueues a power-off |
 | `wake` | `(spaceId, cubeId)` | enqueues a start |
+| `pause` | `(spaceId, cubeId, opts?)` | enqueues a pause with the Cube's memory and resolves to `{ success, cube }`. The Cube's CPU and RAM are freed and it is billed for storage only; `state` becomes `"paused"` once the job ends (`operation` reads `"pausing"` meanwhile). Refused with `403` on the Free plan, `404` while the platform has pausing off, `409` unless the Cube is running, `422` over 32 GB of RAM, and a retryable `503` when the server has no room. `opts.idempotencyKey` makes retries safe |
+| `resume` | `(spaceId, cubeId, opts?)` | enqueues a resume of a paused Cube and resolves to `{ success, cube }`; the Cube carries on with its processes and memory intact, and open connections reset. `409` when the Cube is not paused, a retryable `503` with `Retry-After` when the server has no room (the Cube stays paused). `opts.idempotencyKey` makes retries safe |
 | `ssh` | `(spaceId, cubeId)` | the Cube's SSH connection info — `host` is its stable SSH hostname (falls back to the server's public IPv4 with no DNS record yet), plus `port`, `user`, `hostKeys` |
 | `restore` | `(spaceId, cubeId, snapshotId)` | enqueues a restore — replaces the Cube's disk from a snapshot |
 
@@ -189,6 +191,10 @@ await krova.cubes.setTerminationProtection("space_123", cube.id, false);
 // lifecycle — powerOff, wake, delete are asynchronous (enqueued)
 await krova.cubes.powerOff("space_123", cube.id);
 await krova.cubes.wake("space_123", cube.id);
+// Pause with the memory, then pick up where it left off. A paused Cube is billed for storage only;
+// follow it with get() until state is "paused", or use the cube.paused webhook.
+await krova.cubes.pause("space_123", cube.id);
+await krova.cubes.resume("space_123", cube.id);
 // Cold restart: reboots against the host's current kernel, preserving the disk.
 // The only way to pick up a refreshed guest kernel — a `reboot` run INSIDE the
 // Cube cannot, because the kernel is supplied by the host, and it reports no
@@ -203,7 +209,7 @@ The `Cube` type is exported for your own signatures:
 import type { Cube } from "@krovacloud/sdk";
 // {
 //   id: string; name: string;
-//   state: "pending" | "booting" | "running" | "stopped" | "stopping" | "resizing" | "error" | "deleted";
+//   state: "pending" | "booting" | "running" | "stopped" | "paused" | "stopping" | "resizing" | "error" | "deleted";
 //   publicIpv4: string | null;
 //   resources: { vcpu: number; ramGb: number; diskGb: number };
 //   image: string; costPerHour: number;
@@ -216,7 +222,7 @@ import type { Cube } from "@krovacloud/sdk";
 //   deleteAfter: number | null;           // minutes the deadline was set to; read deleteAt for the deadline
 //   deleteAt: string | null;              // when Krova deletes the Cube; null = no deadline
 //   deleteWhenStopped: boolean;
-//   idleAction: "stop" | "delete";
+//   idleAction: "stop" | "delete" | "pause";
 //   autoSnapshots: boolean;
 //   backupOnDelete: boolean;
 //   labels: Record<string, string>;
@@ -292,6 +298,24 @@ await krova.tcpMappings.delete("space_123", "cube_123", mapping.id);
 ```
 
 A TCP mapping forwards UDP as well as TCP on its host port unless you send `udpEnabled: false`. The allow-list, when you send one, applies to both protocols. Leave `whitelistedIps` out and the port is open to the internet.
+
+### Previews: a private link to a Cube port
+
+`previews.create` makes a private link to one port of a Cube. The link (hostname plus a secret token) is returned once, in this response, and Krova never stores it: anyone who holds it can open the port until `preview.expiresAt` or a revoke, so share it like a password. Open it only once `preview.status` is `"ready"`.
+
+```ts
+const { preview, link } = await krova.previews.create(
+  "space_123",
+  "cube_123",
+  { port: 3000, ttlSeconds: 3600 }, // ttlSeconds is 60 to 604800 and defaults to 3600; mode is "view" (default) or "control", metadata only
+  { idempotencyKey: "preview-web-1" }, // a replay returns link: null and linkShownOnce: true
+);
+console.log(link); // shown once
+
+const ready = await krova.previews.get("space_123", "cube_123", preview.id); // status: creating, ready, revoking, revoked, expired or failed
+const all = await krova.previews.list("space_123", "cube_123");              // newest first, at most 200, never with a link
+await krova.previews.delete("space_123", "cube_123", preview.id);            // revoke; the result can read "revoking" for a short while
+```
 
 `Domain`, `Snapshot`, and `TcpMapping` are exported for your own signatures. The other response and request shapes are in the generated spec types: for example `components["schemas"]["Webhook"]` and `components["schemas"]["WebhookDelivery"]` (`WebhookWithSecret` and `CreateWebhookInput` are not exported by name).
 
@@ -393,7 +417,7 @@ await krova.webhooks.delete("space_123", endpoint.id);
 
 ### `client.raw` — every endpoint
 
-The helpers cover Cubes, the catalog, domains, snapshots, TCP mappings, imports, backups, and webhooks. When you would rather handle the error yourself than catch an exception, use `client.raw`, the fully typed [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch) client. It returns `{ data, error, response }` and **never throws**:
+The helpers cover Cubes, the catalog, domains, previews, snapshots, TCP mappings, imports, backups, and webhooks. When you would rather handle the error yourself than catch an exception, use `client.raw`, the fully typed [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch) client. It returns `{ data, error, response }` and **never throws**:
 
 ```ts
 const { data, error } = await krova.raw.GET("/spaces/{spaceId}/cubes/{cubeId}", {
