@@ -60,7 +60,28 @@ export function optionFromCli(cmd: Command, key: string): string | undefined {
   return undefined;
 }
 
-export interface WaitOptions<T extends { state: string }> {
+/** A Cube as the wait helper reads it: `operation` is what it is doing, when the server says. */
+interface WaitCube {
+  state: string;
+  operation?: string | null;
+}
+
+/**
+ * States that end the wait with an error, but only once the Cube has been seen doing `operation`.
+ * A failed pause puts the Cube back to `running`, which is also what it reads before the pause
+ * begins, so `running` alone proves nothing: it counts only after a look (or the action's own
+ * answer, `seen`) showed the Cube pausing. A server that does not report `operation` never arms it.
+ */
+export interface InFlightFailure {
+  operation: string;
+  states: readonly string[];
+  /** The error text for the state the Cube landed in. */
+  message: (state: string) => string;
+  /** The action's own answer already showed the Cube doing `operation`. */
+  seen?: boolean;
+}
+
+export interface WaitOptions<T extends WaitCube> {
   /** What the user typed, for messages. */
   cubeRef: string;
   target: string;
@@ -71,6 +92,8 @@ export interface WaitOptions<T extends { state: string }> {
    * there instead of running out the timeout.
    */
   deadEnds?: readonly string[];
+  /** States that mean the action failed once the Cube was seen doing it: see {@link InFlightFailure}. */
+  failure?: InFlightFailure;
   /** One look at the Cube. */
   get: () => Promise<T>;
   intervalMs?: number;
@@ -91,9 +114,10 @@ function transient(err: unknown): boolean {
  * Rejects with a one-line message on a timeout, or when the Cube lands in
  * `error` or `deleted` (unless that is the state asked for).
  */
-export async function waitForCubeState<T extends { state: string }>(
+export async function waitForCubeState<T extends WaitCube>(
   o: WaitOptions<T>
 ): Promise<T> {
+  let inFlightSeen = o.failure?.seen === true;
   const interval = o.intervalMs ?? WAIT_POLL_MS;
   const sleep = o.sleep ?? realSleep;
   const now = o.now ?? Date.now;
@@ -113,6 +137,10 @@ export async function waitForCubeState<T extends { state: string }>(
       last = cube.state;
       o.onPoll?.(last, Math.floor((now() - start) / 1000));
       if (last === o.target) return cube;
+      if (o.failure) {
+        if (cube.operation === o.failure.operation) inFlightSeen = true;
+        else if (inFlightSeen && o.failure.states.includes(last)) throw new Error(o.failure.message(last));
+      }
       if (DEAD_ENDS.has(last) || o.deadEnds?.includes(last)) {
         throw new Error(
           `cube ${o.cubeRef} is in the "${last}" state, so it will not become ${o.target}`
