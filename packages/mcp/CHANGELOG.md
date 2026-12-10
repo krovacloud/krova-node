@@ -52,6 +52,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- README: the `KROVA_SSH_KEY_FILE` row said the server hides "those eight tools" and left out `sandbox_prune`; it now names all nine. The other counts (66 tools, 57 without a key, 65 without `KROVA_SYNC_ROOT`, 26 read-only, 20 destructive, 14 with `idempotencyKey`) were checked against the registry and are right; a test now keeps the first three and the read-only and destructive lists in step.
 - The `pause_cube` description said the answer shows the Cube still `running` with operation `"pausing"`. It reads `state` `stopping` with operation `"pausing"` (the Cube is claimed before the answer), and a failed pause puts the Cube back to `running`, or ends it `stopped` when it keeps failing.
 - Bug: `list_cubes` returned one page of 10 Cubes, so for a Space with more than 10 Cubes an agent saw only the first 10. It now returns every Cube, reading all pages (`{ cubes }`), and takes `page` and `limit` to read a single page and get its `pagination`. This needs `@krovacloud/sdk` 0.6.0.
 - `create_cube` accepts a disk of 5 GiB (minimum lowered from 10 GiB; steps of 5 are unchanged).
