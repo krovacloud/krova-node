@@ -57,6 +57,7 @@ const CASES: [flags: string[], body: Record<string, unknown>][] = [
   [["--no-delete-when-stopped"], { deleteWhenStopped: false }],
   [["--idle-action", "delete"], { idleAction: "delete" }],
   [["--idle-action", "stop"], { idleAction: "stop" }],
+  [["--idle-action", "pause"], { idleAction: "pause" }],
   [["--auto-snapshots"], { autoSnapshots: true }],
   [["--no-auto-snapshots"], { autoSnapshots: false }],
   [["--backup-on-delete"], { backupOnDelete: true }],
@@ -132,7 +133,7 @@ test("cubes update refuses --label with --clear-labels, a bad --idle-action and 
   assert.equal(both.code, 1);
   assert.match(both.stderr, /--clear-labels cannot be used with --label/);
 
-  const badAction = await update("--idle-action", "pause");
+  const badAction = await update("--idle-action", "hibernate");
   assert.equal(badAction.code, 1);
   assert.match(badAction.stderr, /idle-action/);
 
