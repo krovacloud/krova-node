@@ -2045,8 +2045,15 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["BadRequest"];
+                /** @description An abuse notice on the space owner blocks new preview links (`code: "abuse_notice"`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 404: components["responses"]["NotFound"];
-                /** @description Previews are off, the Cube is suspended or has no address, its SSH port was changed, or a cap is reached. */
+                /** @description Previews are off (`code: "disabled"`), the Cube is being deleted (`code: "cube_pending_deletion"`), is suspended, has no address yet, its SSH port was changed, or a cap is reached. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2055,6 +2062,13 @@ export interface paths {
                 };
                 422: components["responses"]["IdempotencyKeyReused"];
                 429: components["responses"]["RateLimited"];
+                /** @description The preview service is not available right now (`code: "unavailable"`). Retry later. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
