@@ -111,6 +111,13 @@ describe("pause_cube and resume_cube", () => {
     assert.match(findTool("resume_cube").description, /wake_cube/);
   });
 
+  it("pause_cube says the answer reads stopping with operation pausing, not running", () => {
+    const text = findTool("pause_cube").description;
+    assert.match(text, /state `?stopping`?/);
+    assert.match(text, /operation \\?"pausing\\?"/);
+    assert.doesNotMatch(text, /still running/);
+  });
+
   it("wake_cube points a paused Cube at resume_cube", () => {
     assert.match(findTool("wake_cube").description, /resume_cube/);
   });

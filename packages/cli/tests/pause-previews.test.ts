@@ -43,7 +43,9 @@ before(async () => {
       body: body ? JSON.parse(body) : undefined,
     });
     if (url.pathname.endsWith("/pause") || url.pathname.endsWith("/resume")) {
-      return json(res, 200, { success: true, cube: cube("cube_1", "web", { operation: url.pathname.endsWith("/pause") ? "pausing" : "resuming" }) });
+      // The API claims the Cube before it answers: a pause reads stopping, a resume booting.
+      const pause = url.pathname.endsWith("/pause");
+      return json(res, 200, { success: true, cube: cube("cube_1", "web", { state: pause ? "stopping" : "booting", operation: pause ? "pausing" : "resuming" }) });
     }
     if (url.pathname.endsWith("/previews") && req.method === "POST") {
       return json(res, 202, { preview: { ...PREVIEW(), status: "creating" }, link: "https://3000-abc.s03.2sc.dev/?krova_token=SECRET" });

@@ -64,13 +64,16 @@ const PREVIEW = {
 
 for (const name of ["pause", "resume"] as const) {
   test(`cubes.${name} POSTs to /${name} and resolves to { success, cube }`, async () => {
-    const seen = record(200, { success: true, cube: { id: "cube_1", state: "running", operation: "pausing" } });
+    // The Cube is claimed before the API answers: a pause reads stopping, a resume booting.
+    const cube = name === "pause" ? { state: "stopping", operation: "pausing" } : { state: "booting", operation: "resuming" };
+    const seen = record(200, { success: true, cube: { id: "cube_1", ...cube } });
     const result = await client().cubes[name]("space_1", "cube_1");
     assert.equal(seen.method, "POST");
     assert.equal(seen.url, `/api/v1/spaces/space_1/cubes/cube_1/${name}`);
     assert.equal(seen.key, undefined);
     assert.equal(result.success, true);
     assert.equal(result.cube?.id, "cube_1");
+    assert.equal(result.cube?.operation, name === "pause" ? "pausing" : "resuming");
   });
 
   test(`cubes.${name} sends the Idempotency-Key header when given`, async () => {

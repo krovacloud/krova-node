@@ -97,8 +97,7 @@ export type CreatePreviewResult =
  * The 200 response of the Cube actions `pause`, `resume`, `powerOff`, `wake`,
  * `restore` and `delete`: `{ success: true, cube }`. The action is applied by a
  * background job, so `cube.state` is the state at the moment of the response
- * (a pause still reads `running`, with `cube.operation` `"pausing"` once the
- * job starts). Read the Cube again, or use the webhooks, to follow it to the
+ * (a pause reads `stopping`, with `cube.operation` `"pausing"`). Read the Cube again, or use the webhooks, to follow it to the
  * end. `cube` is `null` only when the Cube could not be read back a moment
  * later; the action is not undone.
  */
@@ -1060,9 +1059,10 @@ export class KrovaClient {
      * the Cube is powered off.
      *
      * Resolves to `{ success, cube }` with the Cube as it is at the moment of the
-     * response (still `running`; `operation` reads `"pausing"` once the job
-     * starts). Poll `get` until `state` is `"paused"`, or use the `cube.paused`
-     * webhook. Throws a {@link KrovaError}: `404` while pausing is not available
+     * response: `state` `"stopping"` with `operation` `"pausing"`, because the
+     * Cube is claimed before the answer. Poll `get` until `state` is `"paused"`
+     * (a failed pause puts it back to `"running"`, or ends it `"stopped"` when it
+     * keeps failing), or use the `cube.paused` webhook. Throws a {@link KrovaError}: `404` while pausing is not available
      * on the platform, `403` for the Free plan or a suspended Cube, `409` when
      * the Cube is not running or is already pausing or paused, `422` over 32 GB,
      * and `503` (retryable, with `Retry-After`) when the server has no room for

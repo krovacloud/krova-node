@@ -51,6 +51,7 @@ Found in a review of the sync engine, which treats the Cube as hostile:
 
 ### Changed
 
+- Docs: the `cubes.pause` and `CubeActionResult` comments and the README said a paused Cube still reads `running` with `operation` `"pausing"` in the answer. The API claims the Cube before it answers, so the answer reads `state` `"stopping"` with `operation` `"pausing"` (and a resume `"booting"` with `"resuming"`). A failed pause puts the Cube back to `"running"`, or ends it `"stopped"` when it keeps failing.
 - ⛔ Behavior change: the client refuses a cleartext base URL. `new KrovaClient` now throws when the base URL (the `baseUrl` option or `KROVA_BASE_URL`) is `http://` to any host except `localhost`, `127.0.0.0/8` and `::1`, because the API key travels in every request. A value with no scheme, a scheme other than `http` and `https`, or no host throws too; before, such a value was passed on unchanged and failed at the first request. The message names the scheme and host and never the credentials in the URL. The new option `allowInsecureBaseUrl: true` permits `http://` to any host (a trusted private network or a local test server). This matches `allow_insecure_base_url` in krova-python. Code that points the client at `http://` on a non-loopback host must set the option.
 
 ## 0.7.0 (2026-12-05)
