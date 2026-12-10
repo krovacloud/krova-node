@@ -77,7 +77,8 @@ async function waitForCube(
   id: string,
   cubeRef: string,
   target: string,
-  timeoutS: number
+  timeoutS: number,
+  deadEnds?: readonly string[]
 ) {
   const progress = startWaitProgress(cubeRef, target, rt.json);
   try {
@@ -85,6 +86,7 @@ async function waitForCube(
       cubeRef,
       target,
       timeoutS,
+      deadEnds,
       get: () => client.cubes.get(space, id),
       onPoll: progress.update,
     });
@@ -97,7 +99,7 @@ function waitCmd(): Command {
   return new Command("wait")
     .argument("<cube>", "cube name or ID")
     .description("wait until a Cube reaches a state (running by default); exits 1 on a timeout or an error state")
-    .option("--state <state>", "state to wait for: pending, booting, running, stopped, stopping, resizing, error or deleted (default running)")
+    .option("--state <state>", "state to wait for: pending, booting, running, stopped, paused, stopping, resizing, error or deleted (default running)")
     .option("--timeout <seconds>", `give up after this many seconds (default ${DEFAULT_WAIT_TIMEOUT_S})`)
     .action(async (cubeRef: string, opts, cmd: Command) => {
       const target = parseWaitState(opts.state as string | undefined);
@@ -142,6 +144,10 @@ function getCmd(): Command {
     });
 }
 
+/** What happens at the idle timeout; the same three values `cubes create` and `cubes update` accept. */
+const IDLE_ACTIONS = ["stop", "delete", "pause"] as const;
+type IdleAction = (typeof IDLE_ACTIONS)[number];
+
 /** The values `cubes create` turns into a request body. All strings, as typed. */
 export interface CreateBodyInput {
   name: string;
@@ -164,7 +170,7 @@ export interface CreateBodyInput {
   /** Whole minutes (5 to 43200) until Krova deletes the Cube. */
   deleteAfter?: number;
   deleteWhenStopped?: boolean;
-  idleAction?: "stop" | "delete";
+  idleAction?: IdleAction;
   /** Only `false` is ever sent; the server default is on. */
   autoSnapshots?: boolean;
   /** Only `false` is ever sent; the server default is on. */
@@ -274,7 +280,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     .option("--sandbox", SANDBOX_HELP)
     .option("--delete-after <duration>", DELETE_AFTER_HELP)
     .option("--delete-when-stopped", "delete the Cube when it stops, instead of keeping it stopped (not with termination protection)")
-    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(["stop", "delete"]))
+    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(IDLE_ACTIONS))
     .option("--no-auto-snapshots", "turn off automatic snapshots (on by default)")
     .option("--no-backup-on-delete", "keep no backup when Krova deletes the Cube for you (on by default; backups are billed by stored size)")
     .option("--label <key=value>", "attach a label, repeatable (up to 32 per Cube)", collect)
@@ -479,6 +485,45 @@ function restartCmd(): Command {
     });
 }
 
+const PAUSE_DESCRIPTION =
+  "pause a running Cube with its memory: CPU and RAM are freed, the Cube is billed for storage only, and `krova cubes resume` carries on where it left off (open connections reset). Not on the Free plan, not above 32 GB of RAM, and a pause lasts at most 7 days. `krova cubes get` shows the state";
+
+const RESUME_DESCRIPTION =
+  "resume a paused Cube where it left off. If the server has no room the API answers 503 and the Cube stays paused; if the memory cannot be loaded the Cube ends stopped, and `krova cubes wake` boots it fresh";
+
+/** `cubes pause` and `cubes resume`: queue the action, and with `--wait` follow the Cube to its new state. */
+function pauseResumeCmd(kind: "pause" | "resume"): Command {
+  const pausing = kind === "pause";
+  const verb = pausing ? "Pausing" : "Resuming";
+  const target = pausing ? "paused" : "running";
+  return new Command(kind)
+    .argument("<cube>", "cube name or ID")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .option("--wait", `wait until the Cube is ${target} before returning`)
+    .option("--wait-timeout <seconds>", `with --wait, give up after this many seconds (default ${DEFAULT_WAIT_TIMEOUT_S})`)
+    .description(pausing ? PAUSE_DESCRIPTION : RESUME_DESCRIPTION)
+    .action(async (cubeRef: string, opts, cmd: Command) => {
+      // Checked first so a bad value fails before any request.
+      const waitTimeoutS = parseWaitSeconds(opts.waitTimeout as string | undefined, "--wait-timeout");
+      const rt = getRuntime(cmd);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const id = await resolveCube(client, space, cubeRef);
+      const idem = opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined;
+      await (pausing ? client.cubes.pause(space, id, idem) : client.cubes.resume(space, id, idem));
+      if (!opts.wait) {
+        if (rt.json) return printJSON({ id, result: verb });
+        process.stdout.write(`${verb} cube ${id}\n`);
+        return;
+      }
+      if (!rt.json) process.stdout.write(`${verb} cube ${id}\n`);
+      // A resume that cannot load the memory leaves the Cube stopped: stop waiting there.
+      const cube = await waitForCube(rt, client, space, id, cubeRef, target, waitTimeoutS, pausing ? undefined : ["stopped"]);
+      if (rt.json) return printJSON(cube);
+      process.stdout.write(`Cube ${cube.id} is ${cube.state}\n`);
+    });
+}
+
 function sshPortCmd(): Command {
   return new Command("ssh-port")
     .argument("<cube>", "cube name or ID")
@@ -571,7 +616,7 @@ const DELETE_AFTER_HELP =
   "delete the Cube this long from now: 5m to 30d, written like 90m, 24h or 7d (not with termination protection)";
 
 const IDLE_ACTION_HELP =
-  'what happens at the idle timeout: "stop" powers the Cube off (the default), "delete" deletes it (needs --idle-timeout)';
+  'what happens at the idle timeout: "stop" powers the Cube off (the default), "delete" deletes it, "pause" pauses it with its memory so it can resume where it left off (both need --idle-timeout; pause is not on the Free plan)';
 
 const LABEL_FILTER_HELP =
   "only Cubes with this label, as key=value; repeat to add terms (up to 10, all must match exactly)";
@@ -700,7 +745,7 @@ function updateCmd(): Command {
     .option("--no-sandbox", "make the Cube permanent: removes the auto-delete and turns automatic snapshots and the delete backup back on")
     .option("--delete-when-stopped", "delete the Cube when it stops, instead of keeping it stopped (not with termination protection)")
     .option("--no-delete-when-stopped", "keep the Cube when it stops")
-    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(["stop", "delete"]))
+    .addOption(new Option("--idle-action <action>", IDLE_ACTION_HELP).choices(IDLE_ACTIONS))
     .option("--auto-snapshots", "turn automatic snapshots on")
     .option("--no-auto-snapshots", "turn automatic snapshots off")
     .option("--backup-on-delete", "keep a backup when Krova deletes the Cube for you")
@@ -726,7 +771,7 @@ function updateCmd(): Command {
       if (given("deleteAfter")) body.deleteAfter = parseDeleteAfterUpdate(opts.deleteAfter as string);
       if (given("sandbox")) body.sandbox = opts.sandbox as boolean;
       if (given("deleteWhenStopped")) body.deleteWhenStopped = opts.deleteWhenStopped as boolean;
-      if (given("idleAction")) body.idleAction = opts.idleAction as "stop" | "delete";
+      if (given("idleAction")) body.idleAction = opts.idleAction as IdleAction;
       if (given("autoSnapshots")) body.autoSnapshots = opts.autoSnapshots as boolean;
       if (given("backupOnDelete")) body.backupOnDelete = opts.backupOnDelete as boolean;
       if (given("terminationProtection")) body.terminationProtection = opts.terminationProtection as boolean;
@@ -972,6 +1017,8 @@ export function cubesCommand(): Command {
   cubes.addCommand(actionCmd("wake", "Starting", (c, s, id) => c.wake(s, id)));
   cubes.addCommand(deleteCmd());
   cubes.addCommand(restartCmd());
+  cubes.addCommand(pauseResumeCmd("pause"));
+  cubes.addCommand(pauseResumeCmd("resume"));
   cubes.addCommand(sshPortCmd());
   cubes.addCommand(updateCmd());
   cubes.addCommand(renameCmd());

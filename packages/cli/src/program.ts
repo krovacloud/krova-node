@@ -10,6 +10,7 @@ import { dockerContextCommand, dockerEnvCommand } from "./commands/docker.js";
 import { domainsCommand } from "./commands/domains.js";
 import { filesCommand } from "./commands/files.js";
 import { importsCommand } from "./commands/imports.js";
+import { previewsCommand } from "./commands/previews.js";
 import { loginCommand } from "./commands/login.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
 import { templatesCommand } from "./commands/templates.js";
@@ -66,6 +67,7 @@ export function buildProgram(): Command {
   program.addCommand(whoamiCommand());
   program.addCommand(cubesCommand());
   program.addCommand(domainsCommand());
+  program.addCommand(previewsCommand());
   program.addCommand(importsCommand());
   program.addCommand(snapshotsCommand());
   program.addCommand(templatesCommand());
