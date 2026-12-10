@@ -154,7 +154,8 @@ if (job.requiresRestart) console.log("the Cube restarts to apply this");
 
 ```ts
 // create — sshPublicKey is required; region + userData (cloud-init) are optional.
-// opts.idempotencyKey (≤255 chars, per-space) makes retries safe.
+// opts.idempotencyKey (1 to 255 chars, per-space) makes retries safe. Any other length throws a
+// TypeError before the request, because the API ignores such a key and the action would run with no dedupe.
 const cube = await krova.cubes.create(
   "space_123",
   {

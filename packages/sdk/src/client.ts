@@ -6,6 +6,7 @@ import {
   terminationProtectedFrom,
 } from "./error.js";
 import type { components, paths } from "./generated/types.js";
+import { idempotencyParams } from "./idempotency.js";
 
 /** The Cube resource, as defined in the Krova Cloud OpenAPI spec. */
 export type Cube = components["schemas"]["Cube"];
@@ -653,7 +654,7 @@ export class KrovaClient {
       const { data, error, response } = await this.raw.POST("/spaces/{spaceId}/cubes", {
         params: {
           path: { spaceId },
-          ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          ...idempotencyParams(opts),
         },
         body,
       });
@@ -905,7 +906,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body: { resources },
         },
@@ -934,7 +935,7 @@ export class KrovaClient {
       const { data, error, response } = await this.raw.DELETE("/spaces/{spaceId}/cubes/{cubeId}", {
         params: {
           path: { spaceId, cubeId },
-          ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          ...idempotencyParams(opts),
         },
       });
       if (error !== undefined || !response.ok) {
@@ -974,7 +975,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           ...(opts?.force !== undefined ? { body: { force: opts.force } } : {}),
         },
@@ -1010,7 +1011,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
         },
       );
@@ -1036,7 +1037,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
         },
       );
@@ -1080,7 +1081,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
         },
       );
@@ -1116,7 +1117,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
         },
       );
@@ -1159,7 +1160,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body: { snapshotId },
         },
@@ -1229,7 +1230,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body,
         },
@@ -1339,7 +1340,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body,
         },
@@ -1410,7 +1411,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body: body ?? {},
         },
@@ -1588,7 +1589,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, cubeId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body,
         },
@@ -1742,7 +1743,7 @@ export class KrovaClient {
         {
           params: {
             path: { spaceId, backupId },
-            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+            ...idempotencyParams(opts),
           },
           body,
         },

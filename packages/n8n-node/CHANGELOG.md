@@ -38,6 +38,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- An **Idempotency Key** that is empty or longer than 255 characters now stops the node with an error before the request. The API ignores such a key without an error, so before, the action ran with no dedupe. This package does not use `@krovacloud/sdk`, so the rule is repeated in `nodes/Krova/shared.ts`. A field that is added and left empty used to send an empty header; it now stops the node.
 - Cube **Create** accepts a Disk (GB) of 5 (minimum lowered from 10; steps of 5 are unchanged).
 
 ### Fixed

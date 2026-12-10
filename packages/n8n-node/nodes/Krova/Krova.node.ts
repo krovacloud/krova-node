@@ -2,7 +2,13 @@ import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
 import { extendPreSend } from './extend';
 import { extraResourceProperties } from './resources';
-import { COMMA_LIST, idempotencyKeyOption, JSON_VALUE, labelsOption } from './shared';
+import {
+	COMMA_LIST,
+	idempotencyKeyOption,
+	idempotencyKeyPreSend,
+	JSON_VALUE,
+	labelsOption,
+} from './shared';
 
 /**
  * Krova Cloud node (declarative style).
@@ -1551,7 +1557,10 @@ export class Krova implements INodeType {
 						default: '',
 						description:
 							'A unique key (max 255 characters). Running the share again with the same key returns the original request instead of making a new one.',
-						routing: { request: { headers: { 'Idempotency-Key': '={{ $value }}' } } },
+						routing: {
+							request: { headers: { 'Idempotency-Key': '={{ $value }}' } },
+							send: { preSend: [idempotencyKeyPreSend] },
+						},
 					},
 				],
 			},
