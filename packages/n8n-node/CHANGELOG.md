@@ -22,8 +22,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Idempotency Key** (a header, sent only when added) on Cube Delete, Pause, Resume, Restart, Start, Resize and Power Off, and on Snapshot Create and Restore. Power Off also takes **Force**.
 
-- The README says that the node does not go through `@krovacloud/sdk`, so it has no `allowInsecureBaseUrl` switch and uses whatever **Base URL** holds. Keep it on `https://`.
-
 - Cube **Create** takes the sandbox options as Additional Fields, each sent only when added: **Sandbox**, **Delete After (Minutes)**, **Delete When Stopped**, **Idle Action**, **Idle Timeout (Minutes)** and **Labels**. A Create saved before they existed sends exactly what it sent then.
 
 - Cube **Extend**: moves a Cube's delete deadline later, to a number of minutes from now (5 to 43200). It replaces the old deadline, so it is also the keep-alive. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier. **Power Off** now says a Cube with `deleteWhenStopped` on is deleted, disk included.
@@ -38,6 +36,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- ⛔ Behavior change: the credential refuses a cleartext **Base URL**. A **Base URL** that is `http://` to any host except `localhost`, `127.0.0.0/8` and `::1`, or has no scheme or another scheme than `http` and `https`, now stops every request and the credential test with an error, because the API key travels in every request. The error names the scheme and host and never the credentials in the URL. The new **Allow Insecure Base URL** switch on the credential (off by default) accepts `http://` to any host, for a trusted private network or a test server, as `allowInsecureBaseUrl` does in the SDK. This matches the SDK, the CLI and the MCP server. A credential that points at such a URL needs the switch on. The credential now sets `X-API-KEY` in a function instead of the generic header block, so it can refuse the URL first; this needs a running n8n to confirm and has not been run in one.
+- Domain **Basic Auth User** and **Basic Auth Password** on Create and Update are checked as a pair, as the MCP server does: a user without a password, or a password without a user, stops the node with an error before the request, because the API ignores one without the other. The user name `off` still removes Basic Auth when no password comes with it; with a password it is a user called `off`.
+- An **Idempotency Key** that is empty or longer than 255 characters now stops the node with an error before the request. The API ignores such a key without an error, so before, the action ran with no dedupe. This package does not use `@krovacloud/sdk`, so the rule is repeated in `nodes/Krova/shared.ts`. A field that is added and left empty used to send an empty header; it now stops the node. A number (such as `={{ $json.orderId }}`) is sent as its text; an object, an array or a boolean stops the node.
 - Cube **Create** accepts a Disk (GB) of 5 (minimum lowered from 10; steps of 5 are unchanged).
 
 ### Fixed

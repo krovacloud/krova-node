@@ -23,6 +23,7 @@ import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
 import { withSpinner } from "../lib/spinner.js";
 import {
   DEFAULT_WAIT_TIMEOUT_S,
+  type InFlightFailure,
   optionFromCli,
   parseWaitSeconds,
   parseWaitState,
@@ -78,7 +79,8 @@ async function waitForCube(
   cubeRef: string,
   target: string,
   timeoutS: number,
-  deadEnds?: readonly string[]
+  deadEnds?: readonly string[],
+  failure?: InFlightFailure
 ) {
   const progress = startWaitProgress(cubeRef, target, rt.json);
   try {
@@ -87,6 +89,7 @@ async function waitForCube(
       target,
       timeoutS,
       deadEnds,
+      failure,
       get: () => client.cubes.get(space, id),
       onPoll: progress.update,
     });
@@ -530,15 +533,32 @@ function pauseResumeCmd(kind: "pause" | "resume"): Command {
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
       const idem = opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined;
-      await (pausing ? client.cubes.pause(space, id, idem) : client.cubes.resume(space, id, idem));
+      const answer = await (pausing ? client.cubes.pause(space, id, idem) : client.cubes.resume(space, id, idem));
       if (!opts.wait) {
         if (rt.json) return printJSON({ id, result: verb });
         process.stdout.write(`${verb} cube ${id}\n`);
         return;
       }
       if (!rt.json) process.stdout.write(`${verb} cube ${id}\n`);
+      // The API claims the Cube before it answers, so a Cube that is back where it started after
+      // that has refused the action: a failed pause reads `running` again (or `stopped` when it
+      // never finishes and is force-stopped), a refused resume `paused` again. Before the claim shows, `running` or
+      // `paused` is just where the Cube still is, so the failure counts only once the Cube was seen
+      // doing the action (the answer's own `operation`, or a look).
+      const operation = pausing ? "pausing" : "resuming";
+      const failure: InFlightFailure = {
+        operation,
+        states: pausing ? ["running", "stopped"] : ["paused"],
+        message: (state) =>
+          pausing
+            ? state === "stopped"
+              ? `the pause did not happen: cube ${cubeRef} ended stopped (Krova stops a pause that never finishes; its disk is kept)`
+              : `the pause did not happen: cube ${cubeRef} is running again (the pause failed and the Cube was left running; try again)`
+            : `the resume did not happen: cube ${cubeRef} is paused again (its memory is kept; try again)`,
+        seen: answer.cube?.operation === operation,
+      };
       // A resume that cannot load the memory leaves the Cube stopped: stop waiting there.
-      const cube = await waitForCube(rt, client, space, id, cubeRef, target, waitTimeoutS, pausing ? undefined : ["stopped"]);
+      const cube = await waitForCube(rt, client, space, id, cubeRef, target, waitTimeoutS, pausing ? undefined : ["stopped"], failure);
       if (rt.json) return printJSON(cube);
       process.stdout.write(`Cube ${cube.id} is ${cube.state}\n`);
     });

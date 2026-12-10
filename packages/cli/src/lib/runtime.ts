@@ -51,7 +51,13 @@ export function activeRuntime(): { baseUrl: string; json: boolean } | undefined 
   return active;
 }
 
-export function getRuntime(cmd: Command): Runtime {
+/**
+ * Read the global flags and resolve the credentials. A cleartext base URL to a non-loopback host is
+ * refused here, before the command reads the key. A command that makes no API call (logout,
+ * version, update, `auth status --offline`) passes `{ apiCall: false }`, so a context saved with
+ * such a URL cannot lock the user out of it.
+ */
+export function getRuntime(cmd: Command, options: { apiCall?: boolean } = {}): Runtime {
   const opts = cmd.optsWithGlobals() as Record<string, unknown>;
   const flags: GlobalFlags = {
     apiKey: opts.apiKey as string | undefined,
@@ -61,7 +67,7 @@ export function getRuntime(cmd: Command): Runtime {
     allowInsecureBaseUrl: opts.allowInsecureBaseUrl === true,
   };
   const cfg = load();
-  const res = resolve(cfg, flags);
+  const res = resolve(cfg, flags, { checkBaseUrl: options.apiCall !== false });
   // `-o json` is `--json`; either one selects JSON. An invalid -o throws here.
   const json = Boolean(opts.json) || parseOutputFormat(opts.output) === "json";
   active = { baseUrl: res.baseUrl, json };

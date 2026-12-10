@@ -35,8 +35,9 @@ Every operation authenticates with a **Krova Cloud API** credential.
 | --- | --- | --- | --- |
 | **API Key** | Yes | — | A `kro_...` key from your Space. Sent as the `X-API-KEY` header. |
 | **Base URL** | No | `https://krova.cloud/api/v1` | Change only for self-hosted or test endpoints. |
+| **Allow Insecure Base URL** | No | Off | Accept an `http://` Base URL to a host other than `localhost`, `127.0.0.1` or `::1`. |
 
-The node sends requests through n8n's own HTTP client, not through `@krovacloud/sdk`, so it has no `allowInsecureBaseUrl` switch: the SDK, the CLI and the MCP server refuse a cleartext `http://` base URL to a host that is not loopback, but this node uses whatever **Base URL** holds. The API key travels in every request, so keep **Base URL** on `https://`, and use `http://` only for a local test server on a network nobody else can read.
+The API key travels in every request, so the credential refuses a cleartext Base URL, as the SDK, the CLI and the MCP server do: it must be `https://`, or `http://` only to `localhost`, `127.0.0.0/8` or `::1`, and any other value stops the request (and the credential test) with an error that names the scheme and host. For a test server on a trusted private network, switch **Allow Insecure Base URL** on; the key then travels unencrypted. The node sends requests through n8n's own HTTP client, not through `@krovacloud/sdk`, so the check is a copy of the SDK's in `credentials/base-url.ts`.
 
 ## Operations
 
@@ -123,7 +124,7 @@ added, and a setting left out keeps its value on an Update.
 - **Max Request Body (MB)**: 1 to 10240; `0` means no limit.
 - **Response Compression**: edge gzip and zstd compression (default off).
 - **IP Allow List** and **IP Deny List**: comma-separated visitor IPs or CIDRs, at most 50 each. With an allow list only those addresses reach the app; a visitor on the deny list gets a `403`. Add the field empty to remove the list.
-- **Basic Auth User** and **Basic Auth Password**: HTTP Basic Auth for every request. Set both together; Krova hashes the password and never returns it. Type `off` as the user to remove Basic Auth.
+- **Basic Auth User** and **Basic Auth Password**: HTTP Basic Auth for every request. Set both together (the node stops with an error if only one is given); Krova hashes the password and never returns it. Type `off` as the user, with no password, to remove Basic Auth; `off` with a password is a user called `off`.
 - **CORS Config**: JSON such as `{"allowedOrigins":["https://app.example.com"]}`, applied at the edge; the edge answers preflights itself. Type `null` to turn CORS off.
 - **Request Header Overrides** and **Response Header Overrides**: JSON such as `{"set":{"X-A":"1"},"remove":["Server"]}`. Type `null` to clear them.
 

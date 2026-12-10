@@ -397,7 +397,7 @@ test('the node never echoes the API key in any static config surface', () => {
 	assert.doesNotMatch(serialized, /X-API-KEY/i, 'node must not hardcode the auth header');
 });
 
-test('credential injects X-API-KEY and tests against an authenticated endpoint', () => {
+test('credential injects X-API-KEY and tests against an authenticated endpoint', async () => {
 	const cred = new KrovaApi();
 	assert.equal(cred.name, 'krovaApi');
 
@@ -408,9 +408,12 @@ test('credential injects X-API-KEY and tests against an authenticated endpoint',
 	const baseUrlField = cred.properties.find((p) => p.name === 'baseUrl');
 	assert.equal(baseUrlField.default, 'https://krova.cloud/api/v1');
 
-	// authenticate block injects the X-API-KEY header
-	const header = cred.authenticate.properties.headers['X-API-KEY'];
-	assert.equal(header, '={{ $credentials.apiKey }}');
+	// authenticate injects the X-API-KEY header (a function, so it can refuse a cleartext base URL first)
+	const authed = await cred.authenticate(
+		{ apiKey: 'kro_x', baseUrl: 'https://krova.cloud/api/v1' },
+		{ url: '/space', headers: {} },
+	);
+	assert.equal(authed.headers['X-API-KEY'], 'kro_x');
 
 	// The credential test MUST hit an authenticated endpoint so an invalid key
 	// fails. /space requires X-API-KEY; the catalog endpoints are public and

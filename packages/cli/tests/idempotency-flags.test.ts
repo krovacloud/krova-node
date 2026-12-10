@@ -53,6 +53,31 @@ test("`tcp add --label --idempotency-key` sends the label and the header", async
   assert.deepEqual(lastCall()?.body, { cubePort: 5432, whitelistedIps: ["10.0.0.0/8"], label: "db" });
 });
 
+test("an --idempotency-key over 255 characters fails before any request, since the API would ignore it", async () => {
+  calls = [];
+  for (const args of [
+    ["tcp", "add", "web", "--port", "5432", "--whitelist", "10.0.0.0/8"],
+    ["snapshots", "create", "web", "--name", "n"],
+    ["cubes", "pause", "web"],
+    ["cubes", "delete", "web", "--yes"],
+  ]) {
+    const run = await runCli(api.baseUrl, [...args, "--idempotency-key", "k".repeat(256)]);
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(run.stderr, /idempotencyKey must be 1 to 255 characters \(got 256\)/);
+  }
+  assert.deepEqual(calls, []);
+  const ok = await runCli(api.baseUrl, ["cubes", "pause", "web", "--idempotency-key", "k".repeat(255)]);
+  assert.equal(ok.code, 0, ok.stderr);
+});
+
+test("a whitespace-only --idempotency-key fails before any request", async () => {
+  calls = [];
+  const run = await runCli(api.baseUrl, ["cubes", "pause", "web", "--idempotency-key", "   "]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /idempotencyKey must be 1 to 255 characters \(got 0\)/);
+  assert.deepEqual(calls, []);
+});
+
 test("`tcp add` without the new flags sends neither a label nor a key", async () => {
   calls = [];
   const run = await runCli(api.baseUrl, ["tcp", "add", "web", "--port", "5432", "--whitelist", "10.0.0.0/8"]);
