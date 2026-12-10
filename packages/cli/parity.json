@@ -101,7 +101,7 @@
     "DELETE /spaces/{spaceId}/cubes/{cubeId}": {
       "sdk": "cubes.delete",
       "cli": "cubes delete",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}": { "sdk": "cubes.get", "cli": "cubes get", "fields": {} },
     "PATCH /spaces/{spaceId}/cubes/{cubeId}": {
@@ -145,13 +145,7 @@
       }
     },
     "DELETE /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}": { "sdk": "domains.delete", "cli": "domains rm", "fields": {} },
-    "DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.DELETE.",
-      "cli": null,
-      "cliReason": "No krova command yet.",
-      "fields": {}
-    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": { "sdk": "previews.delete", "cli": "previews rm", "fields": {} },
     "PATCH /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}": {
       "sdk": "domains.update",
       "cli": "domains update",
@@ -173,45 +167,29 @@
       }
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}/records": { "sdk": "domains.records", "cli": "domains records", "fields": {} },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/previews": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.GET.",
-      "cli": null,
-      "cliReason": "No krova command yet.",
-      "fields": {}
-    },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.GET.",
-      "cli": null,
-      "cliReason": "No krova command yet.",
-      "fields": {}
-    },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/previews": { "sdk": "previews.list", "cli": "previews list", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": { "sdk": "previews.get", "cli": "previews get", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/pause": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.POST.",
-      "cli": null,
-      "cliReason": "No krova command yet; `krova cubes get` shows the state and operation while it runs.",
-      "fields": { "Idempotency-Key": { "skip": "no CLI command reaches this operation yet" } }
+      "sdk": "cubes.pause",
+      "cli": "cubes pause",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/power-off": {
       "sdk": "cubes.powerOff",
       "cli": "cubes power-off",
       "fields": {
-        "force": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends it yet" },
-        "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" }
+        "force": "--force",
+        "Idempotency-Key": "--idempotency-key"
       }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/previews": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.POST.",
-      "cli": null,
-      "cliReason": "No krova command yet.",
+      "sdk": "previews.create",
+      "cli": "previews create",
       "fields": {
-        "mode": { "skip": "no CLI command reaches this operation yet" },
-        "port": { "skip": "no CLI command reaches this operation yet" },
-        "ttlSeconds": { "skip": "no CLI command reaches this operation yet" },
-        "Idempotency-Key": { "skip": "no CLI command reaches this operation yet" }
+        "mode": "--mode",
+        "port": "--port",
+        "ttlSeconds": "--ttl-seconds",
+        "Idempotency-Key": "--idempotency-key"
       }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/resize": {
@@ -225,22 +203,20 @@
     "POST /spaces/{spaceId}/cubes/{cubeId}/restart": {
       "sdk": "cubes.restart",
       "cli": "cubes restart",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/restore": {
       "sdk": "cubes.restore",
       "cli": "snapshots restore",
       "fields": {
         "snapshotId": { "arg": "snapshot-id" },
-        "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" }
+        "Idempotency-Key": "--idempotency-key"
       }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/resume": {
-      "sdk": null,
-      "sdkReason": "No SDK helper yet; the operation is reachable through krova.raw.POST.",
-      "cli": null,
-      "cliReason": "No krova command yet; `krova cubes get` shows the state and operation while it runs.",
-      "fields": { "Idempotency-Key": { "skip": "no CLI command reaches this operation yet" } }
+      "sdk": "cubes.resume",
+      "cli": "cubes resume",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}/snapshots": { "sdk": "snapshots.list", "cli": "snapshots list", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/snapshots": {
@@ -280,7 +256,7 @@
     "POST /spaces/{spaceId}/cubes/{cubeId}/wake": {
       "sdk": "cubes.wake",
       "cli": "cubes wake",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": { "label": "--label" } },
     "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },

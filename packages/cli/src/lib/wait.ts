@@ -9,6 +9,7 @@ export const CUBE_STATES = [
   "booting",
   "running",
   "stopped",
+  "paused",
   "stopping",
   "resizing",
   "error",
@@ -64,6 +65,12 @@ export interface WaitOptions<T extends { state: string }> {
   cubeRef: string;
   target: string;
   timeoutS: number;
+  /**
+   * States, besides `error` and `deleted`, that mean the wait cannot succeed: a
+   * resume that cannot load the memory ends `stopped`, so `resume --wait` stops
+   * there instead of running out the timeout.
+   */
+  deadEnds?: readonly string[];
   /** One look at the Cube. */
   get: () => Promise<T>;
   intervalMs?: number;
@@ -106,7 +113,7 @@ export async function waitForCubeState<T extends { state: string }>(
       last = cube.state;
       o.onPoll?.(last, Math.floor((now() - start) / 1000));
       if (last === o.target) return cube;
-      if (DEAD_ENDS.has(last)) {
+      if (DEAD_ENDS.has(last) || o.deadEnds?.includes(last)) {
         throw new Error(
           `cube ${o.cubeRef} is in the "${last}" state, so it will not become ${o.target}`
         );

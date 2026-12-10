@@ -113,6 +113,127 @@ const confirmMixedProxyProtocolField = z
     "Set true only when the user confirms that the app handles both settings on this port (or is mid-migration): it lets a save go ahead that leaves domains on the same Cube port with different proxyProtocol settings. The 409 that asks for it names the other domains; relay them before asking.",
   );
 
+const headerOverridesField = (what: string) =>
+  z
+    .object({
+      set: z.record(z.string(), z.string()).optional().describe("Headers to add or overwrite, by name."),
+      remove: z.array(z.string()).optional().describe("Names of headers to delete."),
+    })
+    .nullable()
+    .optional()
+    .describe(`Rewrites of the ${what} headers: \`set\` adds or overwrites, \`remove\` deletes. null clears all of them. The API says which headers may not be touched.`);
+
+const ipListField = (kind: "allow" | "deny") =>
+  z
+    .array(z.string().min(1))
+    .max(50)
+    .nullable()
+    .optional()
+    .describe(
+      kind === "allow"
+        ? "Visitor IP or CIDR allow-list (IPv4 and IPv6), at most 50. A non-empty list means only these addresses reach the app. null or an empty list means open to everyone, so on an update it removes the list."
+        : "Visitor IP or CIDR deny-list (IPv4 and IPv6), at most 50. A visitor on it gets a 403. null or an empty list means none, so on an update it removes the list.",
+    );
+
+/**
+ * The per-domain settings of `create_domain` and `update_domain`, in the API's own words and limits.
+ * Every field is optional, and an update leaves a setting you do not send as it is. Where the API
+ * reads `null` as "turn it off", so does the tool. (`originScheme`, `proxyProtocol` and
+ * `confirmMixedProxyProtocol` are separate fields above.)
+ */
+const domainSettingsFields = {
+  securityHeadersMode: z
+    .enum(["enforced", "app_managed"])
+    .optional()
+    .describe(
+      "\"enforced\" (the default): the edge sets the platform security headers (HSTS, X-Frame-Options and others). \"app_managed\": the app's own headers pass through.",
+    ),
+  responseHeaderTimeoutSecs: z
+    .number()
+    .int()
+    .min(10)
+    .max(3600)
+    .optional()
+    .describe("Seconds the app may take to send its response headers, 10 to 3600 (streaming is unaffected). The default is 300."),
+  maxRequestBodyMb: z
+    .number()
+    .int()
+    .min(1)
+    .max(10_240)
+    .nullable()
+    .optional()
+    .describe("Largest request body the edge accepts, in MB, 1 to 10240. null means no limit (the default)."),
+  responseCompression: z
+    .boolean()
+    .optional()
+    .describe("Edge gzip and zstd compression. The default is false (a domain behind a CDN is already compressed there)."),
+  ipAllowList: ipListField("allow"),
+  ipDenyList: ipListField("deny"),
+  basicAuthUser: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe(
+      "HTTP Basic Auth user name for every request to the domain. Setting it needs basicAuthPassword in the same call. null removes Basic Auth.",
+    ),
+  basicAuthPassword: z
+    .string()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe(
+      "The Basic Auth password in plain text, up to 256 characters. Krova hashes it and never returns or stores it. It passes through this conversation, so use it only when the user gave it for this purpose, and never reuse a password that guards anything else. Needs basicAuthUser.",
+    ),
+  corsConfig: z
+    .object({
+      allowedOrigins: z
+        .array(z.string())
+        .max(20)
+        .describe("Exact scheme://host[:port] origins (no path, query or trailing slash), or the single element [\"*\"]. \"*\" and allowCredentials cannot be used together."),
+      allowedMethods: z.array(z.string()).max(30).optional().describe("Allowed methods. Omitted means GET, POST, PUT, PATCH, DELETE, OPTIONS."),
+      allowedHeaders: z.array(z.string()).max(30).optional().describe("Allowed request headers. Omitted or empty echoes the preflight's Access-Control-Request-Headers."),
+      exposedHeaders: z.array(z.string()).max(30).optional().describe("Response headers exposed to JavaScript. Omitted or empty means none."),
+      allowCredentials: z.boolean().optional().describe("Send Access-Control-Allow-Credentials: true. Rejected together with the \"*\" origin."),
+      maxAgeSeconds: z.number().int().min(0).max(86_400).optional().describe("Preflight cache lifetime in seconds. The default is 600; 86400 is Chromium's cap."),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "Per-domain CORS policy, applied at the edge. null (the default) means CORS is off and no Access-Control-* header is sent. When set, the edge answers OPTIONS preflights itself (204, the Cube is never involved) and adds the headers to normal and error responses.",
+    ),
+  responseHeaderOverrides: headerOverridesField("response"),
+  requestHeaderOverrides: headerOverridesField("request"),
+};
+
+type DomainSettingsArgs = {
+  [K in keyof typeof domainSettingsFields]?: z.infer<(typeof domainSettingsFields)[K]> | undefined;
+};
+
+const DOMAIN_SETTING_KEYS = Object.keys(domainSettingsFields) as (keyof typeof domainSettingsFields)[];
+
+/**
+ * The settings the model sent, as body fields: only what it set is sent, `null` stays `null` (the
+ * API reads it as "turn it off"). A Basic Auth user needs its password and a password needs a user,
+ * because the server ignores one without the other and it would look as if it had worked.
+ */
+function domainSettingsBody(args: DomainSettingsArgs): Record<string, unknown> {
+  if (args.basicAuthUser === null && args.basicAuthPassword !== undefined) {
+    throw new Error("basicAuthPassword goes with a basicAuthUser name, not with null (which removes Basic Auth).");
+  }
+  if (typeof args.basicAuthUser === "string" && args.basicAuthPassword === undefined) {
+    throw new Error("basicAuthUser needs basicAuthPassword in the same call.");
+  }
+  if (args.basicAuthUser === undefined && args.basicAuthPassword !== undefined) {
+    throw new Error("basicAuthPassword needs basicAuthUser.");
+  }
+  const body: Record<string, unknown> = {};
+  for (const key of DOMAIN_SETTING_KEYS) {
+    if (args[key] !== undefined) body[key] = args[key];
+  }
+  return body;
+}
+
 const backupIdField = {
   backupId: z.string().min(1).describe("The backup id (see list_backups)."),
 };
@@ -179,11 +300,43 @@ const idleTimeoutMinutesField = z
   );
 
 const idleActionField = z
-  .enum(["stop", "delete"])
+  .enum(["stop", "delete", "pause"])
   .optional()
   .describe(
-    "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it. \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection.",
+    "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it, \"pause\" pauses it with its memory so it can carry on where it left off (see pause_cube for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. \"pause\" needs idleTimeoutMinutes too, and is not available on the Free plan.",
   );
+
+const autoSnapshotsField = z
+  .boolean()
+  .optional()
+  .describe("Take automatic snapshots of the Cube on your plan's schedule. The API default is true.");
+
+const backupOnDeleteField = z
+  .boolean()
+  .optional()
+  .describe(
+    "Keep a backup of the Cube when Krova deletes it for you (deleteAfter, deleteWhenStopped or idle delete). The API default is true. Backups are billed by stored size.",
+  );
+
+/**
+ * The Idempotency-Key header, as a tool argument. A retry with the same key returns the first
+ * response instead of running the action twice, which is what a model that times out and calls
+ * again needs. The SDK sends it as a header; it never goes in a body.
+ */
+const idempotencyKeyField = {
+  idempotencyKey: z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe(
+      "Optional unique key (1 to 255 characters). Send the same key when you repeat a call that may not have gone through: a replay returns the original response instead of running it again. Scoped to the Space and kept for 24 hours. A key belongs to the first request that used it: using it for a different request is refused with 422 and nothing runs.",
+    ),
+};
+
+/** The `{ idempotencyKey }` options the SDK helpers take, or nothing when the model sent none. */
+const keyOpts = (args: { idempotencyKey?: string | undefined }): { idempotencyKey?: string } =>
+  args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {};
 
 // zod's `record` drops an own "__proto__" key without an error, so a label
 // filter holding only that key would parse to {} and list every Cube, and a
@@ -363,6 +516,9 @@ export const TOOLS: ToolDef[] = [
       idleTimeoutMinutes: idleTimeoutMinutesField,
       idleAction: idleActionField,
       labels: labelsField,
+      autoSnapshots: autoSnapshotsField,
+      backupOnDelete: backupOnDeleteField,
+      ...idempotencyKeyField,
     },
     handler: (client, args, ctx) => {
       // The Cube takes its image from a snapshot, so exactly one of the two is sent.
@@ -376,7 +532,9 @@ export const TOOLS: ToolDef[] = [
       if (args.diskGb === undefined && !args.snapshotId) {
         throw new Error("diskGb is required when creating from an image.");
       }
-      return client.cubes.create(resolveSpaceId(args.spaceId, ctx), {
+      return client.cubes.create(
+        resolveSpaceId(args.spaceId, ctx),
+        {
         name: args.name,
         ...(args.snapshotId ? { snapshotId: args.snapshotId } : { image: args.image as string }),
         resources: {
@@ -407,7 +565,12 @@ export const TOOLS: ToolDef[] = [
           : {}),
         ...(args.idleAction !== undefined ? { idleAction: args.idleAction } : {}),
         ...(args.labels !== undefined ? { labels: args.labels } : {}),
-      });
+        // Forward only what was set: the API defaults both to true, and a sandbox turns both off.
+        ...(args.autoSnapshots !== undefined ? { autoSnapshots: args.autoSnapshots } : {}),
+        ...(args.backupOnDelete !== undefined ? { backupOnDelete: args.backupOnDelete } : {}),
+        },
+        keyOpts(args),
+      );
     },
   }),
   defineTool({
@@ -450,20 +613,56 @@ export const TOOLS: ToolDef[] = [
     // the routine way to save money; the description is where the risk is named.
     // Idempotent (a power-off on an already-stopped Cube is a no-op on the API side).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    inputSchema: { ...spaceIdField, ...cubeIdField },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      force: z
+        .boolean()
+        .optional()
+        .describe(
+          "Kill the Cube's process at once instead of asking the guest to shut down and waiting about 30 seconds. The guest gets no chance to unmount its disk, so the next start may run a filesystem check. A force request while a power-off is already queued or running is refused with 409. Leave it out unless a normal power-off did not work.",
+        ),
+      ...idempotencyKeyField,
+    },
     handler: (client, args, ctx) =>
-      client.cubes.powerOff(resolveSpaceId(args.spaceId, ctx), args.cubeId),
+      client.cubes.powerOff(resolveSpaceId(args.spaceId, ctx), args.cubeId, {
+        ...(args.force !== undefined ? { force: args.force } : {}),
+        ...keyOpts(args),
+      }),
   }),
   defineTool({
     name: "wake_cube",
     title: "Start Cube",
-    description: "Start a stopped Cube (asynchronous).",
+    description:
+      "Start a stopped Cube (asynchronous). A paused Cube is refused with 409 (cube_paused): use resume_cube.",
     // Mutates state, restores compute (resumes billing) but preserves data —
     // not destructive; idempotent (starting a running Cube is a no-op).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    inputSchema: { ...spaceIdField, ...cubeIdField },
+    inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
-      client.cubes.wake(resolveSpaceId(args.spaceId, ctx), args.cubeId),
+      client.cubes.wake(resolveSpaceId(args.spaceId, ctx), args.cubeId, keyOpts(args)),
+  }),
+  defineTool({
+    name: "pause_cube",
+    title: "Pause Cube",
+    description:
+      "Pause a running Cube with its memory (asynchronous: the pause is queued). The memory and device state are written to the server's disk and the process ends, so CPU and RAM are freed and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). resume_cube loads the memory again and the Cube carries on with its processes and in-memory state intact; open network connections do not survive. While paused, wake_cube, restart_cube, resize_cube, restore_cube and set_cube_ssh_port are refused with 409 (cube_paused); power-off, delete, snapshots, rename and labels still work. A Cube with more than 32 GB of RAM cannot pause (422), the Free plan cannot (403), and a pause lasts at most 7 days, then the Cube is powered off. Errors: 404 while pausing is not available on the platform, 409 when the Cube is not running or is already pausing or paused, 503 (retry later) when the server has no room for the memory file. The response shows the Cube still running with operation \"pausing\": read get_cube until its state is paused.",
+    // Keeps the disk and the memory: nothing is lost, and resume undoes it. A repeat
+    // while pausing or paused is refused with 409, so it is not a free no-op.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
+    handler: (client, args, ctx) =>
+      client.cubes.pause(resolveSpaceId(args.spaceId, ctx), args.cubeId, keyOpts(args)),
+  }),
+  defineTool({
+    name: "resume_cube",
+    title: "Resume Cube",
+    description:
+      "Resume a paused Cube (asynchronous: the resume is queued). The memory is loaded back on the server that paused it and the Cube carries on where it left off; operation reads \"resuming\" until it is running again. Resuming bills the 60-second start minimum and checks the plan's Running Cubes limit and the credit balance as a start does. If the memory cannot be loaded, the Cube ends stopped with its disk intact: start it with wake_cube. Errors: 403 at the plan's Running Cubes limit, 409 when the Cube is not paused or is already resuming, 422 without enough credits, 503 (retry later) when the server has no room for it, and the Cube stays paused.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
+    handler: (client, args, ctx) =>
+      client.cubes.resume(resolveSpaceId(args.spaceId, ctx), args.cubeId, keyOpts(args)),
   }),
   defineTool({
     name: "restart_cube",
@@ -475,9 +674,9 @@ export const TOOLS: ToolDef[] = [
     // stop+relaunch, and the API rejects a concurrent restart of the same Cube
     // with 409 rather than coalescing, so repeat calls are not free no-ops.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    inputSchema: { ...spaceIdField, ...cubeIdField },
+    inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
-      client.cubes.restart(resolveSpaceId(args.spaceId, ctx), args.cubeId),
+      client.cubes.restart(resolveSpaceId(args.spaceId, ctx), args.cubeId, keyOpts(args)),
   }),
   defineTool({
     name: "delete_cube",
@@ -488,9 +687,9 @@ export const TOOLS: ToolDef[] = [
     // is the spec-standard signal for the client to require human confirmation
     // before executing — the primary defense against a prompt-injected model.
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    inputSchema: { ...spaceIdField, ...cubeIdField },
+    inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
-      client.cubes.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId),
+      client.cubes.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId, keyOpts(args)),
   }),
   defineTool({
     name: "protect_cube",
@@ -524,6 +723,116 @@ export const TOOLS: ToolDef[] = [
       ),
   }),
   defineTool({
+    name: "update_cube",
+    title: "Update Cube Settings",
+    description:
+      "Change several settings of a Cube in ONE request: name, labels, idle timeout and idle action, the sandbox shortcut, the delete deadline, delete-when-stopped, automatic snapshots, the backup kept on delete, and termination protection. Send only what should change (at least one); the API checks every field before it applies any, so either all of them are applied or none. Not for a deadline you only want to push later: use extend_cube, which refuses to create or shorten one. Here deleteAfter sets the deadline to that many minutes from now, which can delete the Cube sooner, and null removes it. labels REPLACES all labels, and {} clears them. sandbox true sets a 24-hour deadline and turns automatic snapshots and the delete backup off; sandbox false makes the Cube permanent again (it cannot be sent with deleteAfter, deleteWhenStopped true or idleAction \"delete\"). Needs the cube.manage permission. Errors: 400 with the rule that failed, 409 for a Cube that is already being deleted.",
+    // Can schedule a deletion (deleteAfter, deleteWhenStopped, idleAction delete) and can
+    // clear protection, so a client should confirm. Idempotent: the same body leaves the same state.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      name: z
+        .string()
+        .min(1)
+        .max(64)
+        .optional()
+        .describe(
+          "New display name, 1 to 64 printable characters after trimming. It does not have to be unique in the Space. The hostname inside a running Cube changes on its next cold restart.",
+        ),
+      labels: labelsField,
+      idleTimeoutMinutes: idleTimeoutMinutesField,
+      idleAction: idleActionField,
+      sandbox: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: Shortcut for a disposable Cube: it deletes itself 24 hours from now, and automatic snapshots and the backup kept on delete are off (sending it again moves the deadline). false: makes the Cube permanent: the auto-delete is removed and automatic snapshots and the delete backup are turned back on. false cannot be sent with deleteAfter, deleteWhenStopped true or idleAction \"delete\".",
+        ),
+      deleteAfter: z
+        .number()
+        .int()
+        .min(DELETE_AFTER_MIN_MINUTES)
+        .max(DELETE_AFTER_MAX_MINUTES)
+        .nullable()
+        .optional()
+        .describe(
+          "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The new deadline is counted from this request, it is not added to the old one. null removes the deadline. Not allowed on a Cube with termination protection.",
+        ),
+      deleteWhenStopped: deleteWhenStoppedField,
+      autoSnapshots: autoSnapshotsField,
+      backupOnDelete: backupOnDeleteField,
+      terminationProtection: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: delete_cube is rejected with 409 until this is set back to false. Power-off, wake, restart, snapshot and restore stay allowed. protect_cube and unprotect_cube set only this.",
+        ),
+    },
+    handler: (client, args, ctx) => {
+      const body: Record<string, unknown> = {};
+      for (const key of [
+        "name",
+        "labels",
+        "idleTimeoutMinutes",
+        "idleAction",
+        "sandbox",
+        "deleteAfter",
+        "deleteWhenStopped",
+        "autoSnapshots",
+        "backupOnDelete",
+        "terminationProtection",
+      ] as const) {
+        if (args[key] !== undefined) body[key] = args[key];
+      }
+      if (Object.keys(body).length === 0) {
+        throw new Error("There is nothing to change: send at least one setting.");
+      }
+      return client.cubes.patch(resolveSpaceId(args.spaceId, ctx), args.cubeId, body);
+    },
+  }),
+  defineTool({
+    name: "resize_cube",
+    title: "Resize Cube",
+    description:
+      "Change a Cube's vCPU, RAM and/or disk (asynchronous: the resize is queued). Send only the dimensions to change; the others keep their size. Disk can only grow, never shrink. The answer says whether the change is applied live (isLive) or power-cycles the Cube (requiresRestart, which restarts it), and echoes the previous and requested sizes; the Cube keeps its size until the worker applies it, so read get_cube afterwards. Billable: a larger Cube costs more per hour. Needs the cube.manage permission. Errors: 400 for a value out of range or above the plan limit, a disk shrink, no change, a Cube that is not running or stopped, or a server without room; 409 while a resize is already queued, a transfer is under way, or the Cube is paused.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      vcpu: z.number().int().min(1).max(256).optional().describe("New number of virtual CPUs."),
+      ramGb: z.number().int().positive().max(4096).optional().describe("New RAM in whole GiB."),
+      diskGb: z.number().int().positive().max(65_536).optional().describe("New disk in GiB. It can only grow."),
+      ...idempotencyKeyField,
+    },
+    handler: (client, args, ctx) => {
+      const resources = {
+        ...(args.vcpu !== undefined ? { vcpu: args.vcpu } : {}),
+        ...(args.ramGb !== undefined ? { ramGb: args.ramGb } : {}),
+        ...(args.diskGb !== undefined ? { diskGb: args.diskGb } : {}),
+      };
+      if (Object.keys(resources).length === 0) {
+        throw new Error("Send at least one of vcpu, ramGb or diskGb: there is nothing to resize.");
+      }
+      return client.cubes.resize(resolveSpaceId(args.spaceId, ctx), args.cubeId, resources, keyOpts(args));
+    },
+  }),
+  defineTool({
+    name: "set_cube_ssh_port",
+    title: "Set Cube SSH Port",
+    description:
+      "Change the port INSIDE the Cube that SSH is forwarded to (default 22). It is the Cube side of the mapping, not the host port you connect to, which Krova allocates and does not change. Pointing it at a port nothing is listening on makes SSH unreachable, including for the cube_* tools: only do it when the user has moved sshd there. Refused with 409 while the Cube is paused.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      cubePort: z.number().int().min(1).max(65535).describe("The port inside the Cube that sshd listens on."),
+    },
+    handler: (client, args, ctx) =>
+      client.cubes.setSshPort(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.cubePort),
+  }),
+  defineTool({
     name: "list_regions",
     title: "List Regions",
     description: "List Krova Cloud regions with available capacity.",
@@ -546,6 +855,15 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: {},
     handler: (client) => client.catalog.pricing(),
+  }),
+  defineTool({
+    name: "get_space",
+    title: "Get Space",
+    description:
+      "Resolve the Space this API key is scoped to: its id, name and details. Use it to learn the spaceId to pass to the other tools when KROVA_SPACE_ID is not set.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {},
+    handler: (client) => client.getSpace(),
   }),
 
   // ── Custom domains ─────────────────────────────────────────────────────────
@@ -597,23 +915,31 @@ export const TOOLS: ToolDef[] = [
         ),
       proxyProtocol: proxyProtocolField.optional(),
       confirmMixedProxyProtocol: confirmMixedProxyProtocolField,
+      ...domainSettingsFields,
+      ...idempotencyKeyField,
     },
     handler: (client, args, ctx) =>
-      client.domains.create(resolveSpaceId(args.spaceId, ctx), args.cubeId, {
-        domain: args.domain,
-        port: args.port,
-        ...(args.originScheme ? { originScheme: args.originScheme } : {}),
-        ...(args.proxyProtocol && args.proxyProtocol !== "off"
-          ? { proxyProtocol: args.proxyProtocol }
-          : {}),
-        ...(args.confirmMixedProxyProtocol ? { confirmMixedProxyProtocol: true } : {}),
-      }),
+      client.domains.create(
+        resolveSpaceId(args.spaceId, ctx),
+        args.cubeId,
+        {
+          domain: args.domain,
+          port: args.port,
+          ...(args.originScheme ? { originScheme: args.originScheme } : {}),
+          ...(args.proxyProtocol && args.proxyProtocol !== "off"
+            ? { proxyProtocol: args.proxyProtocol }
+            : {}),
+          ...(args.confirmMixedProxyProtocol ? { confirmMixedProxyProtocol: true } : {}),
+          ...domainSettingsBody(args),
+        },
+        keyOpts(args),
+      ),
   }),
   defineTool({
     name: "update_domain",
     title: "Update Domain Settings",
     description:
-      "Change a custom domain's proxy settings: the origin scheme (the transport the edge uses to reach the Cube) and the PROXY protocol header. Pass at least one; a setting you leave out keeps its current value.",
+      "Change a custom domain's settings: the origin scheme (the transport the edge uses to reach the Cube), the PROXY protocol header, security headers, the response header timeout, the request body limit, compression, the visitor IP allow and deny lists, Basic Auth, the CORS policy and request and response header rewrites. Pass at least one; a setting you leave out keeps its current value, and null turns off the ones that take it (the IP lists, the body limit, Basic Auth, CORS and the header rewrites).",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -627,10 +953,12 @@ export const TOOLS: ToolDef[] = [
         ),
       proxyProtocol: proxyProtocolField.optional(),
       confirmMixedProxyProtocol: confirmMixedProxyProtocolField,
+      ...domainSettingsFields,
     },
     handler: (client, args, ctx) => {
-      if (args.originScheme === undefined && args.proxyProtocol === undefined) {
-        throw new Error("Pass originScheme, proxyProtocol, or both: there is nothing to change.");
+      const settings = domainSettingsBody(args);
+      if (args.originScheme === undefined && args.proxyProtocol === undefined && Object.keys(settings).length === 0) {
+        throw new Error("There is nothing to change: pass originScheme, proxyProtocol, or one of the other domain settings.");
       }
       return client.domains.update(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.mappingId, {
         ...(args.originScheme ? { originScheme: args.originScheme } : {}),
@@ -638,6 +966,7 @@ export const TOOLS: ToolDef[] = [
           ? { proxyProtocol: args.proxyProtocol === "off" ? null : args.proxyProtocol }
           : {}),
         ...(args.confirmMixedProxyProtocol ? { confirmMixedProxyProtocol: true } : {}),
+        ...settings,
       });
     },
   }),
@@ -653,6 +982,83 @@ export const TOOLS: ToolDef[] = [
     },
     handler: (client, args, ctx) =>
       client.domains.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.mappingId),
+  }),
+
+  // ── Previews ───────────────────────────────────────────────────────────────
+  defineTool({
+    name: "list_previews",
+    title: "List Previews",
+    description:
+      "List a Cube's preview links, newest first, at most 200. Each shows its hostname, port, status and expiry. A read can never show the link itself, because Krova stores only a hash of its token.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField, ...cubeIdField },
+    handler: (client, args, ctx) =>
+      client.previews.list(resolveSpaceId(args.spaceId, ctx), args.cubeId),
+  }),
+  defineTool({
+    name: "create_preview",
+    title: "Create Preview Link",
+    description:
+      "Make a private link to one port of a Cube, so the user can open a web app running there in a browser. The link is in this response ONCE and is never stored or shown again: anyone who holds it can open the port until it expires or is revoked, so treat it like a password. Give it to the user and nobody else, do not fetch or open it yourself, and do not paste it into a command or a script. A preview is made in the background: the link works once the status is ready (read get_preview), and opening it earlier can cache a failed lookup for up to 15 minutes. Repeating the request with the same idempotencyKey returns the preview with link null and linkShownOnce true; if the link was lost, delete_preview it and create another. The Cube must have an address and the default SSH port; ports 22, 2019, 2822, 2823 and 2824 are refused. A Cube holds at most 25 previews and a Space 100; a Space can make 30 an hour. Errors: 403 for an abuse notice on the Space owner, 409 when previews are off, the Cube is being deleted or suspended, has no address yet, its SSH port was changed or a cap is reached, 503 when the preview service is not available.",
+    // Creates a credential-bearing link, but opens nothing that was not already
+    // reachable by that exact port, expires, and is revocable: not destructive.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      port: z.number().int().min(1).max(65535).describe("The Cube port the link opens."),
+      ttlSeconds: z
+        .number()
+        .int()
+        .min(60)
+        .max(604_800)
+        .optional()
+        .describe("How long the link lasts, 60 seconds to 7 days (604800). The default is 3600 (one hour)."),
+      mode: z
+        .enum(["view", "control"])
+        .optional()
+        .describe("Metadata shown with the preview; it does not restrict a visitor. The default is \"view\"."),
+      ...idempotencyKeyField,
+    },
+    handler: (client, args, ctx) =>
+      client.previews.create(
+        resolveSpaceId(args.spaceId, ctx),
+        args.cubeId,
+        {
+          port: args.port,
+          ...(args.ttlSeconds !== undefined ? { ttlSeconds: args.ttlSeconds } : {}),
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
+        },
+        keyOpts(args),
+      ),
+  }),
+  defineTool({
+    name: "get_preview",
+    title: "Get Preview",
+    description:
+      "Get one preview: its hostname, port, mode, status and expiry. Use it to see when a new preview is ready. It never shows the link.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      previewId: z.string().min(1).describe("The preview id (see list_previews)."),
+    },
+    handler: (client, args, ctx) =>
+      client.previews.get(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.previewId),
+  }),
+  defineTool({
+    name: "delete_preview",
+    title: "Revoke Preview Link",
+    description:
+      "Revoke a preview link: it stops working. The host is told first and the call repeats until the host confirms, so the returned preview can read revoking for a short while before it is revoked. Calling it again answers the same. The link cannot be brought back; create_preview makes a new one.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      previewId: z.string().min(1).describe("The preview id (see list_previews)."),
+    },
+    handler: (client, args, ctx) =>
+      client.previews.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.previewId),
   }),
 
   // ── Snapshots + restore ────────────────────────────────────────────────────
@@ -674,13 +1080,38 @@ export const TOOLS: ToolDef[] = [
       ...spaceIdField,
       ...cubeIdField,
       name: z.string().min(1).max(256).optional().describe("Optional name for the snapshot."),
+      ...idempotencyKeyField,
     },
     handler: (client, args, ctx) =>
       client.snapshots.create(
         resolveSpaceId(args.spaceId, ctx),
         args.cubeId,
         args.name ? { name: args.name } : {},
+        keyOpts(args),
       ),
+  }),
+  defineTool({
+    name: "update_snapshot",
+    title: "Update Snapshot",
+    description:
+      "Mark a snapshot as a template (a snapshot you can create new Cubes from: pass its id as snapshotId to create_cube, and find it again with list_templates), clear that mark, and/or set its labels, in one request. Send isTemplate, labels or both. labels REPLACES the snapshot's whole label set and {} clears it; when the template change is refused (the snapshot is not manual or not complete) the labels of the same request are not saved either. Retention and automatic snapshot pruning never remove a template, and a template is deleted with its source Cube. Errors: 400 for an invalid label, 503 (retry later) for a change that carries labels while Krova is still applying the update that adds them.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      ...cubeIdField,
+      snapshotId: z.string().min(1).describe("The snapshot id (see list_snapshots)."),
+      isTemplate: z.boolean().optional().describe("true marks the snapshot as a template, false clears the mark."),
+      labels: labelMap()
+        .optional()
+        .describe(
+          "The snapshot's labels, replacing the whole set; {} clears them. At most 32 pairs, lowercase keys, values up to 63 characters, no key starting with \"krova.\".",
+        ),
+    },
+    handler: (client, args, ctx) =>
+      client.snapshots.setTemplate(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.snapshotId, {
+        ...(args.isTemplate !== undefined ? { isTemplate: args.isTemplate } : {}),
+        ...(args.labels !== undefined ? { labels: args.labels } : {}),
+      }),
   }),
   defineTool({
     name: "delete_snapshot",
@@ -701,8 +1132,16 @@ export const TOOLS: ToolDef[] = [
     description:
       "List the Space's templates: snapshots kept to create new Cubes from. Pass a template's id as snapshotId to create_cube to create a Cube from it. A template is deleted with its source Cube, so each one lists the Cube it came from (sourceCubeId).",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-    inputSchema: { ...spaceIdField },
-    handler: (client, args, ctx) => client.templates.list(resolveSpaceId(args.spaceId, ctx)),
+    inputSchema: {
+      ...spaceIdField,
+      labels: labelMap()
+        .optional()
+        .describe(
+          "Only return templates that carry every one of these labels, matched exactly (at most 10 pairs), for example {\"os\":\"ubuntu\"}. Omit it to list every template. A malformed filter is a 400, and a 503 means Krova is still applying the update that adds snapshot labels, so try again shortly. A server that does not have snapshot labels yet ignores the filter: check the labels on what comes back.",
+        ),
+    },
+    handler: (client, args, ctx) =>
+      client.templates.list(resolveSpaceId(args.spaceId, ctx), args.labels ? { labels: args.labels } : {}),
   }),
   defineTool({
     name: "restore_cube",
@@ -714,9 +1153,10 @@ export const TOOLS: ToolDef[] = [
       ...spaceIdField,
       ...cubeIdField,
       snapshotId: z.string().min(1).describe("The snapshot to restore the disk from."),
+      ...idempotencyKeyField,
     },
     handler: (client, args, ctx) =>
-      client.cubes.restore(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.snapshotId),
+      client.cubes.restore(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.snapshotId, keyOpts(args)),
   }),
 
   // ── Backups + backup shares ────────────────────────────────────────────────
@@ -754,11 +1194,15 @@ export const TOOLS: ToolDef[] = [
       ...spaceIdField,
       ...backupIdField,
       destinationSpaceId: z.string().min(1).describe("The space to offer a copy to."),
+      ...idempotencyKeyField,
     },
     handler: (client, args, ctx) =>
-      client.backups.share(resolveSpaceId(args.spaceId, ctx), args.backupId, {
-        destinationSpaceId: args.destinationSpaceId,
-      }),
+      client.backups.share(
+        resolveSpaceId(args.spaceId, ctx),
+        args.backupId,
+        { destinationSpaceId: args.destinationSpaceId },
+        keyOpts(args),
+      ),
   }),
   defineTool({
     name: "list_backup_shares",
@@ -819,6 +1263,8 @@ export const TOOLS: ToolDef[] = [
       ...spaceIdField,
       ...cubeIdField,
       cubePort: z.number().int().positive().max(65535).describe("The in-Cube port to expose."),
+      label: z.string().max(100).optional().describe("Optional human label for the mapping, up to 100 characters."),
+      ...idempotencyKeyField,
       whitelistedIps: z
         .array(z.string())
         .optional()
@@ -855,9 +1301,11 @@ export const TOOLS: ToolDef[] = [
         args.cubeId,
         {
           cubePort: args.cubePort,
+          ...(args.label ? { label: args.label } : {}),
           ...(allow ? { whitelistedIps: allow } : {}),
           ...(args.udpEnabled !== undefined ? { udpEnabled: args.udpEnabled } : {}),
         },
+        keyOpts(args),
       );
     },
   }),
@@ -873,6 +1321,118 @@ export const TOOLS: ToolDef[] = [
     },
     handler: (client, args, ctx) =>
       client.tcpMappings.delete(resolveSpaceId(args.spaceId, ctx), args.cubeId, args.mappingId),
+  }),
+
+  // ── Cube imports (.cube archives) ──────────────────────────────────────────
+  //
+  // An import is four REST calls: create_import starts it and answers with a presigned
+  // upload URL for each part of the archive, the archive is uploaded to those URLs (this
+  // server does not read or send local files), complete_import finishes it and starts the
+  // Cube, and get_import and cancel_import follow and stop it. There is no list of imports.
+  defineTool({
+    name: "create_import",
+    title: "Start Cube Import",
+    description:
+      "Start importing a .cube archive (a backup's disk and configuration, from a download) into a NEW Cube. It checks the plan, the credit and the storage, and answers with importId, uploadId, chunkSizeBytes and a presigned upload URL for each part. Those URLs let anyone who holds them write to this import's storage until they expire (about an hour), so treat them as secrets: use them only to upload the archive, and do not show or log them. This tool uploads nothing: the archive has to be uploaded to the part URLs by something that can read it (split into chunkSizeBytes pieces, one PUT per part, keeping each part's ETag header), and then complete_import finishes it with those ETags. Billable once completed. An import that is never completed is cleared by the server. The default is to replace the image's SSH key with sshPublicKey; sshKeyMode keep leaves the image's own keys alone, and then you must already hold a key it accepts. Errors: 400 invalid input, 403 plan limit, 429 create rate limit (Retry-After), 503 no storage backend.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      name: z.string().min(1).max(64).describe("Name for the new Cube, 1 to 64 characters."),
+      fileSizeBytes: z.number().int().min(1_048_576).describe("Size of the .cube archive in bytes, at least 1 MiB."),
+      sshKeyMode: z
+        .enum(["replace", "keep"])
+        .optional()
+        .describe(
+          "\"replace\" (the default) writes sshPublicKey to the login user's authorized_keys and needs sshPublicKey. \"keep\" leaves the image's own authorized_keys and sshd configuration untouched, so you must already hold a private key it accepts, and sshPublicKey must not be sent.",
+        ),
+      sshPublicKey: z.string().min(1).max(16384).optional().describe("Public key to install when sshKeyMode is replace."),
+      region: z.string().min(1).optional().describe("Region slug (see list_regions). Omit to let Krova choose."),
+      vcpusOverride: z.number().int().positive().optional().describe("vCPUs for the new Cube, when not the archive's."),
+      ramMbOverride: z.number().int().positive().optional().describe("RAM in MB for the new Cube, when not the archive's."),
+      diskGbOverride: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Disk in GB for the new Cube. It cannot be smaller than the archive's disk."),
+      userData: z.string().max(16 * 1024, "userData exceeds the 16 KiB cloud-init limit.").optional().describe("Optional cloud-init script (max 16 KiB)."),
+      expectedConfig: z
+        .object({
+          vcpus: z.number().int().optional(),
+          ramMb: z.number().int().optional(),
+          diskLimitGb: z.number().int().optional(),
+        })
+        .optional()
+        .describe("The archive's own vcpus, ramMb and diskLimitGb as read from its manifest, so the API can check that the overrides are consistent."),
+    },
+    handler: (client, args, ctx) => {
+      const keep = args.sshKeyMode === "keep";
+      if (keep && args.sshPublicKey !== undefined) {
+        throw new Error("Send sshPublicKey or sshKeyMode keep, not both: keep leaves the image's keys alone.");
+      }
+      if (!keep && args.sshPublicKey === undefined) {
+        throw new Error("Send sshPublicKey, or sshKeyMode keep to leave the image's own SSH keys alone.");
+      }
+      return client.imports.create(resolveSpaceId(args.spaceId, ctx), {
+        name: args.name,
+        fileSizeBytes: args.fileSizeBytes,
+        ...(args.sshKeyMode !== undefined ? { sshKeyMode: args.sshKeyMode } : {}),
+        ...(args.sshPublicKey !== undefined ? { sshPublicKey: args.sshPublicKey } : {}),
+        ...(args.region !== undefined ? { region: args.region } : {}),
+        ...(args.vcpusOverride !== undefined ? { vcpusOverride: args.vcpusOverride } : {}),
+        ...(args.ramMbOverride !== undefined ? { ramMbOverride: args.ramMbOverride } : {}),
+        ...(args.diskGbOverride !== undefined ? { diskGbOverride: args.diskGbOverride } : {}),
+        ...(args.userData !== undefined ? { userData: args.userData } : {}),
+        ...(args.expectedConfig !== undefined ? { expectedConfig: args.expectedConfig } : {}),
+      });
+    },
+  }),
+  defineTool({
+    name: "get_import",
+    title: "Get Cube Import",
+    description:
+      "Get an import's state: status (uploading, finalizing, provisioning, complete, failed or expired), the Cube it creates once there is one, and why it failed if it did.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField, importId: z.string().min(1).describe("The import id from create_import.") },
+    handler: (client, args, ctx) => client.imports.get(resolveSpaceId(args.spaceId, ctx), args.importId),
+  }),
+  defineTool({
+    name: "complete_import",
+    title: "Finish Cube Import",
+    description:
+      "Finish an import after the archive was uploaded: assembles the parts, creates the Cube and queues its provisioning. Send every part's partNumber and ETag, and the configuration the new Cube gets (vcpus, ramMb, diskLimitGb, imageId, and userData or null). Billable: it creates a Cube. Do not repeat it after an error without checking get_import first: a refusal before the import is claimed leaves it uploading, a refusal after already marks it failed, and a timeout can mean it worked. Errors: 400 invalid input, 403 plan limit, 409 the import is not waiting for its upload, 429 create rate limit (Retry-After), 502 or 503 storage.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      importId: z.string().min(1).describe("The import id from create_import."),
+      parts: z
+        .array(z.object({ partNumber: z.number().int().min(1), etag: z.string().min(1) }))
+        .min(1)
+        .describe("Every uploaded part: its partNumber and the ETag the storage returned for it."),
+      config: z
+        .object({
+          vcpus: z.number().int().positive(),
+          ramMb: z.number().int().positive(),
+          diskLimitGb: z.number().int().positive(),
+          imageId: z.string().min(1),
+          userData: z.string().max(16 * 1024).nullable().optional(),
+        })
+        .describe("The new Cube's vcpus, ramMb, diskLimitGb and imageId, and userData (a cloud-init script) or null."),
+    },
+    handler: (client, args, ctx) =>
+      client.imports.complete(resolveSpaceId(args.spaceId, ctx), args.importId, {
+        parts: args.parts,
+        config: args.config,
+      }),
+  }),
+  defineTool({
+    name: "cancel_import",
+    title: "Cancel Cube Import",
+    description:
+      "Cancel an import whose upload is still in progress, and drop what was uploaded. An import that is already finishing or provisioning cannot be canceled (409).",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    inputSchema: { ...spaceIdField, importId: z.string().min(1).describe("The import id from create_import.") },
+    handler: (client, args, ctx) => client.imports.cancel(resolveSpaceId(args.spaceId, ctx), args.importId),
   }),
 
   // ── Webhooks ────────────────────────────────────────────────────────────────

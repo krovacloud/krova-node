@@ -62,15 +62,30 @@ test('exposes all resources', () => {
 		'catalog',
 		'cube',
 		'domain',
+		'import',
+		'preview',
 		'snapshot',
+		'space',
 		'tcpMapping',
+		'template',
 		'webhook',
 	]);
 });
 
 test('Cube resource has the expected operations', () => {
 	const ops = operationsForResource('cube').sort();
-	assert.deepEqual(ops, ['create', 'delete', 'extend', 'get', 'list', 'power-off', 'restart', 'setTerminationProtection', 'wake']);
+	assert.deepEqual(ops, [
+		'create', 'delete', 'extend', 'get', 'getSsh', 'list', 'pause', 'power-off', 'resize', 'restart',
+		'resume', 'setSshPort', 'setTerminationProtection', 'update', 'wake',
+	]);
+});
+
+test('Preview, Import, Space, Template and Snapshot have the expected operations', () => {
+	assert.deepEqual(operationsForResource('preview').sort(), ['create', 'delete', 'get', 'list']);
+	assert.deepEqual(operationsForResource('import').sort(), ['cancel', 'complete', 'create', 'get']);
+	assert.deepEqual(operationsForResource('space'), ['get']);
+	assert.deepEqual(operationsForResource('template'), ['list']);
+	assert.deepEqual(operationsForResource('snapshot').sort(), ['create', 'delete', 'list', 'restore', 'update']);
 });
 
 test('Catalog resource has the expected operations', () => {
@@ -83,6 +98,7 @@ test('Domain resource has list/create/update/delete operations', () => {
 		'create',
 		'delete',
 		'list',
+		'records',
 		'update',
 	]);
 });
@@ -143,12 +159,13 @@ test('Domain create and update take the PROXY protocol as an added field only', 
 	assert.equal(confirm.routing.send.property, 'confirmMixedProxyProtocol');
 });
 
-test('Snapshot resource has list/create/delete/restore operations', () => {
+test('Snapshot resource has list/create/delete/restore/update operations', () => {
 	assert.deepEqual(operationsForResource('snapshot').sort(), [
 		'create',
 		'delete',
 		'list',
 		'restore',
+		'update',
 	]);
 });
 

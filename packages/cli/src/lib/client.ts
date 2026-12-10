@@ -10,7 +10,12 @@ export function makeClient(res: Resolved, extra: { maxRetries?: number } = {}): 
       "no API key found: run `krova auth login`, set KROVA_API_KEY, or pass --api-key"
     );
   }
-  return new KrovaClient({ apiKey: res.apiKey, baseUrl: res.baseUrl, ...extra });
+  return new KrovaClient({
+    apiKey: res.apiKey,
+    baseUrl: res.baseUrl,
+    ...(res.allowInsecureBaseUrl ? { allowInsecureBaseUrl: true } : {}),
+    ...extra,
+  });
 }
 
 /** Raw JSON request for endpoints the SDK doesn't cover:

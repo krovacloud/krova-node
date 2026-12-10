@@ -18,11 +18,18 @@ test("every MCP tool in parity-ssh.json is registered", () => {
   }
 });
 
-test("every cube_* tool is listed in parity-ssh.json", () => {
+test("every cube_* and sandbox_* tool is listed in parity-ssh.json", () => {
   const listed = new Set(
     Object.values(file.features).flatMap((f) => (typeof f.mcp === "string" ? [f.mcp] : [])),
   );
   for (const tool of TOOLS) {
-    if (tool.name.startsWith("cube_")) assert.ok(listed.has(tool.name), `${tool.name} is not in parity-ssh.json`);
+    if (tool.name.startsWith("cube_") || tool.name.startsWith("sandbox_")) {
+      assert.ok(listed.has(tool.name), `${tool.name} is not in parity-ssh.json`);
+    }
   }
+});
+
+test("sandbox.spec and sandbox.prune name the MCP tools that now exist", () => {
+  assert.equal(file.features["sandbox.spec"]?.mcp, "sandbox_validate");
+  assert.equal(file.features["sandbox.prune"]?.mcp, "sandbox_prune");
 });

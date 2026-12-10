@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSy
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { normalizeBaseUrl } from "./base-url.js";
+import { assertSafeBaseUrl, normalizeBaseUrl } from "./base-url.js";
 import {
   KeychainUnavailableError,
   KEYCHAIN_SERVICE,
@@ -188,6 +188,8 @@ export interface Resolved {
   apiKey: string;
   spaceId: string;
   baseUrl: string;
+  /** `--allow-insecure-base-url` was given: an `http://` base URL to a non-loopback host is accepted. */
+  allowInsecureBaseUrl?: boolean;
   apiKeySource: Source;
   /** Where a context-sourced key is stored; "" when the key came from a flag or env var, or is missing. */
   apiKeyStorage: KeyStorage | "";
@@ -200,6 +202,8 @@ export interface GlobalFlags {
   space?: string;
   baseUrl?: string;
   context?: string;
+  /** `--allow-insecure-base-url`: accept an `http://` base URL to a host that is not loopback. */
+  allowInsecureBaseUrl?: boolean;
 }
 
 /** Resolve credentials with precedence flag > env > active context. */
@@ -225,10 +229,15 @@ export function resolve(cfg: Config, flags: GlobalFlags): Resolved {
   );
   const [spaceId, spaceIdSource] = pick(flags.space, process.env[ENV.spaceId], ctx?.spaceId);
   const [baseUrlRaw] = pick(flags.baseUrl, process.env[ENV.baseUrl], ctx?.baseUrl);
+  const allowInsecureBaseUrl = flags.allowInsecureBaseUrl === true;
+  // The key goes out with every request, so a cleartext URL to a non-loopback host stops here,
+  // before any command reads the key or makes a request.
+  if (baseUrlRaw) assertSafeBaseUrl(baseUrlRaw, allowInsecureBaseUrl);
   return {
     apiKey,
     spaceId,
     baseUrl: baseUrlRaw ? normalizeBaseUrl(baseUrlRaw) : DEFAULT_BASE_URL,
+    allowInsecureBaseUrl,
     apiKeySource,
     apiKeyStorage: apiKeySource === "context" && ctx ? storageOf(ctx) : "",
     spaceIdSource,

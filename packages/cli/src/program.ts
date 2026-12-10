@@ -10,6 +10,7 @@ import { dockerContextCommand, dockerEnvCommand } from "./commands/docker.js";
 import { domainsCommand } from "./commands/domains.js";
 import { filesCommand } from "./commands/files.js";
 import { importsCommand } from "./commands/imports.js";
+import { previewsCommand } from "./commands/previews.js";
 import { loginCommand } from "./commands/login.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
 import { templatesCommand } from "./commands/templates.js";
@@ -37,7 +38,8 @@ const applyGlobals = (cmd: Command): void => {
   };
   add("--api-key <key>", "Krova Cloud API key (overrides env and context)");
   add("--space <id>", "Space ID (overrides KROVA_SPACE_ID and context)");
-  add("--base-url <url>", "override the API base URL");
+  add("--base-url <url>", "override the API base URL (https, or http only to localhost)");
+  add("--allow-insecure-base-url", "allow an http:// base URL to a host other than localhost; the API key is then sent unencrypted");
   add("--context <name>", "use a named context (overrides KROVA_CONTEXT)");
   add("--json", "output machine-readable JSON instead of a table");
   add("-o, --output <format>", "output format: table (default) or json; -o json is the same as --json");
@@ -66,6 +68,7 @@ export function buildProgram(): Command {
   program.addCommand(whoamiCommand());
   program.addCommand(cubesCommand());
   program.addCommand(domainsCommand());
+  program.addCommand(previewsCommand());
   program.addCommand(importsCommand());
   program.addCommand(snapshotsCommand());
   program.addCommand(templatesCommand());

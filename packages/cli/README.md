@@ -65,9 +65,11 @@ krova cubes create \
 # --termination-protection, --idle-timeout <minutes>, --wait, and the sandbox
 # options below (--sandbox, --delete-after, --delete-when-stopped, ...)
 krova cubes wait <cube>              # block until the Cube is running (--state, --timeout <seconds>)
-krova cubes power-off <cube>
-krova cubes wake <cube>
+krova cubes power-off <cube>     # --force kills the process at once (no graceful shutdown; the next start may run fsck)
+krova cubes wake <cube>            # power-off, wake, restart, delete and snapshots restore all take --idempotency-key <key>
 krova cubes restart <cube>   # cold restart — the only way to pick up a new kernel
+krova cubes pause <cube>     # pause with the memory: CPU and RAM are freed and only storage is billed (--wait, --idempotency-key)
+krova cubes resume <cube>    # carry on where it left off; open connections reset (--wait, --idempotency-key)
 krova cubes ssh-port <cube> --port 2222   # in-Cube sshd port, NOT the host port
 krova cubes rename <cube> <new-name>      # 1-64 printable characters; names need not be unique
 krova cubes resize <cube> --vcpu 4 --ram 8 --disk 40   # any of the three; disk only grows
@@ -76,7 +78,7 @@ krova cubes extend <cube> 24h        # move the deadline later, to 24 hours from
 krova cubes update <cube> --delete-after off   # remove the deadline (or a new duration to move it)
 # `cubes update` takes every field the API can change, in one request; only the flags you type are sent:
 #   --name, --idle-timeout, --delete-after, --sandbox / --no-sandbox, --delete-when-stopped / --no-delete-when-stopped,
-#   --idle-action stop|delete, --auto-snapshots / --no-auto-snapshots, --backup-on-delete / --no-backup-on-delete,
+#   --idle-action stop|delete|pause, --auto-snapshots / --no-auto-snapshots, --backup-on-delete / --no-backup-on-delete,
 #   --termination-protection / --no-termination-protection, --label key=value (repeat; replaces ALL labels), --clear-labels
 krova cubes update <cube> --no-sandbox --label team=ml   # make a sandbox permanent, and label it
 krova ls --label team=ml             # only Cubes with this label (repeat --label to add terms)
@@ -90,11 +92,13 @@ krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips 
 
 In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before deleting, because it is permanent. In scripts and pipes (no terminal) they run without a prompt, as before. Pass `-y, --yes` to skip it.
 
+`krova cubes pause` writes the Cube's memory and device state to its server's disk and ends its process, so the Cube stops using CPU and RAM and is billed for storage only (its disk, plus the memory file at the same per-GB rate). `krova cubes resume` loads the memory again and the Cube carries on with its processes and in-memory state intact; open network connections reset. While a Cube is paused, `wake`, `restart`, `resize`, `snapshots restore` and a move are refused with 409 `cube_paused`; power-off, delete, snapshots, rename and labels still work. A Cube with more than 32 GB of RAM, or on the Free plan, cannot pause, and a pause lasts at most 7 days (the Cube is then powered off, and a `cube.pause_expiring` webhook is sent about 24 hours before). Both commands only queue the change: `--wait` blocks until the Cube is `paused` (or `running` for `resume`; it stops at once if the memory could not be loaded and the Cube ended `stopped`, and `krova cubes wake` then boots it fresh), `--wait-timeout <seconds>` limits it, and `krova cubes wait <cube> --state paused` waits for it separately. `krova cubes create` and `update` take `--idle-action pause` with `--idle-timeout`, so an idle Cube is paused rather than powered off.
+
 `krova cubes resize` sends only the sizes you give it. The API queues the change and says whether it is applied live or restarts the Cube; the Cube keeps its size until then, so check it with `krova cubes get <cube>`. In a terminal it first shows the current and new size and asks `[y/N]`, because a RAM decrease, or a vCPU change on a Cube that cannot hotplug, restarts the Cube. Scripts and pipes run without a prompt, and `-y, --yes` skips it. `krova whoami` shows when the API key expires (`never` for a key that does not).
 
 `--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube stops costing money. It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`.
 
-Sandbox options on `krova cubes create` make a Cube that deletes itself, so use them only for a Cube you can lose. `--sandbox` is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. `--delete-after <duration>` sets the deadline (`5m` to `30d`, written like `90m`, `24h` or `7d`; anything else fails before a request is sent), `--delete-when-stopped` deletes the Cube when it stops, and `--idle-action <stop|delete>` with `--idle-timeout` deletes it, rather than powering it off, after an idle stretch. `--no-auto-snapshots` and `--no-backup-on-delete` turn those two off, and `--label key=value` (repeat it, up to 32) attaches labels. A flag you give wins over `--sandbox`, but a sandbox must still delete itself. A Cube with termination protection can't have an auto-delete. If the server does not report the new Cube as deleting itself (an older server), the CLI warns on stderr, because the Cube is then permanent.
+Sandbox options on `krova cubes create` make a Cube that deletes itself, so use them only for a Cube you can lose. `--sandbox` is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. `--delete-after <duration>` sets the deadline (`5m` to `30d`, written like `90m`, `24h` or `7d`; anything else fails before a request is sent), `--delete-when-stopped` deletes the Cube when it stops, and `--idle-action <stop|delete|pause>` with `--idle-timeout` deletes it (or pauses it), rather than powering it off, after an idle stretch. `--no-auto-snapshots` and `--no-backup-on-delete` turn those two off, and `--label key=value` (repeat it, up to 32) attaches labels. A flag you give wins over `--sandbox`, but a sandbox must still delete itself. A Cube with termination protection can't have an auto-delete. If the server does not report the new Cube as deleting itself (an older server), the CLI warns on stderr, because the Cube is then permanent.
 
 `krova cubes extend <cube> <duration>` moves the deadline later, to that long from now, `5m` to `30d`. It replaces the old deadline, it does not add to it, so running it again keeps the Cube alive; it prints the new deadline, and fails if the server did not set one. It reads the Cube first and refuses, sending nothing, a Cube with no deadline (it would create one) and a deadline that would be earlier (it would shorten it); `krova cubes update --delete-after` is the command that sets, shortens or removes a deadline. `krova cubes update <cube> --delete-after <duration|off>` sets the deadline to that long from now (including on a Cube with none, and a shorter one), or removes it with `off`. `--idle-timeout` and `--delete-after` can be given together and go out as one request, so both apply or neither does. Krova sends a `cube.expiring` webhook when a deadline is less than 10 minutes away, and again if you move it. `krova cubes get` shows `Deletes at`, `Deletes when stopped` and `Labels`, and `--json` includes `deleteAt`, `sandbox` and `labels`. `krova ls --label key=value` (also `krova cubes list`) keeps only Cubes that have every label you give, exactly; up to 10 terms. A bad `--label` fails before a request is sent, so a typo never lists every Cube. ⛔ `krova cubes power-off` deletes a Cube that has `deleteWhenStopped` on, disk included: check `krova cubes get` first.
 
@@ -241,6 +245,13 @@ krova domains set-origin <cube> <domain-id> https
 # same setting; add --confirm-mixed-proxy-protocol to save a mix anyway.
 krova domains add <cube> --domain app.example.com --port 8080 --proxy-protocol v2
 krova domains set-proxy-protocol <cube> <domain-id> v2    # or v1, or off
+
+# Preview links: a private link to one Cube port. The link is shown ONCE, when you create it, and is never stored;
+# anyone who holds it can open the port until it expires or you revoke it, so share it like a password.
+krova previews create <cube> --port 3000                    # --ttl-seconds 60 to 604800 (default 3600), --mode view|control, --idempotency-key <key>
+krova previews list <cube>                                  # ID, port, mode, status, hostname, expiry; never a link
+krova previews get <cube> <preview-id>                      # open the link once the status is ready
+krova previews rm <cube> <preview-id>                       # revoke; the status reads revoking until the host confirms
 
 # Snapshots + restore
 krova snapshots list <cube>
@@ -391,7 +402,8 @@ Available on every command (flag > env var > context):
 | --- | --- | --- |
 | `--api-key <key>` | `KROVA_API_KEY` | API key |
 | `--space <id>` | `KROVA_SPACE_ID` | Space ID (else auto-detected) |
-| `--base-url <url>` | `KROVA_BASE_URL` | override the API base URL |
+| `--base-url <url>` | `KROVA_BASE_URL` | override the API base URL. It must be `https`, or `http` only to `localhost`, `127.0.0.1` or `::1`, because the API key is sent with every request |
+| `--allow-insecure-base-url` | | accept an `http://` base URL to any other host (a trusted private network or a test server); the key then travels unencrypted |
 | `--context <name>` | `KROVA_CONTEXT` | select a named context |
 | `--json` | | machine-readable JSON output |
 | `-o, --output <format>` | | `table` (default) or `json`; `-o json` is the same as `--json` |

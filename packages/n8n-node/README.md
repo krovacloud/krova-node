@@ -36,6 +36,8 @@ Every operation authenticates with a **Krova Cloud API** credential.
 | **API Key** | Yes | — | A `kro_...` key from your Space. Sent as the `X-API-KEY` header. |
 | **Base URL** | No | `https://krova.cloud/api/v1` | Change only for self-hosted or test endpoints. |
 
+The node sends requests through n8n's own HTTP client, not through `@krovacloud/sdk`, so it has no `allowInsecureBaseUrl` switch: the SDK, the CLI and the MCP server refuse a cleartext `http://` base URL to a host that is not loopback, but this node uses whatever **Base URL** holds. The API key travels in every request, so keep **Base URL** on `https://`, and use `http://` only for a local test server on a network nobody else can read.
+
 ## Operations
 
 ### Cube
@@ -46,17 +48,26 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 | --- | --- | --- | --- |
 | **List** | Space ID; Return All (default on, off in a node saved at version 1), or Limit (default 50, at most 100; 10 in a node saved at version 1) | List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a `cubes` list and its `pagination`. With Return All off, one request returns up to Limit Cubes. A List saved before Return All existed is a version 1 node and keeps returning the first 10 Cubes in one item; switch Return All on in the node, or add a new node, to read every page | `GET /spaces/{spaceId}/cubes` |
 | **Get** | Space ID, Cube ID | Retrieve a single Cube by ID | `GET /spaces/{spaceId}/cubes/{cubeId}` |
-| **Create** | Space ID, Name, Image, SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
-| **Power Off** | Space ID, Cube ID | Power off a running Cube — preserves data, stops compute billing, frees host RAM. If the Cube has `deleteWhenStopped` on, powering it off deletes it and its disk, so run Get on the Cube first and check it | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
-| **Restart** | Space ID, Cube ID | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
+| **Create** | Space ID, Name, Image (or Snapshot ID), SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Snapshot ID, Termination Protection, Auto Snapshots, Backup On Delete, Idempotency Key, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
+| **Power Off** | Space ID, Cube ID; optional Force, Idempotency Key | Power off a running Cube — preserves data, stops compute billing, frees host RAM. If the Cube has `deleteWhenStopped` on, powering it off deletes it and its disk, so run Get on the Cube first and check it | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
+| **Restart** | Space ID, Cube ID; optional Idempotency Key | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
 | **Set Termination Protection** | Space ID, Cube ID, Termination Protection | Turn a Cube's termination protection on or off. While it is on, the API refuses to delete the Cube (HTTP `409`) until it is turned off. Power-off, start, restart, snapshot and restore still work. Idempotent: setting the current value changes nothing | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
-| **Start** | Space ID, Cube ID | Start a stopped Cube | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
-| **Delete** | Space ID, Cube ID | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
+| **Start** | Space ID, Cube ID; optional Idempotency Key | Start a stopped Cube. A paused Cube is refused with `409`: use **Resume**. | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
+| **Delete** | Space ID, Cube ID; optional Idempotency Key | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
+| **Pause** | Space ID, Cube ID; optional Idempotency Key | Pause a running Cube **with its memory** (asynchronous). CPU and RAM are freed and the Cube is billed for storage only; **Resume** carries on where it left off (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with `409`. A Cube with more than 32 GB of RAM, or on the Free plan, cannot pause, and a pause lasts at most 7 days. | `POST /spaces/{spaceId}/cubes/{cubeId}/pause` |
+| **Resume** | Space ID, Cube ID; optional Idempotency Key | Resume a paused Cube (asynchronous). Bills the 60-second start minimum. If the memory cannot be loaded the Cube ends stopped with its disk intact: use **Start**. | `POST /spaces/{spaceId}/cubes/{cubeId}/resume` |
+| **Resize** | Space ID, Cube ID, Resize To (at least one of vCPU, RAM (GB), Disk (GB)); optional Idempotency Key | Change a Cube's size (asynchronous). Disk can only grow. The answer says whether the change is live or restarts the Cube. Billable. | `POST /spaces/{spaceId}/cubes/{cubeId}/resize` |
+| **Update** | Space ID, Cube ID, Update Fields: Name, Labels, Idle Timeout, Idle Action, Sandbox, Delete After, Delete When Stopped, Auto Snapshots, Backup On Delete, Termination Protection | Change several settings in one request (add at least one field). Labels replace all existing labels. For Idle Timeout and Delete After, `0` turns the setting off. A Delete After deadline can delete the Cube sooner: to only push one later, use **Extend**. | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
+| **Set SSH Port** | Space ID, Cube ID, Cube Port | Change the port inside the Cube that SSH is forwarded to (default 22), not the host port. A port nothing listens on makes SSH unreachable. | `PUT /spaces/{spaceId}/cubes/{cubeId}/ssh-port` |
+| **Get SSH Info** | Space ID, Cube ID | Host, port, login user and pinned host keys for SSH | `GET /spaces/{spaceId}/cubes/{cubeId}/ssh` |
 | **Extend** | Space ID, Cube ID, Delete After (Minutes) | Move a Cube's delete deadline later, to a number of minutes from now, 5 to 43200 (30 days). It replaces the old deadline, it is not added to it. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier | `GET`, then `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 
 #### Create field notes
 
-- **Image** — an OS image slug or ID. Fetch valid values from **Catalog → Get Images**.
+- **Image**: an OS image slug or ID. Fetch valid values from **Catalog → Get Images**. Leave it empty when you add a **Snapshot ID**: an empty Image is not sent, and sending both is a `400`.
+- **Snapshot ID** (optional): create the Cube from a completed snapshot or template (see **Template → List**) instead of from an image. The Cube takes the snapshot's image, **Disk (GB)** cannot be smaller than the source Cube's disk, and **User Data** cannot be sent with it.
+- **Termination Protection**, **Auto Snapshots**, **Backup On Delete** (optional): sent only when added. The API defaults the last two to on, so add them to turn them off. **Idle Action** also offers **Pause**, which pauses the Cube with its memory at the idle timeout (not on the Free plan).
+- **Idempotency Key** (optional): a unique key, up to 255 characters. Running the node again with the same key returns the first response instead of creating a second Cube. Kept 24 hours and scoped to the Space.
 - **SSH Public Key** — written to the Cube login user's `~/.ssh/authorized_keys` at boot. That user is `ubuntu` on Ubuntu images and `debian` on Debian images (both with passwordless `sudo`); Cubes created before August 2026 log in as `root`. Must start with `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-*`, `ssh-dss`, or `sk-*@openssh.com`.
 - **vCPU / RAM (GB) / Disk (GB)** — sent as nested `resources.{vcpu,ramGb,diskGb}`. Every Space gets the same per-Cube ceiling (16 vCPU / 32 GB RAM / 100 GB disk) — **size is not tiered**. Ceilings depend on a per-Space override and on host capacity, not on which tier you are on.
 - **Region** (optional) — a region slug from **Catalog → Get Regions**. Leave empty to auto-select.
@@ -81,8 +92,9 @@ Custom domains attached to a Cube. Every operation takes a **Space ID** and **Cu
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
 | **List** | Space ID, Cube ID | List the custom domains attached to a Cube | `GET /spaces/{spaceId}/cubes/{cubeId}/domains` |
-| **Create** | Space ID, Cube ID, Domain, Port; optional Origin Scheme; Additional Fields: PROXY Protocol, Confirm Mixed PROXY Protocol | Attach a custom domain | `POST /spaces/{spaceId}/cubes/{cubeId}/domains` |
-| **Update** | Space ID, Cube ID, Domain Mapping ID, Origin Scheme; Additional Fields: PROXY Protocol, Confirm Mixed PROXY Protocol | Change a domain's proxy settings | `PATCH /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}` |
+| **Get DNS Records** | Space ID, Cube ID, Domain Mapping ID | The DNS records a domain needs, each checked against live DNS. `missing` means not published yet (expected before you create it, never an error). Rate limited: do not run it in a tight loop. | `GET /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}/records` |
+| **Create** | Space ID, Cube ID, Domain, Port; optional Origin Scheme; Additional Fields: PROXY Protocol, Confirm Mixed PROXY Protocol and the domain settings below; optional Idempotency Key | Attach a custom domain | `POST /spaces/{spaceId}/cubes/{cubeId}/domains` |
+| **Update** | Space ID, Cube ID, Domain Mapping ID, Origin Scheme; Additional Fields: PROXY Protocol, Confirm Mixed PROXY Protocol and the domain settings below | Change a domain's settings | `PATCH /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}` |
 | **Delete** | Space ID, Cube ID, Domain Mapping ID | Detach a custom domain | `DELETE /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}` |
 
 **Origin Scheme** (Create and Update) — the transport the edge uses to reach the
@@ -103,6 +115,18 @@ that port first, or every request to the domain fails. Every domain on the same
 Cube port needs the same setting: a save that would mix them fails with `409`,
 naming the other domains, unless **Confirm Mixed PROXY Protocol** is on.
 
+**Domain settings** (Additional Fields, Create and Update): each is sent only when
+added, and a setting left out keeps its value on an Update.
+
+- **Security Headers Mode**: **Enforced** (the default) has the edge set the platform security headers, **App Managed** lets the app's own headers pass through.
+- **Response Header Timeout (Seconds)**: how long the app may take to send response headers, 10 to 3600 (default 300).
+- **Max Request Body (MB)**: 1 to 10240; `0` means no limit.
+- **Response Compression**: edge gzip and zstd compression (default off).
+- **IP Allow List** and **IP Deny List**: comma-separated visitor IPs or CIDRs, at most 50 each. With an allow list only those addresses reach the app; a visitor on the deny list gets a `403`. Add the field empty to remove the list.
+- **Basic Auth User** and **Basic Auth Password**: HTTP Basic Auth for every request. Set both together; Krova hashes the password and never returns it. Type `off` as the user to remove Basic Auth.
+- **CORS Config**: JSON such as `{"allowedOrigins":["https://app.example.com"]}`, applied at the edge; the edge answers preflights itself. Type `null` to turn CORS off.
+- **Request Header Overrides** and **Response Header Overrides**: JSON such as `{"set":{"X-A":"1"},"remove":["Server"]}`. Type `null` to clear them.
+
 
 ### Snapshot
 
@@ -111,9 +135,10 @@ Snapshot and restore a Cube's disk.
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
 | **List** | Space ID, Cube ID | List a Cube's disk snapshots | `GET /spaces/{spaceId}/cubes/{cubeId}/snapshots` |
-| **Create** | Space ID, Cube ID, Name (optional) | Snapshot a Cube's disk | `POST /spaces/{spaceId}/cubes/{cubeId}/snapshots` |
+| **Create** | Space ID, Cube ID, Name (optional); optional Idempotency Key | Snapshot a Cube's disk | `POST /spaces/{spaceId}/cubes/{cubeId}/snapshots` |
+| **Update** | Space ID, Cube ID, Snapshot ID, Update Fields: Is Template, Labels | Mark a snapshot as a template (a snapshot you can create Cubes from, listed by **Template → List**), clear the mark, and/or replace its labels, in one request. Labels replace the whole set. | `PATCH /spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}` |
 | **Delete** | Space ID, Cube ID, Snapshot ID | Delete a snapshot | `DELETE /spaces/{spaceId}/cubes/{cubeId}/snapshots/{snapshotId}` |
-| **Restore** | Space ID, Cube ID, Snapshot ID | Restore the Cube's disk from a snapshot (replaces the disk) | `POST /spaces/{spaceId}/cubes/{cubeId}/restore` |
+| **Restore** | Space ID, Cube ID, Snapshot ID; optional Idempotency Key | Restore the Cube's disk from a snapshot (replaces the disk) | `POST /spaces/{spaceId}/cubes/{cubeId}/restore` |
 
 ### Backup
 
@@ -144,12 +169,48 @@ Expose a Cube TCP port on the host.
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
 | **List** | Space ID, Cube ID | List a Cube's TCP port mappings | `GET /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
-| **Create** | Space ID, Cube ID, Cube Port; Additional Fields: UDP Enabled | Expose a Cube TCP port on the host | `POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
+| **Create** | Space ID, Cube ID, Cube Port; Additional Fields: Whitelisted IPs, Label, UDP Enabled, Idempotency Key | Expose a Cube TCP port on the host | `POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings` |
 | **Delete** | Space ID, Cube ID, Mapping ID | Remove a TCP port mapping | `DELETE /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings/{mappingId}` |
 
-**Warning: open to the whole internet.** The node has no allow-list field, so a mapping created here accepts connections from any address, on TCP and (by default) UDP. If the port serves a database or anything else private, restrict it right away: create the mapping with the Krova dashboard, the API (`whitelistedIps` on `POST .../tcp-mappings`) or the CLI (`krova tcp add --whitelist <cidr>`) instead, or delete the node-created mapping and recreate it there.
+**Warning: open to the whole internet.** Unless you add **Whitelisted IPs**, a mapping created here accepts connections from any address, on TCP and (by default) UDP. If the port serves a database or anything else private, add **Whitelisted IPs** (comma-separated IPs or CIDRs, for example `203.0.113.0/24, 198.51.100.7`; the allow-list applies to both protocols) when you create the mapping. A mapping already created without it stays open until you delete it and create it again with the list.
+
+**Label** (Additional Fields, Create) is an optional human label for the mapping, up to 100 characters.
 
 **UDP Enabled** (Additional Fields, Create) — UDP is forwarded on the same host port as TCP unless you turn this off. Leave the field out to keep UDP on; add it and set it to false for TCP only.
+
+### Preview
+
+Private links to one port of a Cube, so a person can open a web app running there in a browser.
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **List** | Space ID, Cube ID | A Cube's previews, newest first, at most 200. A read never shows the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews` |
+| **Create** | Space ID, Cube ID, Port; Options: TTL (Seconds), Mode, Idempotency Key | Make a private link. **The link is in this response once and is never shown again: anyone who holds it can open the port until it expires (60 seconds to 7 days, default one hour) or is revoked, so treat it like a password and store it before the node finishes.** It works once **Get** reports `ready`. Ports 22, 2019, 2822, 2823 and 2824 are refused. | `POST /spaces/{spaceId}/cubes/{cubeId}/previews` |
+| **Get** | Space ID, Cube ID, Preview ID | One preview: hostname, port, status and expiry. Never the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
+| **Delete** | Space ID, Cube ID, Preview ID | Revoke a link. The answer can read `revoking` for a short while. | `DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
+
+### Space
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **Get** | none | The Space this API key is scoped to, so you do not have to hard-code a Space ID | `GET /space` |
+
+### Template
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **List** | Space ID; Options: Label Filter | The Space's templates: snapshots kept to create new Cubes from (mark one with **Snapshot → Update**, then pass its ID as **Snapshot ID** in **Cube → Create**). **Label Filter** takes comma-separated `key=value` pairs, at most 10, and returns only templates that carry every one. | `GET /spaces/{spaceId}/templates` |
+
+### Import
+
+Turn a `.cube` backup archive into a new Cube. The node drives the API only: it does not read or upload the archive.
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **Create** | Space ID, Name, File Size (Bytes), SSH Key Mode, SSH Public Key; Additional Fields: Region, vCPU Override, RAM Override (MB), Disk Override (GB), User Data, Expected Config | Start an import. The answer has an upload URL for each part of the archive. **Those URLs let anyone who holds them write to the import's storage until they expire, so treat them as secret.** Another step has to PUT each part and keep its ETag. | `POST /spaces/{spaceId}/cubes/imports` |
+| **Get** | Space ID, Import ID | The import's status (`uploading`, `finalizing`, `provisioning`, `complete`, `failed`, `expired`), the Cube it creates and why it failed | `GET /spaces/{spaceId}/cubes/imports/{importId}` |
+| **Complete** | Space ID, Import ID, Parts (JSON), vCPUs, RAM (MB), Disk Limit (GB), Image ID, User Data | Finish the import after the upload: creates the Cube. Billable. Check **Get** before running it again after an error. | `POST /spaces/{spaceId}/cubes/imports/{importId}/complete` |
+| **Cancel** | Space ID, Import ID | Cancel an import whose upload is still in progress | `DELETE /spaces/{spaceId}/cubes/imports/{importId}` |
 
 ### Webhook
 

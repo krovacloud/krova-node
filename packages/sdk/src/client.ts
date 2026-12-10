@@ -71,6 +71,45 @@ export interface DeleteTemplate {
 export type TcpMapping = components["schemas"]["TcpMapping"];
 
 /**
+ * A private preview link of one Cube port. A read shows the hostname and the
+ * status; the link itself (with its token) is returned once, by `previews.create`.
+ */
+export type Preview = components["schemas"]["Preview"];
+
+/**
+ * Request body for `previews.create`: the Cube `port` to open, plus the optional
+ * `ttlSeconds` (60 to 604800, default 3600) and `mode` (`"view"` or `"control"`,
+ * metadata only).
+ */
+export type CreatePreviewInput = NonNullable<
+  paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]["post"]["requestBody"]
+>["content"]["application/json"];
+
+/**
+ * The 202 response of `previews.create`. `link` is the private link, shown
+ * once: it is `null` on a replay of an idempotent request, which also carries
+ * `linkShownOnce: true`.
+ */
+export type CreatePreviewResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]["post"]["responses"][202]["content"]["application/json"];
+
+/**
+ * The 200 response of the Cube actions `pause`, `resume`, `powerOff`, `wake`,
+ * `restore` and `delete`: `{ success: true, cube }`. The action is applied by a
+ * background job, so `cube.state` is the state at the moment of the response
+ * (a pause still reads `running`, with `cube.operation` `"pausing"` once the
+ * job starts). Read the Cube again, or use the webhooks, to follow it to the
+ * end. `cube` is `null` only when the Cube could not be read back a moment
+ * later; the action is not undone.
+ */
+export type CubeActionResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/pause"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.restart`: a {@link CubeActionResult} plus the id of the queued restart job. */
+export type RestartCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/restart"]["post"]["responses"][200]["content"]["application/json"];
+
+/**
  * A backup: a Cube's disk and configuration, kept after the Cube is gone and
  * redeployable as a new Cube. `sharedFromBackupId` is set on a copy another
  * space shared with this one.
@@ -210,22 +249,47 @@ function readEnvBaseUrl(): string | undefined {
   return undefined;
 }
 
+/** True for `localhost` and any loopback address (`127.0.0.0/8`, `::1`), the hosts a cleartext URL may name. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  return host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
 /**
  * Work out the API base URL. Order: the `baseUrl` option, then the
  * `KROVA_BASE_URL` environment variable (where `process.env` exists), then
  * {@link DEFAULT_BASE_URL}. An empty or whitespace-only value counts as unset.
  * Trailing slashes are removed. A bare origin (`https://krova.cloud`) gets
  * `/api/v1` appended; any other path is kept as given.
+ *
+ * The API key travels in every request, so the URL must be `https`, or `http`
+ * to a loopback host (`localhost`, `127.0.0.0/8`, `::1`), or `http` anywhere
+ * when `allowInsecure` is set (a local test server or a trusted private
+ * network). A URL with no scheme, another scheme or no host throws. The message
+ * names the scheme and host only: a URL may carry credentials in its user info.
  */
-function resolveBaseUrl(explicit?: string): string {
+function resolveBaseUrl(explicit?: string, allowInsecure = false): string {
   const raw = [explicit, readEnvBaseUrl()].find((v) => typeof v === "string" && v.trim() !== "");
   if (raw === undefined) return DEFAULT_BASE_URL;
   const trimmed = raw.trim().replace(/\/+$/, "");
-  let url: URL;
+  let url: URL | undefined;
   try {
     url = new URL(trimmed);
   } catch {
-    return trimmed;
+    // Reported below with the other bad values.
+  }
+  const safe =
+    url !== undefined &&
+    url.hostname !== "" &&
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && (allowInsecure || isLoopbackHost(url.hostname))));
+  if (url === undefined || !safe) {
+    const shown = url
+      ? `${url.protocol.replace(/:$/, "")}://${url.hostname || "no host"}`
+      : "a value that is not a URL with a scheme and a host";
+    throw new Error(
+      `KrovaClient: the base URL must be https, or http only for a loopback host (localhost, 127.0.0.1, ::1): refusing ${shown}. The API key travels in every request. Pass allowInsecureBaseUrl: true to permit http for a local test server.`,
+    );
   }
   if (url.pathname === "/" && !url.search && !url.hash) return `${trimmed}${API_PATH}`;
   return trimmed;
@@ -251,8 +315,17 @@ export interface KrovaClientOptions {
    * Override the API base URL. Optional. When omitted, the `KROVA_BASE_URL`
    * environment variable is used if set, else {@link DEFAULT_BASE_URL}. Accepts a
    * full API URL (`https://krova.cloud/api/v1`) or a bare origin (`/api/v1` is added).
+   * It must be `https`, or `http` only to a loopback host (`localhost`,
+   * `127.0.0.1`, `::1`): the API key is sent with every request, so any other
+   * cleartext URL throws unless {@link allowInsecureBaseUrl} is set.
    */
   baseUrl?: string;
+  /**
+   * Permit an `http://` base URL to a host that is not loopback (a trusted
+   * private network, or a test server). Off by default. The key then travels
+   * unencrypted, so turn it on only where nobody can read the traffic.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Auth header scheme. Defaults to `"x-api-key"` (the spec's scheme).
    */
@@ -432,7 +505,7 @@ export class KrovaClient {
     if (!options?.apiKey) {
       throw new Error("KrovaClient: `apiKey` is required.");
     }
-    this.baseUrl = resolveBaseUrl(options.baseUrl);
+    this.baseUrl = resolveBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
     const doFetch = options.fetch ?? globalThis.fetch;
     const maxRetries = options.maxRetries ?? 2;
 
@@ -851,10 +924,19 @@ export class KrovaClient {
      * with `error.code = "termination_protected"` — the Cube had its
      * termination-protection flag set and must be unprotected first. Any other
      * non-2xx response surfaces as a plain {@link KrovaError}.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    delete: async (spaceId: string, cubeId: string) => {
+    delete: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.DELETE("/spaces/{spaceId}/cubes/{cubeId}", {
-        params: { path: { spaceId, cubeId } },
+        params: {
+          path: { spaceId, cubeId },
+          ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+        },
       });
       if (error !== undefined || !response.ok) {
         // Most errors are the flat `{ error: string }` schema; the
@@ -871,18 +953,39 @@ export class KrovaClient {
       return data;
     },
 
-    /** Power off a running Cube (asynchronous — power-off is enqueued). The Cube
-     *  becomes `stopped` (its host RAM is freed); start it again with `wake`. */
-    powerOff: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    /**
+     * Power off a running Cube (asynchronous — power-off is enqueued). The Cube
+     * becomes `stopped` (its host RAM is freed); start it again with `wake`.
+     *
+     * By default the guest is asked to shut down and given about 30 seconds to
+     * unmount its disk. `force: true` kills the process at once: the guest gets
+     * no chance to unmount, so the next start may run a filesystem check. A
+     * `force` request while a power-off is already queued or running is refused
+     * with `409`; a request without `force` is accepted and covered by it.
+     *
+     * @param opts Optional `force` and `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    powerOff: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { force?: boolean; idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/power-off",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          ...(opts?.force !== undefined ? { body: { force: opts.force } } : {}),
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Power-off response was empty." });
       return data;
     },
 
-    /** Start a stopped Cube (asynchronous — start is enqueued). */
     /**
      * Restart a Cube (COLD restart).
      *
@@ -894,23 +997,132 @@ export class KrovaClient {
      *
      * Disk state is preserved; only the kernel changes. The Cube must be
      * `running`. Concurrent restarts of the same Cube are rejected (409) rather
-     * than queued twice.
+     * than queued twice. Resolves to `{ success, jobId, cube }`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    restart: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    restart: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<RestartCubeResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/restart",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Restart Cube response was empty." });
       return data;
     },
 
-    wake: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    /**
+     * Start a stopped Cube (asynchronous — start is enqueued). A paused Cube is
+     * refused with `409` (`cube_paused`): use `resume`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    wake: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/wake",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Start Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Pause a running Cube with its memory (asynchronous: the pause is queued).
+     *
+     * The Cube's memory and device state are written to its server's disk and its
+     * process ends, so CPU and RAM are freed and the Cube is billed for storage
+     * only. `resume` loads the memory again and the Cube
+     * carries on with its processes and in-memory state intact; open network
+     * connections do not survive. While paused, `wake`, `restart`, `resize`,
+     * `restore` and a move are refused with `409`. A Cube with more than 32 GB of
+     * RAM, or on the Free plan, cannot pause; a pause lasts at most 7 days, then
+     * the Cube is powered off.
+     *
+     * Resolves to `{ success, cube }` with the Cube as it is at the moment of the
+     * response (still `running`; `operation` reads `"pausing"` once the job
+     * starts). Poll `get` until `state` is `"paused"`, or use the `cube.paused`
+     * webhook. Throws a {@link KrovaError}: `404` while pausing is not available
+     * on the platform, `403` for the Free plan or a suspended Cube, `409` when
+     * the Cube is not running or is already pausing or paused, `422` over 32 GB,
+     * and `503` (retryable, with `Retry-After`) when the server has no room for
+     * the memory file. Needs the `cube.manage` permission.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    pause: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/pause",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Pause Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Resume a paused Cube (asynchronous: the resume is queued). The memory is
+     * loaded back on the server that paused it and the Cube carries on where it
+     * left off; `operation` reads `"resuming"` until it is `running` again, and
+     * the `cube.resumed` and `cube.running` webhooks follow. Resuming bills the
+     * 60-second start minimum. If the memory cannot be loaded the Cube ends
+     * `stopped` with its disk intact: start it with `wake`.
+     *
+     * Throws a {@link KrovaError}: `403` at the plan's Running Cubes limit or for a
+     * suspended Cube, `409` when the Cube is not paused or is already resuming,
+     * `422` without enough credits, and `503` (retryable, with `Retry-After`)
+     * when the server has no room for it; the Cube stays paused. Needs the
+     * `cube.manage` permission.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    resume: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/resume",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Resume Cube response was empty." });
       return data;
     },
 
@@ -930,14 +1142,31 @@ export class KrovaClient {
 
     /**
      * Restore a Cube's disk from one of its {@link Snapshot}s (asynchronous —
-     * the restore is enqueued). The Cube's current disk is replaced.
+     * the restore is enqueued). The Cube's current disk is replaced. The Cube
+     * moves to `stopping` at once, so a retry without an `idempotencyKey` is
+     * refused with `422` once the first request was accepted.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    restore: async (spaceId: string, cubeId: string, snapshotId: string) => {
+    restore: async (
+      spaceId: string,
+      cubeId: string,
+      snapshotId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/restore",
-        { params: { path: { spaceId, cubeId } }, body: { snapshotId } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body: { snapshotId },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Restore Cube response was empty." });
       return data;
     },
   };
@@ -1063,6 +1292,90 @@ export class KrovaClient {
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       return data;
+    },
+  };
+
+  // ---------------------------------------------------------------------------
+  // Previews
+  // ---------------------------------------------------------------------------
+
+  readonly previews = {
+    /** List a Cube's preview links, newest first, at most 200. A read cannot show a link. */
+    list: async (spaceId: string, cubeId: string): Promise<Preview[]> => {
+      const { data, error, response } = await this.raw.GET(
+        "/spaces/{spaceId}/cubes/{cubeId}/previews",
+        { params: { path: { spaceId, cubeId } } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      return data?.previews ?? [];
+    },
+
+    /**
+     * Make a private preview link to one port of a Cube. Resolves to
+     * `{ preview, link }`.
+     *
+     * ⛔ `link` is shown ONCE, here, and never stored: anyone who holds it can open
+     * the port until `preview.expiresAt` or a revoke, so share it like a password.
+     * Do not open it until `preview.status` is `"ready"` (read it with
+     * `previews.get`). Repeating the request with the same `idempotencyKey`
+     * returns the preview with `link: null` and `linkShownOnce: true`; revoke and
+     * create another if the link was lost.
+     *
+     * Throws a {@link KrovaError}: `403` for an abuse notice on the space owner,
+     * `409` when previews are off, the Cube is being deleted or suspended, has no
+     * address yet, its SSH port was changed, or a cap is reached, and `503` when
+     * the preview service is not available.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    create: async (
+      spaceId: string,
+      cubeId: string,
+      body: CreatePreviewInput,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CreatePreviewResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/previews",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body,
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (!data?.preview)
+        throw krovaErrorFrom(response, { error: "Create preview response had no `preview`." });
+      return data;
+    },
+
+    /** Get one preview. It shows the hostname and the status, never the link. */
+    get: async (spaceId: string, cubeId: string, previewId: string): Promise<Preview> => {
+      const { data, error, response } = await this.raw.GET(
+        "/spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}",
+        { params: { path: { spaceId, cubeId, previewId } } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (!data?.preview)
+        throw krovaErrorFrom(response, { error: "Get preview response had no `preview`." });
+      return data.preview;
+    },
+
+    /**
+     * Revoke a preview link. The host is told first, so the returned preview can
+     * read `"revoking"` for a short while before it is `"revoked"`. A repeated
+     * call answers the same.
+     */
+    delete: async (spaceId: string, cubeId: string, previewId: string): Promise<Preview> => {
+      const { data, error, response } = await this.raw.DELETE(
+        "/spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}",
+        { params: { path: { spaceId, cubeId, previewId } } },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (!data?.preview)
+        throw krovaErrorFrom(response, { error: "Revoke preview response had no `preview`." });
+      return data.preview;
     },
   };
 

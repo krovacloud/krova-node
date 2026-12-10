@@ -271,7 +271,7 @@ test("a bad --delete-after, --label or --idle-action fails before any request", 
     [["--delete-after", "24"], /--delete-after must be a duration from 5m to 30d/],
     [["--label", "team"], /--label must look like key=value/],
     [["--label", "a=1", "--label", "a=2"], /--label names "a" twice with different values/],
-    [["--idle-action", "pause"], /pause/],
+    [["--idle-action", "hibernate"], /hibernate/],
   ] as const) {
     echoCreate();
     const run = await runCli([...CREATE, ...args]);

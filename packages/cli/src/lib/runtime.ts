@@ -58,6 +58,7 @@ export function getRuntime(cmd: Command): Runtime {
     space: opts.space as string | undefined,
     baseUrl: opts.baseUrl as string | undefined,
     context: opts.context as string | undefined,
+    allowInsecureBaseUrl: opts.allowInsecureBaseUrl === true,
   };
   const cfg = load();
   const res = resolve(cfg, flags);

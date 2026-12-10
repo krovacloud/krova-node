@@ -1,5 +1,5 @@
 {
-  "about": "Features that go over the Cube's own SSH have no REST operation, so parity.json (which is keyed by REST operation) cannot list them. This file lists each one with the SDK function, CLI command, MCP tool, AI SDK tool and Skill wording that reach it, and why there is no REST endpoint (decision B1). Three tests check it: packages/cli/tests/parity-ssh.test.ts (SDK functions, CLI commands, Skill text), packages/mcp/tests/parity-ssh.test.ts (MCP tools) and packages/ai-sdk/test/parity-ssh.test.ts (AI SDK tools). A feature that is not built on a surface says why, in a skip.",
+  "about": "Features that go over the Cube's own SSH have no REST operation, so parity.json (which is keyed by REST operation) cannot list them. This file lists each one with the SDK function, CLI command, MCP tool, AI SDK tool, Skill wording and krova-python symbol that reach it, and why there is no REST endpoint (decision B1). Three tests check it: packages/cli/tests/parity-ssh.test.ts (SDK functions, CLI commands, Skill text, the shape of the Python symbols), packages/mcp/tests/parity-ssh.test.ts (MCP tools) and packages/ai-sdk/test/parity-ssh.test.ts (AI SDK tools). The Python symbols are checked in krova-python by its own parity-ssh.json and tests/test_parity_ssh.py. A feature that is not built on a surface says why, in a skip.",
   "rest": "none: exec, files and Docker go over the Cube's own SSH from the caller's machine, never through a Krova API or an agent inside the Cube (decision B1)",
   "features": {
     "exec": {
@@ -8,7 +8,7 @@
       "mcp": "cube_exec",
       "aiSdk": "krova_run",
       "skill": "cube_exec",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeShell.run", "krova.shell:CubeShell.spawn"]
     },
     "files.read": {
       "sdk": ["ssh:CubeFiles.read"],
@@ -16,7 +16,7 @@
       "mcp": "cube_read_file",
       "aiSdk": "krova_read_file",
       "skill": "cube_read_file",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeFiles.read"]
     },
     "files.write": {
       "sdk": ["ssh:CubeFiles.write"],
@@ -24,7 +24,7 @@
       "mcp": "cube_write_file",
       "aiSdk": "krova_write_file",
       "skill": "cube_write_file",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeFiles.write"]
     },
     "files.list": {
       "sdk": ["ssh:CubeFiles.list", "ssh:CubeFiles.stat"],
@@ -32,7 +32,7 @@
       "mcp": "cube_list_files",
       "aiSdk": "krova_list_files",
       "skill": "cube_list_files",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeFiles.list", "krova.shell:CubeFiles.stat"]
     },
     "files.remove": {
       "sdk": ["ssh:CubeFiles.remove"],
@@ -40,7 +40,7 @@
       "mcp": "cube_remove_file",
       "aiSdk": "krova_remove_file",
       "skill": "cube_remove_file",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeFiles.remove"]
     },
     "files.sync": {
       "sdk": ["ssh:CubeFiles.sync"],
@@ -48,7 +48,7 @@
       "mcp": "cube_sync",
       "aiSdk": { "skip": "offered as the factory krovaSyncTool, which needs a fixed local folder and a connected shell, so it is not part of krovaTools" },
       "skill": "cube_sync",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.shell:CubeFiles.sync"]
     },
     "run.job": {
       "sdk": ["ssh:runJob"],
@@ -56,7 +56,7 @@
       "mcp": { "skip": "left out on purpose: the MCP server does not create a Cube and run a command on it in one tool call. Use krova run, runJob or krovaRunJobTool" },
       "aiSdk": { "skip": "offered as the factory krovaRunJobTool, which needs a client and a fixed local folder, so it is not part of krovaTools" },
       "skill": "runJob",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.jobs:run_job"]
     },
     "docker.host": {
       "sdk": ["docker:dockerHost", "docker:buildDockerHost", "docker:defaultDockerAlias"],
@@ -64,7 +64,54 @@
       "mcp": "cube_docker_host",
       "aiSdk": { "skip": "the Docker host settings are for a person's own docker command; an AI SDK agent already has krova_run inside the Cube" },
       "skill": "cube_docker_host",
-      "python": { "skip": "not in krova-python yet" }
+      "python": ["krova.docker:docker_host", "krova.docker:build_docker_host", "krova.docker:default_docker_alias"]
+    },
+    "sandbox.spec": {
+      "sdk": ["sandbox:validateSpec", "sandbox:loadSpecFile", "sandbox:parseSpecText", "sandbox:specHash", "sandbox:canonicalJson", "sandbox:resolveSecrets"],
+      "cli": "sandbox validate",
+      "mcp": "sandbox_validate",
+      "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
+      "skill": "krova sandbox validate",
+      "python": [
+        "krova.sandbox:validate_spec",
+        "krova.sandbox:load_spec_file",
+        "krova.sandbox:parse_spec_text",
+        "krova.sandbox:spec_hash",
+        "krova.sandbox:canonical_json",
+        "krova.sandbox:resolve_secrets"
+      ]
+    },
+    "sandbox.up": {
+      "sdk": ["sandbox:sandboxUp", "sandbox:Sandbox.create"],
+      "cli": "sandbox up",
+      "mcp": "sandbox_up",
+      "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
+      "skill": "krova sandbox up",
+      "python": ["krova.sandbox:sandbox_up", "krova.sandbox:Sandbox.create"]
+    },
+    "sandbox.down": {
+      "sdk": ["sandbox:sandboxDown", "sandbox:Sandbox.down"],
+      "cli": "sandbox down",
+      "mcp": "sandbox_down",
+      "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
+      "skill": "krova sandbox down",
+      "python": ["krova.sandbox:sandbox_down", "krova.sandbox:Sandbox.down"]
+    },
+    "sandbox.status": {
+      "sdk": ["sandbox:sandboxStatus", "sandbox:Sandbox.status"],
+      "cli": "sandbox status",
+      "mcp": "sandbox_status",
+      "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
+      "skill": "krova sandbox status",
+      "python": ["krova.sandbox:sandbox_status", "krova.sandbox:Sandbox.status"]
+    },
+    "sandbox.prune": {
+      "sdk": ["sandbox:sandboxPrune"],
+      "cli": "sandbox prune",
+      "mcp": "sandbox_prune",
+      "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
+      "skill": "krova sandbox prune",
+      "python": ["krova.sandbox:sandbox_prune"]
     }
   }
 }

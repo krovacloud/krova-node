@@ -141,6 +141,25 @@ describe("tool registry", () => {
       "sandbox_up",
       "sandbox_down",
       "sandbox_status",
+      "sandbox_validate",
+      "sandbox_prune",
+      // Pause, previews, the Space, resize, the SSH port, snapshot templates and labels, the
+      // Cube PATCH and imports (parity-tools.test.ts covers them).
+      "pause_cube",
+      "resume_cube",
+      "list_previews",
+      "create_preview",
+      "get_preview",
+      "delete_preview",
+      "get_space",
+      "resize_cube",
+      "set_cube_ssh_port",
+      "update_snapshot",
+      "update_cube",
+      "create_import",
+      "get_import",
+      "complete_import",
+      "cancel_import",
     ].sort();
     assert.deepEqual(TOOLS.map((t) => t.name).sort(), expected);
 

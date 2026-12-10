@@ -109,11 +109,12 @@ describe("create_cube: sandbox options", () => {
     }
   });
 
-  it("accepts only stop or delete for idleAction, and an idle timeout of 10 to 10080", () => {
+  it("accepts only stop, delete or pause for idleAction, and an idle timeout of 10 to 10080", () => {
     const { idleAction, idleTimeoutMinutes } = findTool("create_cube").inputSchema;
     assert.ok(z.safeParse(idleAction!, "stop").success);
     assert.ok(z.safeParse(idleAction!, "delete").success);
-    assert.ok(!z.safeParse(idleAction!, "pause").success);
+    assert.ok(z.safeParse(idleAction!, "pause").success);
+    assert.ok(!z.safeParse(idleAction!, "hibernate").success);
     assert.ok(z.safeParse(idleTimeoutMinutes!, 10).success);
     assert.ok(z.safeParse(idleTimeoutMinutes!, 10_080).success);
     assert.ok(!z.safeParse(idleTimeoutMinutes!, 9).success);
