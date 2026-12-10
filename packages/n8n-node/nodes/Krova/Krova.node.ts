@@ -1,5 +1,6 @@
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
+import { basicAuthPreSend } from './basic-auth';
 import { extendPreSend } from './extend';
 import { extraResourceProperties } from './resources';
 import {
@@ -1133,6 +1134,7 @@ export class Krova implements INodeType {
 								method: 'POST',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains',
 							},
+							send: { preSend: [basicAuthPreSend] },
 						},
 					},
 					{
@@ -1183,6 +1185,7 @@ export class Krova implements INodeType {
 								method: 'PATCH',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains/{{ encodeURIComponent($parameter["mappingId"]) }}',
 							},
+							send: { preSend: [basicAuthPreSend] },
 						},
 					},
 				],
@@ -1301,9 +1304,14 @@ export class Krova implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'HTTP Basic Auth user name for every request to the domain. Setting it needs Basic Auth Password. Type off to remove Basic Auth.',
+							'HTTP Basic Auth user name for every request to the domain. Setting it needs Basic Auth Password. Type off, with no password, to remove Basic Auth; off with a password is a user called off.',
 						routing: {
-							send: { type: 'body', property: 'basicAuthUser', value: '={{ $value === "off" ? null : $value }}' },
+							send: {
+								type: 'body',
+								property: 'basicAuthUser',
+								value:
+									'={{ $value === "off" && !$parameter["domainAdditionalFields"]?.basicAuthPassword ? null : $value }}',
+							},
 						},
 					},
 					{
