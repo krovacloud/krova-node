@@ -110,7 +110,7 @@
       "cli": "sandbox prune",
       "mcp": "sandbox_prune",
       "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
-      "skill": { "skip": "the Skill does not cover pruning template builders yet" },
+      "skill": "krova sandbox prune",
       "python": ["krova.sandbox:sandbox_prune"]
     }
   }
