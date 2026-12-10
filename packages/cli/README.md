@@ -65,8 +65,8 @@ krova cubes create \
 # --termination-protection, --idle-timeout <minutes>, --wait, and the sandbox
 # options below (--sandbox, --delete-after, --delete-when-stopped, ...)
 krova cubes wait <cube>              # block until the Cube is running (--state, --timeout <seconds>)
-krova cubes power-off <cube>
-krova cubes wake <cube>
+krova cubes power-off <cube>     # --force kills the process at once (no graceful shutdown; the next start may run fsck)
+krova cubes wake <cube>            # power-off, wake, restart, delete and snapshots restore all take --idempotency-key <key>
 krova cubes restart <cube>   # cold restart — the only way to pick up a new kernel
 krova cubes pause <cube>     # pause with the memory: CPU and RAM are freed and only storage is billed (--wait, --idempotency-key)
 krova cubes resume <cube>    # carry on where it left off; open connections reset (--wait, --idempotency-key)

@@ -423,21 +423,39 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     });
 }
 
+/** The flags `power-off` and `wake` hand to the SDK. */
+interface ActionOptions {
+  idempotencyKey?: string;
+  force?: boolean;
+}
+
 function actionCmd(
   name: string,
   past: string,
-  fn: (c: ReturnType<typeof makeClient>["cubes"], space: string, id: string) => Promise<unknown>,
+  fn: (
+    c: ReturnType<typeof makeClient>["cubes"],
+    space: string,
+    id: string,
+    opts: ActionOptions,
+  ) => Promise<unknown>,
   description = `${name} a Cube`,
+  addFlags: (cmd: Command) => Command = (cmd) => cmd,
 ): Command {
-  return new Command(name)
-    .argument("<cube>", "cube name or ID")
+  return addFlags(
+    new Command(name)
+      .argument("<cube>", "cube name or ID")
+      .option("--idempotency-key <key>", "idempotency key (24h dedupe)"),
+  )
     .description(description)
-    .action(async (cubeRef: string, _opts, cmd: Command) => {
+    .action(async (cubeRef: string, opts, cmd: Command) => {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      await fn(client.cubes, space, id);
+      await fn(client.cubes, space, id, {
+        ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : {}),
+        ...(opts.force ? { force: true } : {}),
+      });
       if (rt.json) return printJSON({ id, result: past });
       process.stdout.write(`${past} cube ${id}\n`);
     });
@@ -447,6 +465,7 @@ function deleteCmd(): Command {
   return new Command("delete")
     .argument("<cube>", "cube name or ID")
     .option("-y, --yes", "skip the confirmation prompt")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("delete a Cube (permanent)")
     .action(async (cubeRef: string, opts, cmd: Command) => {
       const rt = getRuntime(cmd);
@@ -459,7 +478,7 @@ function deleteCmd(): Command {
         );
         if (!ok) return printAborted(rt.json);
       }
-      await client.cubes.delete(space, id);
+      await client.cubes.delete(space, id, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined);
       if (rt.json) return printJSON({ id, result: "Deleting" });
       process.stdout.write(`Deleting cube ${id}\n`);
     });
@@ -468,13 +487,14 @@ function deleteCmd(): Command {
 function restartCmd(): Command {
   return new Command("restart")
     .argument("<cube>", "cube name or ID")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("restart a Cube (cold restart — picks up a refreshed kernel)")
-    .action(async (cubeRef: string, _opts, cmd: Command) => {
+    .action(async (cubeRef: string, opts, cmd: Command) => {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      await client.cubes.restart(space, id);
+      await client.cubes.restart(space, id, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined);
       if (rt.json) return printJSON({ id, result: "Restarting" });
       // Say COLD explicitly. A `reboot` from inside the Cube looks equivalent
       // but cannot change the kernel — Firecracker treats a guest reboot as a
@@ -1010,11 +1030,16 @@ export function cubesCommand(): Command {
     actionCmd(
       "power-off",
       "Powering off",
-      (c, s, id) => c.powerOff(s, id),
+      (c, s, id, o) => c.powerOff(s, id, o),
       "power off a Cube (keeps the disk). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk: check `krova cubes get` first",
+      (cmd) =>
+        cmd.option(
+          "--force",
+          "kill the Cube's process at once instead of asking the guest to shut down (about 30 seconds): the guest cannot unmount its disk, so the next start may run a filesystem check",
+        ),
     ),
   );
-  cubes.addCommand(actionCmd("wake", "Starting", (c, s, id) => c.wake(s, id)));
+  cubes.addCommand(actionCmd("wake", "Starting", (c, s, id, o) => c.wake(s, id, o)));
   cubes.addCommand(deleteCmd());
   cubes.addCommand(restartCmd());
   cubes.addCommand(pauseResumeCmd("pause"));

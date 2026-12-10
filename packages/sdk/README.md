@@ -134,13 +134,14 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `setSandbox` | `(spaceId, cubeId, on: boolean)` | the updated `Cube`. `true` sets a 24-hour deadline from now and turns automatic snapshots and the backup kept on delete off, so sending it again moves the deadline. `false` makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on |
 | `setLabels` | `(spaceId, cubeId, labels: Record<string, string>)` | the updated `Cube`. Replaces all labels (up to 32); `{}` clears them |
 | `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. `opts.idempotencyKey` makes retries safe |
-| `delete` | `(spaceId, cubeId)` | enqueues deletion |
-| `powerOff` | `(spaceId, cubeId)` | enqueues a power-off |
-| `wake` | `(spaceId, cubeId)` | enqueues a start |
+| `delete` | `(spaceId, cubeId, opts?)` | enqueues deletion and resolves to `{ success, cube }`. `opts.idempotencyKey` makes retries safe |
+| `powerOff` | `(spaceId, cubeId, opts?: { force?, idempotencyKey? })` | enqueues a power-off and resolves to `{ success, cube }`. `force: true` kills the Cube's process at once instead of waiting about 30 seconds for the guest to unmount its disk, so the next start may run a filesystem check; it is refused with `409` while a power-off is already queued or running |
+| `wake` | `(spaceId, cubeId, opts?)` | enqueues a start and resolves to `{ success, cube }`; a paused Cube is refused with `409` (use `resume`). `opts.idempotencyKey` makes retries safe |
+| `restart` | `(spaceId, cubeId, opts?)` | enqueues a cold restart and resolves to `{ success, jobId, cube }`. `opts.idempotencyKey` makes retries safe |
 | `pause` | `(spaceId, cubeId, opts?)` | enqueues a pause with the Cube's memory and resolves to `{ success, cube }`. The Cube's CPU and RAM are freed and it is billed for storage only; `state` becomes `"paused"` once the job ends (`operation` reads `"pausing"` meanwhile). Refused with `403` on the Free plan, `404` while the platform has pausing off, `409` unless the Cube is running, `422` over 32 GB of RAM, and a retryable `503` when the server has no room. `opts.idempotencyKey` makes retries safe |
 | `resume` | `(spaceId, cubeId, opts?)` | enqueues a resume of a paused Cube and resolves to `{ success, cube }`; the Cube carries on with its processes and memory intact, and open connections reset. `409` when the Cube is not paused, a retryable `503` with `Retry-After` when the server has no room (the Cube stays paused). `opts.idempotencyKey` makes retries safe |
 | `ssh` | `(spaceId, cubeId)` | the Cube's SSH connection info — `host` is its stable SSH hostname (falls back to the server's public IPv4 with no DNS record yet), plus `port`, `user`, `hostKeys` |
-| `restore` | `(spaceId, cubeId, snapshotId)` | enqueues a restore — replaces the Cube's disk from a snapshot |
+| `restore` | `(spaceId, cubeId, snapshotId, opts?)` | enqueues a restore — replaces the Cube's disk from a snapshot — and resolves to `{ success, cube }`. The Cube moves to `stopping` at once, so a retry needs `opts.idempotencyKey` or it is refused with `422` |
 
 ```ts
 // rename and resize

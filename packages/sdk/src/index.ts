@@ -35,6 +35,7 @@ export {
   type Region,
   type ResizeCubeInput,
   type ResizeCubeResult,
+  type RestartCubeResult,
   type Snapshot,
   type Space,
   type TcpMapping,

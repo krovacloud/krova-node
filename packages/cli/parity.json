@@ -101,7 +101,7 @@
     "DELETE /spaces/{spaceId}/cubes/{cubeId}": {
       "sdk": "cubes.delete",
       "cli": "cubes delete",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}": { "sdk": "cubes.get", "cli": "cubes get", "fields": {} },
     "PATCH /spaces/{spaceId}/cubes/{cubeId}": {
@@ -178,8 +178,8 @@
       "sdk": "cubes.powerOff",
       "cli": "cubes power-off",
       "fields": {
-        "force": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends it yet" },
-        "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" }
+        "force": "--force",
+        "Idempotency-Key": "--idempotency-key"
       }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/previews": {
@@ -203,14 +203,14 @@
     "POST /spaces/{spaceId}/cubes/{cubeId}/restart": {
       "sdk": "cubes.restart",
       "cli": "cubes restart",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/restore": {
       "sdk": "cubes.restore",
       "cli": "snapshots restore",
       "fields": {
         "snapshotId": { "arg": "snapshot-id" },
-        "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" }
+        "Idempotency-Key": "--idempotency-key"
       }
     },
     "POST /spaces/{spaceId}/cubes/{cubeId}/resume": {
@@ -256,7 +256,7 @@
     "POST /spaces/{spaceId}/cubes/{cubeId}/wake": {
       "sdk": "cubes.wake",
       "cli": "cubes wake",
-      "fields": { "Idempotency-Key": { "skip": "the API accepts it, but neither the SDK method nor the CLI sends one yet" } }
+      "fields": { "Idempotency-Key": "--idempotency-key" }
     },
     "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": { "label": "--label" } },
     "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },

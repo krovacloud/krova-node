@@ -116,13 +116,14 @@ export function snapshotsCommand(): Command {
     .command("restore")
     .argument("<cube>", "cube name or ID")
     .argument("<snapshot-id>", "the snapshot to restore the Cube's disk from")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe); without one a retry is refused with 422 once the first request was accepted")
     .description("restore a Cube's disk from one of its snapshots (replaces the disk)")
-    .action(async (cubeRef: string, snapshotId: string, _opts, c: Command) => {
+    .action(async (cubeRef: string, snapshotId: string, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      await client.cubes.restore(space, id, snapshotId);
+      await client.cubes.restore(space, id, snapshotId, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined);
       if (rt.json) return printJSON({ id, snapshotId, result: "restore enqueued" });
       process.stdout.write(`Restore of cube ${id} from ${snapshotId} enqueued\n`);
     });

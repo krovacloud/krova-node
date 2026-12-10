@@ -94,8 +94,8 @@ export type CreatePreviewResult =
   paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]["post"]["responses"][202]["content"]["application/json"];
 
 /**
- * The 200 response of the Cube actions `pause` and `resume`: `{ success: true,
- * cube }`. The action is applied by a
+ * The 200 response of the Cube actions `pause`, `resume`, `powerOff`, `wake`,
+ * `restore` and `delete`: `{ success: true, cube }`. The action is applied by a
  * background job, so `cube.state` is the state at the moment of the response
  * (a pause still reads `running`, with `cube.operation` `"pausing"` once the
  * job starts). Read the Cube again, or use the webhooks, to follow it to the
@@ -104,6 +104,10 @@ export type CreatePreviewResult =
  */
 export type CubeActionResult =
   paths["/spaces/{spaceId}/cubes/{cubeId}/pause"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.restart`: a {@link CubeActionResult} plus the id of the queued restart job. */
+export type RestartCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/restart"]["post"]["responses"][200]["content"]["application/json"];
 
 /**
  * A backup: a Cube's disk and configuration, kept after the Cube is gone and
@@ -886,10 +890,19 @@ export class KrovaClient {
      * with `error.code = "termination_protected"` — the Cube had its
      * termination-protection flag set and must be unprotected first. Any other
      * non-2xx response surfaces as a plain {@link KrovaError}.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    delete: async (spaceId: string, cubeId: string) => {
+    delete: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.DELETE("/spaces/{spaceId}/cubes/{cubeId}", {
-        params: { path: { spaceId, cubeId } },
+        params: {
+          path: { spaceId, cubeId },
+          ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+        },
       });
       if (error !== undefined || !response.ok) {
         // Most errors are the flat `{ error: string }` schema; the
@@ -906,18 +919,39 @@ export class KrovaClient {
       return data;
     },
 
-    /** Power off a running Cube (asynchronous — power-off is enqueued). The Cube
-     *  becomes `stopped` (its host RAM is freed); start it again with `wake`. */
-    powerOff: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    /**
+     * Power off a running Cube (asynchronous — power-off is enqueued). The Cube
+     * becomes `stopped` (its host RAM is freed); start it again with `wake`.
+     *
+     * By default the guest is asked to shut down and given about 30 seconds to
+     * unmount its disk. `force: true` kills the process at once: the guest gets
+     * no chance to unmount, so the next start may run a filesystem check. A
+     * `force` request while a power-off is already queued or running is refused
+     * with `409`; a request without `force` is accepted and covered by it.
+     *
+     * @param opts Optional `force` and `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    powerOff: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { force?: boolean; idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/power-off",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          ...(opts?.force !== undefined ? { body: { force: opts.force } } : {}),
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Power-off response was empty." });
       return data;
     },
 
-    /** Start a stopped Cube (asynchronous — start is enqueued). */
     /**
      * Restart a Cube (COLD restart).
      *
@@ -929,23 +963,53 @@ export class KrovaClient {
      *
      * Disk state is preserved; only the kernel changes. The Cube must be
      * `running`. Concurrent restarts of the same Cube are rejected (409) rather
-     * than queued twice.
+     * than queued twice. Resolves to `{ success, jobId, cube }`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    restart: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    restart: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<RestartCubeResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/restart",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Restart Cube response was empty." });
       return data;
     },
 
-    wake: async (spaceId: string, cubeId: string): Promise<unknown> => {
+    /**
+     * Start a stopped Cube (asynchronous — start is enqueued). A paused Cube is
+     * refused with `409` (`cube_paused`): use `resume`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    wake: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/wake",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Start Cube response was empty." });
       return data;
     },
 
@@ -1044,14 +1108,31 @@ export class KrovaClient {
 
     /**
      * Restore a Cube's disk from one of its {@link Snapshot}s (asynchronous —
-     * the restore is enqueued). The Cube's current disk is replaced.
+     * the restore is enqueued). The Cube's current disk is replaced. The Cube
+     * moves to `stopping` at once, so a retry without an `idempotencyKey` is
+     * refused with `422` once the first request was accepted.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
-    restore: async (spaceId: string, cubeId: string, snapshotId: string) => {
+    restore: async (
+      spaceId: string,
+      cubeId: string,
+      snapshotId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<CubeActionResult> => {
       const { data, error, response } = await this.raw.POST(
         "/spaces/{spaceId}/cubes/{cubeId}/restore",
-        { params: { path: { spaceId, cubeId } }, body: { snapshotId } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(opts?.idempotencyKey ? { header: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+          },
+          body: { snapshotId },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Restore Cube response was empty." });
       return data;
     },
   };
