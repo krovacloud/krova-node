@@ -38,7 +38,8 @@ const applyGlobals = (cmd: Command): void => {
   };
   add("--api-key <key>", "Krova Cloud API key (overrides env and context)");
   add("--space <id>", "Space ID (overrides KROVA_SPACE_ID and context)");
-  add("--base-url <url>", "override the API base URL");
+  add("--base-url <url>", "override the API base URL (https, or http only to localhost)");
+  add("--allow-insecure-base-url", "allow an http:// base URL to a host other than localhost; the API key is then sent unencrypted");
   add("--context <name>", "use a named context (overrides KROVA_CONTEXT)");
   add("--json", "output machine-readable JSON instead of a table");
   add("-o, --output <format>", "output format: table (default) or json; -o json is the same as --json");

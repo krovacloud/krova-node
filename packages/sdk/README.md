@@ -92,6 +92,7 @@ Every public export, with its real signature and a short example.
 new KrovaClient({
   apiKey: string,               // required — your "kro_..." token
   baseUrl?: string,             // optional; default: $KROVA_BASE_URL, else "https://krova.cloud/api/v1"
+  allowInsecureBaseUrl?: boolean, // default: false — see "Configuration": http is refused except to localhost
   authScheme?: "x-api-key" | "bearer", // default: "x-api-key"
   maxRetries?: number,          // default: 2 — retries 429/503 (honors Retry-After); 0 disables
   fetch?: typeof fetch,         // optional fetch override (proxy, tests)
@@ -673,6 +674,16 @@ Point the client at a different base URL (self-hosted gateway, staging, a proxy)
 const krova = new KrovaClient({
   apiKey: "kro_...",
   baseUrl: "https://gateway.internal/krova/api/v1",
+});
+```
+
+The API key is sent with every request, so the base URL must be `https`, or `http` only to a loopback host (`localhost`, `127.0.0.1`, `::1`). Any other cleartext URL, and any value with no scheme, makes the constructor throw, whether it came from `baseUrl` or from `KROVA_BASE_URL`; the message names the scheme and host and leaves out any credentials in the URL. For a trusted private network or a local test server on another address, pass `allowInsecureBaseUrl: true`:
+
+```ts
+const krova = new KrovaClient({
+  apiKey: "kro_...",
+  baseUrl: "http://krova.internal:3000",
+  allowInsecureBaseUrl: true, // the key travels unencrypted: only where nobody can read the traffic
 });
 ```
 

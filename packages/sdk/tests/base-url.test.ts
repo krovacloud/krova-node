@@ -134,3 +134,71 @@ test("a runtime whose process has no env falls back to the default", () => {
     globalThis.process = saved;
   }
 });
+
+const makeWith = (baseUrl: string | undefined, allowInsecureBaseUrl?: boolean) =>
+  new KrovaClient({
+    apiKey: "kro_test",
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+    ...(allowInsecureBaseUrl === undefined ? {} : { allowInsecureBaseUrl }),
+  }).baseUrl;
+
+test("http is accepted to a loopback host", () => {
+  for (const url of [
+    "http://localhost:3007",
+    "http://LOCALHOST/api/v1",
+    "http://127.0.0.1:8080",
+    "http://127.1.2.3",
+    "http://[::1]:3000",
+  ]) {
+    assert.doesNotThrow(() => withEnv(undefined, () => make(url)), url);
+  }
+});
+
+test("http to any other host is refused, because the API key travels in every request", () => {
+  for (const url of [
+    "http://krova.internal",
+    "http://10.0.0.5:3000/api/v1",
+    "http://127.0.0.1.evil.example",
+    "http://localhost.evil.example",
+    "http://[2001:db8::1]/api/v1",
+  ]) {
+    assert.throws(() => withEnv(undefined, () => make(url)), /allowInsecureBaseUrl/, url);
+  }
+});
+
+test("the refusal names the scheme and host but never the credentials in the URL", () => {
+  assert.throws(
+    () => withEnv(undefined, () => make("http://admin:hunter2@krova.internal/api/v1")),
+    (err: unknown) => {
+      const message = (err as Error).message;
+      assert.match(message, /http:\/\/krova\.internal/);
+      assert.doesNotMatch(message, /hunter2|admin/);
+      return true;
+    },
+  );
+});
+
+test("allowInsecureBaseUrl: true permits http to any host", () => {
+  assert.equal(
+    withEnv(undefined, () => makeWith("http://krova.internal", true)),
+    "http://krova.internal/api/v1",
+  );
+  assert.throws(
+    () => withEnv(undefined, () => makeWith("http://krova.internal", false)),
+    /allowInsecureBaseUrl/,
+  );
+});
+
+test("a base URL from KROVA_BASE_URL is checked the same way", () => {
+  assert.throws(() => withEnv("http://krova.internal", () => make()), /allowInsecureBaseUrl/);
+  assert.equal(
+    withEnv("http://krova.internal", () => makeWith(undefined, true)),
+    "http://krova.internal/api/v1",
+  );
+});
+
+test("a URL with no scheme, or a scheme other than http and https, is refused", () => {
+  for (const url of ["krova.cloud", "localhost:3007", "ftp://krova.cloud", "//krova.cloud", "https://"]) {
+    assert.throws(() => withEnv(undefined, () => makeWith(url, true)), /base URL/i, url);
+  }
+});

@@ -249,22 +249,47 @@ function readEnvBaseUrl(): string | undefined {
   return undefined;
 }
 
+/** True for `localhost` and any loopback address (`127.0.0.0/8`, `::1`), the hosts a cleartext URL may name. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  return host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
 /**
  * Work out the API base URL. Order: the `baseUrl` option, then the
  * `KROVA_BASE_URL` environment variable (where `process.env` exists), then
  * {@link DEFAULT_BASE_URL}. An empty or whitespace-only value counts as unset.
  * Trailing slashes are removed. A bare origin (`https://krova.cloud`) gets
  * `/api/v1` appended; any other path is kept as given.
+ *
+ * The API key travels in every request, so the URL must be `https`, or `http`
+ * to a loopback host (`localhost`, `127.0.0.0/8`, `::1`), or `http` anywhere
+ * when `allowInsecure` is set (a local test server or a trusted private
+ * network). A URL with no scheme, another scheme or no host throws. The message
+ * names the scheme and host only: a URL may carry credentials in its user info.
  */
-function resolveBaseUrl(explicit?: string): string {
+function resolveBaseUrl(explicit?: string, allowInsecure = false): string {
   const raw = [explicit, readEnvBaseUrl()].find((v) => typeof v === "string" && v.trim() !== "");
   if (raw === undefined) return DEFAULT_BASE_URL;
   const trimmed = raw.trim().replace(/\/+$/, "");
-  let url: URL;
+  let url: URL | undefined;
   try {
     url = new URL(trimmed);
   } catch {
-    return trimmed;
+    // Reported below with the other bad values.
+  }
+  const safe =
+    url !== undefined &&
+    url.hostname !== "" &&
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && (allowInsecure || isLoopbackHost(url.hostname))));
+  if (url === undefined || !safe) {
+    const shown = url
+      ? `${url.protocol.replace(/:$/, "")}://${url.hostname || "no host"}`
+      : "a value that is not a URL with a scheme and a host";
+    throw new Error(
+      `KrovaClient: the base URL must be https, or http only for a loopback host (localhost, 127.0.0.1, ::1): refusing ${shown}. The API key travels in every request. Pass allowInsecureBaseUrl: true to permit http for a local test server.`,
+    );
   }
   if (url.pathname === "/" && !url.search && !url.hash) return `${trimmed}${API_PATH}`;
   return trimmed;
@@ -290,8 +315,17 @@ export interface KrovaClientOptions {
    * Override the API base URL. Optional. When omitted, the `KROVA_BASE_URL`
    * environment variable is used if set, else {@link DEFAULT_BASE_URL}. Accepts a
    * full API URL (`https://krova.cloud/api/v1`) or a bare origin (`/api/v1` is added).
+   * It must be `https`, or `http` only to a loopback host (`localhost`,
+   * `127.0.0.1`, `::1`): the API key is sent with every request, so any other
+   * cleartext URL throws unless {@link allowInsecureBaseUrl} is set.
    */
   baseUrl?: string;
+  /**
+   * Permit an `http://` base URL to a host that is not loopback (a trusted
+   * private network, or a test server). Off by default. The key then travels
+   * unencrypted, so turn it on only where nobody can read the traffic.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Auth header scheme. Defaults to `"x-api-key"` (the spec's scheme).
    */
@@ -471,7 +505,7 @@ export class KrovaClient {
     if (!options?.apiKey) {
       throw new Error("KrovaClient: `apiKey` is required.");
     }
-    this.baseUrl = resolveBaseUrl(options.baseUrl);
+    this.baseUrl = resolveBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
     const doFetch = options.fetch ?? globalThis.fetch;
     const maxRetries = options.maxRetries ?? 2;
 

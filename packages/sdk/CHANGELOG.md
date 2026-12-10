@@ -49,6 +49,10 @@ Found in a review of the sync engine, which treats the Cube as hostile:
 
 - `@krovacloud/sdk/docker`: `dockerHost(krova, spaceId, cubeId, { knownHostsFile, identityFile?, alias? })` returns what a local `docker` needs to run on a Cube's engine over the Cube's own SSH: the `DOCKER_HOST` url (`ssh://krova-<cube id>`), an ssh config entry with the Cube's address, port, user, key and pinned host keys, and the known_hosts lines. It writes nothing. Docker 29.8.2 runs plain `ssh` and cannot pass `-i`, `-F` or `-o`, so the url names only an alias that the entry resolves. A Cube with no pinned host key is refused, and every value that goes into the config text is checked first. `buildDockerHost` and `defaultDockerAlias` are exported too.
 
+### Changed
+
+- ⛔ Behavior change: the client refuses a cleartext base URL. `new KrovaClient` now throws when the base URL (the `baseUrl` option or `KROVA_BASE_URL`) is `http://` to any host except `localhost`, `127.0.0.0/8` and `::1`, because the API key travels in every request. A value with no scheme, a scheme other than `http` and `https`, or no host throws too; before, such a value was passed on unchanged and failed at the first request. The message names the scheme and host and never the credentials in the URL. The new option `allowInsecureBaseUrl: true` permits `http://` to any host (a trusted private network or a local test server). This matches `allow_insecure_base_url` in krova-python. Code that points the client at `http://` on a non-loopback host must set the option.
+
 ## 0.7.0 (2026-12-05)
 
 ### Added
