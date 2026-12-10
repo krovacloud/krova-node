@@ -1,6 +1,8 @@
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
 import { extendPreSend } from './extend';
+import { extraResourceProperties } from './resources';
+import { COMMA_LIST, idempotencyKeyOption, JSON_VALUE, labelsOption } from './shared';
 
 /**
  * Krova Cloud node (declarative style).
@@ -73,12 +75,28 @@ export class Krova implements INodeType {
 						value: 'domain',
 					},
 					{
+						name: 'Import',
+						value: 'import',
+					},
+					{
+						name: 'Preview',
+						value: 'preview',
+					},
+					{
 						name: 'Snapshot',
 						value: 'snapshot',
 					},
 					{
+						name: 'Space',
+						value: 'space',
+					},
+					{
 						name: 'TCP Mapping',
 						value: 'tcpMapping',
+					},
+					{
+						name: 'Template',
+						value: 'template',
 					},
 					{
 						name: 'Webhook',
@@ -158,6 +176,19 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						name: 'Get SSH Info',
+						value: 'getSsh',
+						action: 'Get cube SSH info',
+						description:
+							'Everything needed to SSH into a Cube: host, port, the login user, and any pinned host keys. Read the user here instead of guessing: it is ubuntu or debian on Cubes made from images that ship a default user, and root on older Cubes.',
+						routing: {
+							request: {
+								method: 'GET',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/ssh',
+							},
+						},
+					},
+					{
 						name: 'List',
 						value: 'list',
 						action: 'List cubes',
@@ -188,6 +219,19 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						name: 'Pause',
+						value: 'pause',
+						action: 'Pause a cube',
+						description:
+							'Pause a running Cube with its memory (asynchronous). CPU and RAM are freed and the Cube is billed for storage only; Resume carries on where it left off, with processes and in-memory state intact (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with 409. A Cube with more than 32 GB of RAM, or on the Free plan, cannot pause, and a pause lasts at most 7 days, then the Cube is powered off.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/pause',
+							},
+						},
+					},
+					{
 						name: 'Power Off',
 						value: 'power-off',
 						action: 'Power off a cube',
@@ -201,6 +245,19 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						name: 'Resize',
+						value: 'resize',
+						action: 'Resize a cube',
+						description:
+							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. Billable: a larger Cube costs more per hour. Refused with 409 while the Cube is paused.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/resize',
+							},
+						},
+					},
+					{
 						name: 'Restart',
 						value: 'restart',
 						action: 'Restart a cube',
@@ -210,6 +267,32 @@ export class Krova implements INodeType {
 							request: {
 								method: 'POST',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/restart',
+							},
+						},
+					},
+					{
+						name: 'Resume',
+						value: 'resume',
+						action: 'Resume a paused cube',
+						description:
+							'Resume a paused Cube (asynchronous). The memory is loaded back and the Cube carries on where it left off. Bills the 60-second start minimum. If the memory cannot be loaded the Cube ends stopped with its disk intact: use Start.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/resume',
+							},
+						},
+					},
+					{
+						name: 'Set SSH Port',
+						value: 'setSshPort',
+						action: 'Set cube SSH port',
+						description:
+							'Change the port INSIDE the Cube that SSH is forwarded to (default 22). It is the Cube side of the mapping, not the host port you connect to. A port nothing listens on makes SSH unreachable.',
+						routing: {
+							request: {
+								method: 'PUT',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/ssh-port',
 							},
 						},
 					},
@@ -233,11 +316,24 @@ export class Krova implements INodeType {
 						name: 'Start',
 						value: 'wake',
 						action: 'Start a cube',
-						description: 'Start a stopped Cube',
+						description: 'Start a stopped Cube. A paused Cube is refused with 409: use Resume.',
 						routing: {
 							request: {
 								method: 'POST',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/wake',
+							},
+						},
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						action: 'Update cube settings',
+						description:
+							'Change several settings of a Cube in one request: rename it, replace its labels, set the idle timeout and action, turn the sandbox shortcut on or off, set the delete deadline, Delete When Stopped, automatic snapshots, the backup kept on delete, and termination protection. Add only the fields to change; the API checks every field before it applies any. A delete deadline can delete the Cube sooner: to only push one later, use Extend.',
+						routing: {
+							request: {
+								method: 'PATCH',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}',
 							},
 						},
 					},
@@ -271,7 +367,21 @@ export class Krova implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['cube'],
-						operation: ['get', 'delete', 'extend', 'power-off', 'restart', 'setTerminationProtection', 'wake'],
+						operation: [
+							'get',
+							'getSsh',
+							'delete',
+							'extend',
+							'pause',
+							'power-off',
+							'resize',
+							'restart',
+							'resume',
+							'setSshPort',
+							'setTerminationProtection',
+							'update',
+							'wake',
+						],
 					},
 				},
 			},
@@ -363,10 +473,9 @@ export class Krova implements INodeType {
 				displayName: 'Image',
 				name: 'image',
 				type: 'string',
-				required: true,
 				default: '',
 				description:
-					'The OS image slug or ID to boot (see the Catalog → Get Images operation for available values)',
+					'The OS image slug or ID to boot (see the Catalog → Get Images operation for available values). Required unless you add a Snapshot ID under Additional Fields, which takes the snapshot image: leave this empty then, because sending both is a 400.',
 				displayOptions: {
 					show: {
 						resource: ['cube'],
@@ -377,6 +486,8 @@ export class Krova implements INodeType {
 					send: {
 						type: 'body',
 						property: 'image',
+						// An empty Image is not sent, so a Cube made from a snapshot sends no image.
+						value: '={{ $value === "" ? undefined : $value }}',
 					},
 				},
 			},
@@ -462,7 +573,7 @@ export class Krova implements INodeType {
 					numberStepSize: 5,
 				},
 				description:
-					'Disk size in gibibytes (minimum 5, in steps of 5). Defaults to a per-space cap of 100 GB, which can be raised for your space.',
+					'Disk size in gibibytes (minimum 5, in steps of 5). Defaults to a per-space cap of 100 GB, which can be raised for your space. For a Cube made from a snapshot it cannot be smaller than the source Cube disk.',
 				displayOptions: {
 					show: {
 						resource: ['cube'],
@@ -492,6 +603,24 @@ export class Krova implements INodeType {
 					// The sandbox options. Each is sent only when added, so a Create saved
 					// before they existed sends exactly what it sent then. The wording is
 					// the API's own, trimmed to what a Create can do.
+					{
+						displayName: 'Auto Snapshots',
+						name: 'autoSnapshots',
+						type: 'boolean',
+						default: false,
+						description:
+							"Whether to take automatic snapshots of the Cube on your plan's schedule. The API default is on, so add this field only to turn them off (set to false).",
+						routing: { send: { type: 'body', property: 'autoSnapshots' } },
+					},
+					{
+						displayName: 'Backup On Delete',
+						name: 'backupOnDelete',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to keep a backup of the Cube when Krova deletes it for you (Delete After, Delete When Stopped or an idle delete). The API default is on, so add this field only to turn it off (set to false). Backups are billed by stored size.',
+						routing: { send: { type: 'body', property: 'backupOnDelete' } },
+					},
 					{
 						displayName: 'Delete After (Minutes)',
 						name: 'deleteAfter',
@@ -525,15 +654,22 @@ export class Krova implements INodeType {
 							},
 						},
 					},
+					idempotencyKeyOption,
 					{
 						displayName: 'Idle Action',
 						name: 'idleAction',
 						type: 'options',
 						default: 'stop',
 						description:
-							'What happens when the Cube has been idle for the idle timeout. "Delete" needs an Idle Timeout and is not allowed on a Cube with termination protection.',
+							'What happens when the Cube has been idle for the idle timeout. "Delete" needs an Idle Timeout and is not allowed on a Cube with termination protection. "Pause" needs an Idle Timeout too and is not available on the Free plan.',
 						options: [
 							{ name: 'Delete', value: 'delete', description: 'Delete the Cube' },
+							{
+								name: 'Pause',
+								value: 'pause',
+								description:
+									'Pause the Cube with its memory (if the pause fails three times the Cube is powered off instead)',
+							},
 							{ name: 'Stop', value: 'stop', description: 'Power the Cube off (the default)' },
 						],
 						routing: {
@@ -632,6 +768,24 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						displayName: 'Snapshot ID',
+						name: 'snapshotId',
+						type: 'string',
+						default: '',
+						description:
+							'Create the Cube from this completed snapshot or template (see Template → List) instead of from an image. The Cube takes the snapshot image, so leave Image empty. Disk (GB) cannot be smaller than the source Cube disk, and User Data cannot be sent with it.',
+						routing: { send: { type: 'body', property: 'snapshotId' } },
+					},
+					{
+						displayName: 'Termination Protection',
+						name: 'terminationProtection',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to create the Cube with termination protection already on, so it is never briefly deletable. While on, a delete call returns 409 until it is turned off.',
+						routing: { send: { type: 'body', property: 'terminationProtection' } },
+					},
+					{
 						displayName: 'User Data',
 						name: 'userData',
 						type: 'string',
@@ -646,6 +800,215 @@ export class Krova implements INodeType {
 								property: 'userData',
 							},
 						},
+					},
+				],
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: Action options (idempotency key, force)
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Options',
+				name: 'cubeActionOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: {
+						resource: ['cube'],
+						operation: ['delete', 'pause', 'restart', 'resume', 'wake'],
+					},
+				},
+				options: [idempotencyKeyOption],
+			},
+			{
+				displayName: 'Options',
+				name: 'powerOffOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['cube'], operation: ['power-off'] } },
+				options: [
+					{
+						displayName: 'Force',
+						name: 'force',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to kill the Cube process at once instead of asking the guest to shut down and waiting about 30 seconds. The guest gets no chance to unmount its disk, so the next start may run a filesystem check. A forced request while a power-off is already queued or running is refused with 409. Add it only when a normal power-off did not work.',
+						routing: { send: { type: 'body', property: 'force' } },
+					},
+					idempotencyKeyOption,
+				],
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: Resize fields
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Resize To',
+				name: 'resizeFields',
+				type: 'collection',
+				placeholder: 'Add Dimension',
+				default: {},
+				description: 'Add at least one of vCPU, RAM and Disk; the others keep their size',
+				displayOptions: { show: { resource: ['cube'], operation: ['resize'] } },
+				options: [
+					{
+						displayName: 'Disk (GB)',
+						name: 'diskGb',
+						type: 'number',
+						default: 10,
+						typeOptions: { minValue: 5, numberStepSize: 5 },
+						description: 'New disk in GB. It can only grow.',
+						routing: { send: { type: 'body', property: 'resources.diskGb' } },
+					},
+					idempotencyKeyOption,
+					{
+						displayName: 'RAM (GB)',
+						name: 'ramGb',
+						type: 'number',
+						default: 1,
+						typeOptions: { minValue: 1, numberStepSize: 1 },
+						description: 'New RAM in whole gibibytes',
+						routing: { send: { type: 'body', property: 'resources.ramGb' } },
+					},
+					{
+						displayName: 'vCPU',
+						name: 'vcpu',
+						type: 'number',
+						default: 1,
+						typeOptions: { minValue: 1, numberStepSize: 1 },
+						description: 'New number of virtual CPUs',
+						routing: { send: { type: 'body', property: 'resources.vcpu' } },
+					},
+				],
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: Set SSH Port field
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Cube Port',
+				name: 'sshCubePort',
+				type: 'number',
+				required: true,
+				default: 22,
+				typeOptions: { minValue: 1, maxValue: 65535 },
+				description: 'The port inside the Cube that sshd listens on',
+				displayOptions: { show: { resource: ['cube'], operation: ['setSshPort'] } },
+				routing: { send: { type: 'body', property: 'cubePort' } },
+			},
+
+			// ------------------------------------------------------------------
+			//         Cube: Update fields
+			// ------------------------------------------------------------------
+			{
+				displayName: 'Update Fields',
+				name: 'cubeUpdateFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				description: 'Add at least one field; a field you leave out keeps its value',
+				displayOptions: { show: { resource: ['cube'], operation: ['update'] } },
+				options: [
+					{
+						displayName: 'Auto Snapshots',
+						name: 'autoSnapshots',
+						type: 'boolean',
+						default: true,
+						description: "Whether to take automatic snapshots of the Cube on your plan's schedule",
+						routing: { send: { type: 'body', property: 'autoSnapshots' } },
+					},
+					{
+						displayName: 'Backup On Delete',
+						name: 'backupOnDelete',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to keep a backup of the Cube when Krova deletes it for you (Delete After, Delete When Stopped or an idle delete). Backups are billed by stored size.',
+						routing: { send: { type: 'body', property: 'backupOnDelete' } },
+					},
+					{
+						displayName: 'Delete After (Minutes)',
+						name: 'deleteAfter',
+						type: 'number',
+						default: 1440,
+						typeOptions: { minValue: 0, maxValue: 43200, numberStepSize: 1 },
+						description:
+							'Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). The deadline is counted from this request, not added to the old one, so it can delete the Cube sooner. 0 removes the deadline. Not allowed on a Cube with termination protection.',
+						routing: {
+							send: { type: 'body', property: 'deleteAfter', value: '={{ $value === 0 ? null : $value }}' },
+						},
+					},
+					{
+						displayName: 'Delete When Stopped',
+						name: 'deleteWhenStopped',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection.',
+						routing: { send: { type: 'body', property: 'deleteWhenStopped' } },
+					},
+					{
+						displayName: 'Idle Action',
+						name: 'idleAction',
+						type: 'options',
+						default: 'stop',
+						description:
+							'What happens when the Cube has been idle for the idle timeout. "Delete" and "Pause" need an Idle Timeout on the Cube; "Delete" is not allowed on a Cube with termination protection, and "Pause" is not available on the Free plan.',
+						options: [
+							{ name: 'Delete', value: 'delete', description: 'Delete the Cube' },
+							{ name: 'Pause', value: 'pause', description: 'Pause the Cube with its memory' },
+							{ name: 'Stop', value: 'stop', description: 'Power the Cube off (the default)' },
+						],
+						routing: { send: { type: 'body', property: 'idleAction' } },
+					},
+					{
+						displayName: 'Idle Timeout (Minutes)',
+						name: 'idleTimeoutMinutes',
+						type: 'number',
+						default: 60,
+						typeOptions: { minValue: 0, maxValue: 10080, numberStepSize: 1 },
+						description:
+							'Minutes without activity after which Krova powers the Cube off (or deletes or pauses it, by Idle Action), from 10 to 10080 (7 days). 0 turns the idle timeout off.',
+						routing: {
+							send: {
+								type: 'body',
+								property: 'idleTimeoutMinutes',
+								value: '={{ $value === 0 ? null : $value }}',
+							},
+						},
+					},
+					labelsOption(
+						'Key/value labels, up to 32 per Cube. This REPLACES all existing labels, so add every label you want to keep; with no pairs it clears them. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can\'t start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty.',
+					),
+					{
+						displayName: 'Name',
+						name: 'name',
+						type: 'string',
+						default: '',
+						description:
+							'New display name, 1 to 64 printable characters. It does not have to be unique. The hostname inside a running Cube changes on its next cold restart.',
+						routing: { send: { type: 'body', property: 'name' } },
+					},
+					{
+						displayName: 'Sandbox',
+						name: 'sandbox',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether the Cube is a disposable sandbox. True sets a 24-hour deadline and turns automatic snapshots and the delete backup off. False makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on. False cannot be sent with Delete After, Delete When Stopped or Idle Action Delete.',
+						routing: { send: { type: 'body', property: 'sandbox' } },
+					},
+					{
+						displayName: 'Termination Protection',
+						name: 'terminationProtection',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether to opt the Cube out of customer-initiated deletion. While true, a delete call returns 409 until turned off.',
+						routing: { send: { type: 'body', property: 'terminationProtection' } },
 					},
 				],
 			},
@@ -767,18 +1130,6 @@ export class Krova implements INodeType {
 						},
 					},
 					{
-						name: 'Update',
-						value: 'update',
-						action: 'Update domain settings',
-						description: "Change a domain's proxy settings, such as the origin scheme",
-						routing: {
-							request: {
-								method: 'PATCH',
-								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains/{{ encodeURIComponent($parameter["mappingId"]) }}',
-							},
-						},
-					},
-					{
 						name: 'Delete',
 						value: 'delete',
 						action: 'Detach domain',
@@ -791,6 +1142,19 @@ export class Krova implements INodeType {
 						},
 					},
 					{
+						name: 'Get DNS Records',
+						value: 'records',
+						action: 'Get domain DNS records',
+						description:
+							'The DNS records a domain needs, each checked against live DNS. missing means not published yet, which is the expected state before you create it, never an error; mismatch means something else is there; unknown means Krova could not complete the lookup, which says nothing about your DNS. summary.complete is true once every record is found. Each call does real DNS lookups and is rate limited, so do not run it in a tight loop.',
+						routing: {
+							request: {
+								method: 'GET',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains/{{ encodeURIComponent($parameter["mappingId"]) }}/records',
+							},
+						},
+					},
+					{
 						name: 'List',
 						value: 'list',
 						action: 'List domains',
@@ -799,6 +1163,19 @@ export class Krova implements INodeType {
 							request: {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains',
+							},
+						},
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						action: 'Update domain settings',
+						description:
+							"Change a domain's settings: the origin scheme, the PROXY protocol, security headers, timeout, request body limit, compression, visitor IP lists, Basic Auth, CORS and header rewrites",
+						routing: {
+							request: {
+								method: 'PATCH',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains/{{ encodeURIComponent($parameter["mappingId"]) }}',
 							},
 						},
 					},
@@ -900,7 +1277,79 @@ export class Krova implements INodeType {
 				placeholder: 'Add Field',
 				default: {},
 				displayOptions: { show: { resource: ['domain'], operation: ['create', 'update'] } },
+				// Alphabetical by name, as the n8n lint rule asks.
 				options: [
+					{
+						displayName: 'Basic Auth Password',
+						name: 'basicAuthPassword',
+						type: 'string',
+						typeOptions: { password: true },
+						default: '',
+						description:
+							'The Basic Auth password in plain text, up to 256 characters. Krova hashes it and never returns or stores it. Needs Basic Auth User.',
+						routing: { send: { type: 'body', property: 'basicAuthPassword' } },
+					},
+					{
+						displayName: 'Basic Auth User',
+						name: 'basicAuthUser',
+						type: 'string',
+						default: '',
+						description:
+							'HTTP Basic Auth user name for every request to the domain. Setting it needs Basic Auth Password. Type off to remove Basic Auth.',
+						routing: {
+							send: { type: 'body', property: 'basicAuthUser', value: '={{ $value === "off" ? null : $value }}' },
+						},
+					},
+					{
+						displayName: 'Confirm Mixed PROXY Protocol',
+						name: 'confirmMixedProxyProtocol',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to save even though other domains on the same Cube port use a different PROXY protocol setting. Without it such a save fails with 409, naming the other domains.',
+						routing: { send: { type: 'body', property: 'confirmMixedProxyProtocol' } },
+					},
+					{
+						displayName: 'CORS Config',
+						name: 'corsConfig',
+						type: 'json',
+						default: '{"allowedOrigins":["https://app.example.com"]}',
+						description:
+							'Per-domain CORS policy as JSON, applied at the edge: allowedOrigins (exact scheme://host[:port] origins, or ["*"], which cannot be used with allowCredentials), and optional allowedMethods, allowedHeaders, exposedHeaders, allowCredentials and maxAgeSeconds (0 to 86400). The edge answers preflights itself. Type null to turn CORS off.',
+						routing: { send: { type: 'body', property: 'corsConfig', value: JSON_VALUE } },
+					},
+					{
+						displayName: 'IP Allow List',
+						name: 'ipAllowList',
+						type: 'string',
+						default: '',
+						placeholder: '203.0.113.0/24, 198.51.100.7',
+						description:
+							'Comma-separated visitor IPs or CIDRs (IPv4 and IPv6), at most 50. When it is not empty only these addresses reach the app. Empty removes the list.',
+						routing: { send: { type: 'body', property: 'ipAllowList', value: COMMA_LIST } },
+					},
+					{
+						displayName: 'IP Deny List',
+						name: 'ipDenyList',
+						type: 'string',
+						default: '',
+						placeholder: '192.0.2.1',
+						description:
+							'Comma-separated visitor IPs or CIDRs (IPv4 and IPv6), at most 50. A visitor on it gets a 403. Empty removes the list.',
+						routing: { send: { type: 'body', property: 'ipDenyList', value: COMMA_LIST } },
+					},
+					{
+						displayName: 'Max Request Body (MB)',
+						name: 'maxRequestBodyMb',
+						type: 'number',
+						default: 100,
+						typeOptions: { minValue: 0, maxValue: 10240, numberStepSize: 1 },
+						description:
+							'Largest request body the edge accepts, in MB, from 1 to 10240. 0 means no limit (the default).',
+						routing: {
+							send: { type: 'body', property: 'maxRequestBodyMb', value: '={{ $value === 0 ? null : $value }}' },
+						},
+					},
 					{
 						displayName: 'PROXY Protocol',
 						name: 'proxyProtocol',
@@ -923,15 +1372,66 @@ export class Krova implements INodeType {
 						},
 					},
 					{
-						displayName: 'Confirm Mixed PROXY Protocol',
-						name: 'confirmMixedProxyProtocol',
-						type: 'boolean',
-						default: false,
+						displayName: 'Request Header Overrides',
+						name: 'requestHeaderOverrides',
+						type: 'json',
+						default: '{"set":{},"remove":[]}',
 						description:
-							'Whether to save even though other domains on the same Cube port use a different PROXY protocol setting. Without it such a save fails with 409, naming the other domains.',
-						routing: { send: { type: 'body', property: 'confirmMixedProxyProtocol' } },
+							'Rewrites of the request headers as JSON: set adds or overwrites, remove deletes. Type null to clear all of them.',
+						routing: { send: { type: 'body', property: 'requestHeaderOverrides', value: JSON_VALUE } },
+					},
+					{
+						displayName: 'Response Compression',
+						name: 'responseCompression',
+						type: 'boolean',
+						default: true,
+						description:
+							'Whether the edge compresses responses with gzip and zstd. The default is off (a domain behind a CDN is already compressed there).',
+						routing: { send: { type: 'body', property: 'responseCompression' } },
+					},
+					{
+						displayName: 'Response Header Overrides',
+						name: 'responseHeaderOverrides',
+						type: 'json',
+						default: '{"set":{},"remove":[]}',
+						description:
+							'Rewrites of the response headers as JSON: set adds or overwrites, remove deletes. Type null to clear all of them.',
+						routing: { send: { type: 'body', property: 'responseHeaderOverrides', value: JSON_VALUE } },
+					},
+					{
+						displayName: 'Response Header Timeout (Seconds)',
+						name: 'responseHeaderTimeoutSecs',
+						type: 'number',
+						default: 300,
+						typeOptions: { minValue: 10, maxValue: 3600, numberStepSize: 1 },
+						description:
+							'Seconds the app may take to send its response headers, from 10 to 3600 (streaming is unaffected). The default is 300.',
+						routing: { send: { type: 'body', property: 'responseHeaderTimeoutSecs' } },
+					},
+					{
+						displayName: 'Security Headers Mode',
+						name: 'securityHeadersMode',
+						type: 'options',
+						default: 'enforced',
+						description:
+							'Whether the edge sets the platform security headers (HSTS, X-Frame-Options and others) or lets the app own them',
+						options: [
+							{ name: 'App Managed', value: 'app_managed', description: "The app's own headers pass through" },
+							{ name: 'Enforced', value: 'enforced', description: 'The edge sets the platform security headers (the default)' },
+						],
+						routing: { send: { type: 'body', property: 'securityHeadersMode' } },
 					},
 				],
+			},
+
+			{
+				displayName: 'Options',
+				name: 'domainCreateOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['domain'], operation: ['create'] } },
+				options: [idempotencyKeyOption],
 			},
 
 			{
@@ -941,7 +1441,7 @@ export class Krova implements INodeType {
 				required: true,
 				default: '',
 				description: 'The domain mapping ID from the List operation',
-				displayOptions: { show: { resource: ['domain'], operation: ['delete', 'update'] } },
+				displayOptions: { show: { resource: ['domain'], operation: ['delete', 'records', 'update'] } },
 			},
 
 			{
@@ -1192,6 +1692,19 @@ export class Krova implements INodeType {
 							},
 						},
 					},
+					{
+						name: 'Update',
+						value: 'update',
+						action: 'Update snapshot',
+						description:
+							'Mark a snapshot as a template (a snapshot you can create new Cubes from, found again with Template → List), clear that mark, and/or set its labels, in one request. Add at least one field. Labels REPLACE the whole label set, and when the template change is refused (the snapshot is not manual or not complete) the labels of the same request are not saved either. A template is never removed by retention or automatic pruning, and is deleted with its source Cube.',
+						routing: {
+							request: {
+								method: 'PATCH',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/snapshots/{{ encodeURIComponent($parameter["snapshotId"]) }}',
+							},
+						},
+					},
 				],
 				default: 'list',
 			},
@@ -1233,7 +1746,40 @@ export class Krova implements INodeType {
 				required: true,
 				default: '',
 				description: 'The snapshot ID from the List operation',
-				displayOptions: { show: { resource: ['snapshot'], operation: ['delete', 'restore'] } },
+				displayOptions: { show: { resource: ['snapshot'], operation: ['delete', 'restore', 'update'] } },
+			},
+
+			{
+				displayName: 'Options',
+				name: 'snapshotActionOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['snapshot'], operation: ['create', 'restore'] } },
+				options: [idempotencyKeyOption],
+			},
+
+			{
+				displayName: 'Update Fields',
+				name: 'snapshotUpdateFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				description: 'Add at least one field',
+				displayOptions: { show: { resource: ['snapshot'], operation: ['update'] } },
+				options: [
+					{
+						displayName: 'Is Template',
+						name: 'isTemplate',
+						type: 'boolean',
+						default: true,
+						description: 'Whether the snapshot is a template: true marks it, false clears the mark',
+						routing: { send: { type: 'body', property: 'isTemplate' } },
+					},
+					labelsOption(
+						"The snapshot's labels, REPLACING the whole set; with no pairs they are cleared. At most 32 pairs, lowercase keys, values up to 63 characters, no key starting with \"krova.\".",
+					),
+				],
 			},
 
 			{
@@ -1323,6 +1869,15 @@ export class Krova implements INodeType {
 				default: {},
 				displayOptions: { show: { resource: ['tcpMapping'], operation: ['create'] } },
 				options: [
+					idempotencyKeyOption,
+					{
+						displayName: 'Label',
+						name: 'label',
+						type: 'string',
+						default: '',
+						description: 'Optional human label for the mapping, up to 100 characters',
+						routing: { send: { type: 'body', property: 'label' } },
+					},
 					{
 						displayName: 'UDP Enabled',
 						name: 'udpEnabled',
@@ -1336,6 +1891,16 @@ export class Krova implements INodeType {
 								property: 'udpEnabled',
 							},
 						},
+					},
+					{
+						displayName: 'Whitelisted IPs',
+						name: 'whitelistedIps',
+						type: 'string',
+						default: '',
+						placeholder: '203.0.113.0/24, 198.51.100.7',
+						description:
+							'Comma-separated IPs or CIDRs allowed to reach the published port; the allow-list applies to both TCP and UDP. Leave this field out and the port is open to the whole internet.',
+						routing: { send: { type: 'body', property: 'whitelistedIps', value: COMMA_LIST } },
 					},
 				],
 			},
@@ -1520,6 +2085,11 @@ export class Krova implements INodeType {
 					},
 				},
 			},
+
+			// ------------------------------------------------------------------
+			//         Import, Preview, Space and Template (see resources.ts)
+			// ------------------------------------------------------------------
+			...extraResourceProperties,
 		],
 	};
 }

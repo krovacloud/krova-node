@@ -8,6 +8,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Cube **Pause** and **Resume**, and **Pause** as an **Idle Action** (on Create and on the new Update). A pause keeps the Cube's memory, so Resume carries on where it left off.
+
+- A **Preview** resource: **List**, **Create**, **Get** and **Delete** (revoke) for private links to a Cube port. The link is returned once on Create, so its description says to store it and treat it like a password.
+
+- Cube operations the node lacked: **Resize**, **Update** (name, labels, idle timeout and action, sandbox, delete deadline, Delete When Stopped, automatic snapshots, backup on delete and termination protection in one PATCH; `0` turns the idle timeout and the deadline off), **Set SSH Port** and **Get SSH Info**.
+
+- **Space → Get** (`GET /space`), **Template → List** (with a Label Filter, each pair sent as its own `label` parameter), **Snapshot → Update** (mark or clear a template, and replace its labels), **Domain → Get DNS Records**, and an **Import** resource with **Create**, **Get**, **Complete** and **Cancel**. The import operations drive the API only: the part URLs Create returns are write credentials for the import's storage, and the node uploads nothing.
+
+- Cube **Create** takes **Snapshot ID** (create from a snapshot or template; **Image** is optional now and an empty one is not sent), **Termination Protection**, **Auto Snapshots**, **Backup On Delete** and **Idempotency Key**. TCP Mapping **Create** takes **Label**, **Whitelisted IPs** and **Idempotency Key**; the README no longer says the node has no allow-list field.
+
+- Domain **Create** and **Update** take the domain settings the API has, each sent only when added: Security Headers Mode, Response Header Timeout, Max Request Body, Response Compression, IP Allow List and IP Deny List, Basic Auth User and Password, CORS Config, and Request and Response Header Overrides. Domain **Create** also takes an Idempotency Key.
+
+- **Idempotency Key** (a header, sent only when added) on Cube Delete, Pause, Resume, Restart, Start, Resize and Power Off, and on Snapshot Create and Restore. Power Off also takes **Force**.
+
+- The README says that the node does not go through `@krovacloud/sdk`, so it has no `allowInsecureBaseUrl` switch and uses whatever **Base URL** holds. Keep it on `https://`.
+
 - Cube **Create** takes the sandbox options as Additional Fields, each sent only when added: **Sandbox**, **Delete After (Minutes)**, **Delete When Stopped**, **Idle Action**, **Idle Timeout (Minutes)** and **Labels**. A Create saved before they existed sends exactly what it sent then.
 
 - Cube **Extend**: moves a Cube's delete deadline later, to a number of minutes from now (5 to 43200). It replaces the old deadline, so it is also the keep-alive. It reads the Cube first and stops, sending nothing, when the Cube has no deadline or the new deadline would be earlier. **Power Off** now says a Cube with `deleteWhenStopped` on is deleted, disk included.

@@ -131,7 +131,7 @@ test('the sandbox options are offered with the API limits', () => {
 	assert.equal(option('deleteAfter').typeOptions.maxValue, 43200);
 	assert.equal(option('idleTimeoutMinutes').typeOptions.minValue, 10);
 	assert.equal(option('idleTimeoutMinutes').typeOptions.maxValue, 10080);
-	assert.deepEqual(option('idleAction').options.map((o) => o.value).sort(), ['delete', 'stop']);
+	assert.deepEqual(option('idleAction').options.map((o) => o.value).sort(), ['delete', 'pause', 'stop']);
 	// The collection stays alphabetical (the n8n lint rule), so no option is hidden down the list.
 	const names = extra.options.map((o) => o.displayName);
 	assert.deepEqual(names, [...names].sort());
