@@ -23,7 +23,7 @@ export function versionCommand(): Command {
   return new Command("version")
     .description("print the krova CLI version")
     .action((_opts, cmd: Command) => {
-      const rt = getRuntime(cmd);
+      const rt = getRuntime(cmd, { apiCall: false });
       const info = {
         version: CLI_VERSION,
         node: process.version,

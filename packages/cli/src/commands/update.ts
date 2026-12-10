@@ -82,7 +82,7 @@ export function updateCommand(): Command {
   return new Command("update")
     .description("check the npm registry for a newer krova CLI (never installs)")
     .action(async (_opts, cmd: Command) => {
-      const rt = getRuntime(cmd);
+      const rt = getRuntime(cmd, { apiCall: false });
       const latest = await fetchLatestVersion(
         process.env[ENV.npmRegistry] ?? "",
         Math.min(rt.timeoutMs, CHECK_TIMEOUT_CAP_MS)

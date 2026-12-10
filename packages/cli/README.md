@@ -403,7 +403,7 @@ Available on every command (flag > env var > context):
 | `--api-key <key>` | `KROVA_API_KEY` | API key |
 | `--space <id>` | `KROVA_SPACE_ID` | Space ID (else auto-detected) |
 | `--base-url <url>` | `KROVA_BASE_URL` | override the API base URL. It must be `https`, or `http` only to `localhost`, `127.0.0.1` or `::1`, because the API key is sent with every request |
-| `--allow-insecure-base-url` | | accept an `http://` base URL to any other host (a trusted private network or a test server); the key then travels unencrypted |
+| `--allow-insecure-base-url` | `KROVA_ALLOW_INSECURE_BASE_URL` | accept an `http://` base URL to any other host (a trusted private network or a test server); the key then travels unencrypted. The variable takes `1`, `true` or `yes`. Commands that make no API call (`auth logout`, `version`, `update`, `auth status --offline`, `context`) do not check the URL, so you can always log out of or delete a context saved with one |
 | `--context <name>` | `KROVA_CONTEXT` | select a named context |
 | `--json` | | machine-readable JSON output |
 | `-o, --output <format>` | | `table` (default) or `json`; `-o json` is the same as `--json` |

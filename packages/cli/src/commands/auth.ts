@@ -87,9 +87,9 @@ export function authCommand(): Command {
     .option("--offline", "skip the live check; only report what's stored locally")
     .option("--show-secrets", "print the full API key instead of a masked one")
     .action(async (opts, cmd: Command) => {
-      const rt = getRuntime(cmd);
-      const showSecrets = Boolean(opts.showSecrets);
       const offline = Boolean(opts.offline);
+      const rt = getRuntime(cmd, { apiCall: !offline });
+      const showSecrets = Boolean(opts.showSecrets);
 
       // A STORED key is not a WORKING key — it can be revoked server-side at
       // any time. Reporting local presence as "Authenticated: yes" sends the
@@ -173,7 +173,7 @@ export function authCommand(): Command {
     .description("remove a saved context and its API key from this machine")
     .option("--context <name>", "the context to remove (default: the current one)")
     .action((opts, cmd: Command) => {
-      const rt = getRuntime(cmd);
+      const rt = getRuntime(cmd, { apiCall: false });
       const cfg = load();
       // The global --context may be consumed before this command sees it, so read both.
       const name =
@@ -195,7 +195,7 @@ export function authCommand(): Command {
     .command("migrate-keychain")
     .description("move API keys saved in the config file into the OS keychain")
     .action((_opts, cmd: Command) => {
-      const rt = getRuntime(cmd);
+      const rt = getRuntime(cmd, { apiCall: false });
       const cfg = load();
       let result: ReturnType<typeof migrateKeysToKeychain>;
       try {

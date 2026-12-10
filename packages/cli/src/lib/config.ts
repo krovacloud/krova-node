@@ -23,6 +23,7 @@ export const ENV = {
   apiKey: "KROVA_API_KEY",
   spaceId: "KROVA_SPACE_ID",
   baseUrl: "KROVA_BASE_URL",
+  allowInsecureBaseUrl: "KROVA_ALLOW_INSECURE_BASE_URL",
   context: "KROVA_CONTEXT",
   npmRegistry: "KROVA_NPM_REGISTRY",
 } as const;
@@ -188,7 +189,7 @@ export interface Resolved {
   apiKey: string;
   spaceId: string;
   baseUrl: string;
-  /** `--allow-insecure-base-url` was given: an `http://` base URL to a non-loopback host is accepted. */
+  /** `--allow-insecure-base-url` or `KROVA_ALLOW_INSECURE_BASE_URL` is on: an `http://` base URL to a non-loopback host is accepted. */
   allowInsecureBaseUrl?: boolean;
   apiKeySource: Source;
   /** Where a context-sourced key is stored; "" when the key came from a flag or env var, or is missing. */
@@ -206,8 +207,19 @@ export interface GlobalFlags {
   allowInsecureBaseUrl?: boolean;
 }
 
+export interface ResolveOptions {
+  /** Run the cleartext base URL check (default). A command that makes no API call passes `false`,
+   *  so a saved context with a refused URL cannot lock the user out of it. */
+  checkBaseUrl?: boolean;
+}
+
+/** `KROVA_ALLOW_INSECURE_BASE_URL` is on: `1`, `true` or `yes`, the same parsing as the MCP server. */
+function insecureFromEnv(): boolean {
+  return ["1", "true", "yes"].includes((process.env[ENV.allowInsecureBaseUrl] ?? "").trim().toLowerCase());
+}
+
 /** Resolve credentials with precedence flag > env > active context. */
-export function resolve(cfg: Config, flags: GlobalFlags): Resolved {
+export function resolve(cfg: Config, flags: GlobalFlags, options: ResolveOptions = {}): Resolved {
   const ctx = current(cfg, (flags.context ?? "").trim() || process.env[ENV.context]);
   const pick = (
     flag: string | undefined,
@@ -228,11 +240,13 @@ export function resolve(cfg: Config, flags: GlobalFlags): Resolved {
     overridden || !ctx ? undefined : contextKey(ctx),
   );
   const [spaceId, spaceIdSource] = pick(flags.space, process.env[ENV.spaceId], ctx?.spaceId);
-  const [baseUrlRaw] = pick(flags.baseUrl, process.env[ENV.baseUrl], ctx?.baseUrl);
-  const allowInsecureBaseUrl = flags.allowInsecureBaseUrl === true;
+  const [baseUrlRaw, baseUrlSource] = pick(flags.baseUrl, process.env[ENV.baseUrl], ctx?.baseUrl);
+  const allowInsecureBaseUrl = flags.allowInsecureBaseUrl === true || insecureFromEnv();
   // The key goes out with every request, so a cleartext URL to a non-loopback host stops here,
   // before any command reads the key or makes a request.
-  if (baseUrlRaw) assertSafeBaseUrl(baseUrlRaw, allowInsecureBaseUrl);
+  if (baseUrlRaw && options.checkBaseUrl !== false) {
+    assertSafeBaseUrl(baseUrlRaw, allowInsecureBaseUrl, baseUrlSource === "context" ? ctx?.name : "");
+  }
   return {
     apiKey,
     spaceId,
