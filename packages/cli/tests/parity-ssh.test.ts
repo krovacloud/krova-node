@@ -6,6 +6,7 @@ import { test } from "node:test";
 import type { Command } from "commander";
 
 import * as docker from "@krovacloud/sdk/docker";
+import * as sandbox from "@krovacloud/sdk/sandbox";
 import * as ssh from "@krovacloud/sdk/ssh";
 
 import { buildProgram } from "../src/program.js";
@@ -23,7 +24,8 @@ interface Feature {
   mcp: string | Skip;
   aiSdk: string | Skip;
   skill: string | Skip;
-  python: Skip | string;
+  /** The Python symbols (`module:Name`, `module:Class.method`) in krova-python, or why there are none. */
+  python: Skip | string[];
 }
 
 const root = join(import.meta.dirname, "..", "..", "..");
@@ -51,17 +53,19 @@ test("every SDK function an entry names exists", () => {
     for (const ref of f.sdk) {
       const [module, path] = ref.split(":") as [string, string];
       const [first, second] = path.split(".") as [string, string | undefined];
-      if (module === "docker") {
-        assert.equal(typeof (docker as Record<string, unknown>)[first], "function", `${name}: docker ${first}`);
-      } else if (module === "ssh" && second === undefined) {
+      const exports = ({ docker, ssh, sandbox } as Record<string, unknown>)[module] as Record<string, unknown> | undefined;
+      if (!exports) assert.fail(`${name}: unknown module in ${ref}`);
+      if (second === undefined) {
         // A plain function, such as `runJob`.
-        assert.equal(typeof (ssh as unknown as Record<string, unknown>)[first], "function", `${name}: ssh ${first}`);
-      } else if (module === "ssh") {
-        const cls = (ssh as unknown as Record<string, { prototype?: Record<string, unknown> }>)[first];
-        assert.ok(cls?.prototype && second, `${name}: ssh ${first} is a class`);
-        assert.equal(typeof cls.prototype[second as string], "function", `${name}: ${first}.${second}`);
+        assert.equal(typeof exports[first], "function", `${name}: ${module} ${first}`);
       } else {
-        assert.fail(`${name}: unknown module in ${ref}`);
+        // A method of a class: an instance method, or a static one such as `Sandbox.create`.
+        const cls = exports[first] as ({ prototype?: Record<string, unknown> } & Record<string, unknown>) | undefined;
+        assert.ok(cls?.prototype, `${name}: ${module} ${first} is a class`);
+        assert.ok(
+          typeof cls.prototype[second] === "function" || typeof cls[second] === "function",
+          `${name}: ${first}.${second}`,
+        );
       }
     }
   }
@@ -78,11 +82,41 @@ test("every CLI command an entry names exists", () => {
 
 test("a surface that is not built says why, and the rest name the tool", () => {
   for (const [name, f] of Object.entries(file.features)) {
-    for (const surface of ["mcp", "aiSdk", "skill", "python"] as const) {
+    for (const surface of ["mcp", "aiSdk", "skill"] as const) {
       const v = f[surface];
       if (typeof v === "string") assert.ok(v.trim(), `${name}.${surface}`);
       else assert.ok(v.skip.trim(), `${name}.${surface} needs a reason`);
     }
+  }
+});
+
+test("every feature names its Python symbols, or says why there are none", () => {
+  const symbol = /^krova(\.[a-z_]+)+:[A-Za-z_]\w*(\.[A-Za-z_]\w*)?$/;
+  for (const [name, f] of Object.entries(file.features)) {
+    if (Array.isArray(f.python)) {
+      assert.ok(f.python.length > 0, `${name}: python lists a symbol`);
+      for (const ref of f.python) assert.match(ref, symbol, `${name}: ${ref}`);
+    } else {
+      assert.ok(f.python.skip.trim(), `${name}.python needs a reason`);
+      // krova-python carries exec, files, run_job, docker_host and the sandbox functions since its PR 17.
+      assert.doesNotMatch(f.python.skip, /not in krova-python/i, `${name}: this is in krova-python`);
+    }
+  }
+});
+
+test("the sandbox features are listed, with the CLI command that reaches each", () => {
+  const expected: Record<string, string> = {
+    "sandbox.spec": "sandbox validate",
+    "sandbox.up": "sandbox up",
+    "sandbox.down": "sandbox down",
+    "sandbox.status": "sandbox status",
+    "sandbox.prune": "sandbox prune",
+  };
+  for (const [name, cli] of Object.entries(expected)) {
+    const f = file.features[name];
+    assert.ok(f, `${name} is missing from parity-ssh.json`);
+    assert.equal(f.cli, cli);
+    assert.ok(Array.isArray(f.python), `${name} has Python symbols`);
   }
 });
 
