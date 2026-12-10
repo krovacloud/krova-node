@@ -80,7 +80,9 @@ describe("MCP server (in-memory transport)", () => {
       assert.ok(names.includes("list_cubes"));
       assert.ok(!names.includes("sandbox_up") && !names.includes("sandbox_down"), "sandbox_up and sandbox_down are not listed without a key");
       assert.ok(names.includes("sandbox_status"), "the REST-only sandbox tool stays");
-      assert.equal(names.length, TOOLS.length - 8);
+      assert.ok(!names.includes("sandbox_prune"), "sandbox_prune is not listed without a key");
+      assert.ok(names.includes("sandbox_validate"), "sandbox_validate runs on this machine and stays");
+      assert.equal(names.length, TOOLS.length - 9);
     } finally {
       await client.close();
       await server.close();

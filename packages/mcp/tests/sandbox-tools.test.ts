@@ -70,8 +70,10 @@ describe("which sandbox tools are listed", () => {
     const names = (await without.listTools()).tools.map((t) => t.name);
     assert.ok(!names.includes("sandbox_up") && !names.includes("sandbox_down"), "not listed without a key");
     assert.ok(names.includes("sandbox_status"));
+    assert.ok(!names.includes("sandbox_prune"), "sandbox_prune needs the key too");
+    assert.ok(names.includes("sandbox_validate"), "sandbox_validate needs neither the key nor the API");
     // Without a key the other six SSH tools (cube_exec, the file tools and cube_sync) are not listed either.
-    assert.equal(names.length, TOOLS.length - 8);
+    assert.equal(names.length, TOOLS.length - 9);
 
     const withKey = await connect({ sshKeyFile: keyFile, syncRoot: tmpdir() });
     const all = (await withKey.listTools()).tools.map((t) => t.name);
@@ -316,6 +318,73 @@ describe("sandbox_up: the template cache", () => {
     assert.match(r.text, /holds the value of the secret SBX_TOKEN/);
     assert.ok(!r.text.includes(SECRET));
     assert.equal(fx.requests.length, 0);
+  });
+});
+
+describe("sandbox_validate", () => {
+  it("checks a spec on this machine and lists its secrets by name, with no API call and no key", async () => {
+    const c = await connect({});
+    const r = await call(c, "sandbox_validate", { spec: GOOD });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(JSON.parse(r.text), { valid: true, name: "mcpbox", warnings: [], secrets: [{ name: "SBX_TOKEN", required: true }] });
+    assert.deepEqual(fx.requests, []);
+  });
+
+  it("answers valid: false with every issue, not an error", async () => {
+    const c = await connect({});
+    const r = await call(c, "sandbox_validate", { spec: { version: 1, name: "a b", imag: "x" } });
+    assert.equal(r.isError, false);
+    const out = JSON.parse(r.text) as { valid: boolean; issues: { path: string; message: string }[] };
+    assert.equal(out.valid, false);
+    assert.ok(out.issues.some((i) => i.path === "/name"));
+    assert.ok(out.issues.some((i) => /unknown key "imag"/.test(i.message)));
+  });
+
+  it("refuses what would read this machine, as sandbox_up does", async () => {
+    const c = await connect({});
+    const r = await call(c, "sandbox_validate", { spec: { ...GOOD, extends: "/etc/passwd" } });
+    assert.equal(r.isError, false);
+    const out = JSON.parse(r.text) as { valid: boolean; issues: { message: string }[] };
+    assert.equal(out.valid, false);
+    assert.ok(out.issues.some((i) => /extends reads a file on this machine/.test(i.message)));
+  });
+
+  it("with lenient, drops unknown keys and warns", async () => {
+    const c = await connect({});
+    const r = JSON.parse((await call(c, "sandbox_validate", { spec: { version: 1, name: "ok", imag: "x" }, lenient: true })).text) as { valid: boolean; warnings: unknown[] };
+    assert.equal(r.valid, true);
+    assert.equal(r.warnings.length, 1);
+  });
+
+  it("is read-only", async () => {
+    const c = await connect({});
+    const t = (await c.listTools()).tools.find((x) => x.name === "sandbox_validate");
+    assert.equal(t?.annotations?.readOnlyHint, true);
+  });
+});
+
+describe("sandbox_prune", () => {
+  it("is destructive and takes only a space, keep, a max age and dryRun: no key, host or path", async () => {
+    const c = await connect({ sshKeyFile: keyFile });
+    const t = (await c.listTools()).tools.find((x) => x.name === "sandbox_prune");
+    assert.equal(t?.annotations?.destructiveHint, true);
+    assert.deepEqual(Object.keys((t?.inputSchema.properties ?? {}) as object).sort(), ["dryRun", "keep", "maxTemplateAge", "spaceId"]);
+  });
+
+  it("a dry run changes nothing, and leaves a builder this key did not make alone", async () => {
+    fx.addCube({ name: "b1", labels: { "sandbox-builder": "somebody-else" } });
+    const c = await connect({ sshKeyFile: keyFile });
+    const r = await call(c, "sandbox_prune", { dryRun: true });
+    assert.equal(r.isError, false, r.text);
+    assert.deepEqual(JSON.parse(r.text), { dryRun: true, deleted: [], kept: [], skipped: [{ id: "cube_1", reason: "not-owned" }] });
+    assert.ok(!fx.requests.some((q) => q.method !== "GET"), "nothing was changed");
+  });
+
+  it("refuses a negative keep and a bad age before any request", async () => {
+    const c = await connect({ sshKeyFile: keyFile });
+    assert.equal((await call(c, "sandbox_prune", { keep: -1 })).isError, true);
+    assert.equal((await call(c, "sandbox_prune", { maxTemplateAge: "soon" })).isError, true);
+    assert.deepEqual(fx.requests, []);
   });
 });
 

@@ -5,7 +5,11 @@ import { KrovaClient } from "@krovacloud/sdk";
  * environment:
  *
  * - `KROVA_API_KEY` (required) — your Krova Cloud API key (`kro_...`).
- * - `KROVA_BASE_URL` (optional) — override the API base URL.
+ * - `KROVA_BASE_URL` (optional) — override the API base URL. It must be `https`, or `http` to a
+ *   loopback host: the API key goes out with every request.
+ * - `KROVA_ALLOW_INSECURE_BASE_URL` (optional) — `1`, `true` or `yes` lets `KROVA_BASE_URL` be an
+ *   `http://` URL to a host that is not loopback (a trusted private network or a test server). The key
+ *   then travels unencrypted. Anything else leaves the check on.
  * - `KROVA_SPACE_ID` (optional) — a default Space id so tools can omit `spaceId`.
  * - `KROVA_SSH_KEY_FILE` (optional) — path of a private key file whose public key is in the
  *   Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`,
@@ -21,6 +25,8 @@ import { KrovaClient } from "@krovacloud/sdk";
 export interface McpConfig {
   apiKey: string;
   baseUrl?: string;
+  /** `KROVA_ALLOW_INSECURE_BASE_URL` is on: an `http://` base URL to a non-loopback host is accepted. */
+  allowInsecureBaseUrl?: boolean;
   defaultSpaceId?: string;
   sshKeyFile?: string;
   sshKeyPassphrase?: string;
@@ -41,6 +47,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   }
 
   const baseUrl = env.KROVA_BASE_URL?.trim() || undefined;
+  const allowInsecureBaseUrl = ["1", "true", "yes"].includes(
+    (env.KROVA_ALLOW_INSECURE_BASE_URL ?? "").trim().toLowerCase(),
+  );
   const defaultSpaceId = env.KROVA_SPACE_ID?.trim() || undefined;
 
   const sshKeyFile = env.KROVA_SSH_KEY_FILE?.trim() || undefined;
@@ -64,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   return {
     apiKey,
     baseUrl,
+    allowInsecureBaseUrl,
     defaultSpaceId,
     sshKeyFile,
     sshKeyPassphrase,
@@ -77,5 +87,6 @@ export function createClient(config: McpConfig): KrovaClient {
   return new KrovaClient({
     apiKey: config.apiKey,
     ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+    ...(config.allowInsecureBaseUrl ? { allowInsecureBaseUrl: true } : {}),
   });
 }

@@ -40,6 +40,13 @@
           "format": "string"
         },
         {
+          "name": "KROVA_ALLOW_INSECURE_BASE_URL",
+          "description": "Optional. Set to 1, true or yes to let KROVA_BASE_URL be an http:// URL to a host that is not loopback, such as a test server on a private network. The API key then travels unencrypted. Off by default.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
           "name": "KROVA_SSH_KEY_FILE",
           "description": "Optional. Path of a private key file (mode 600) whose public key is in the Cube's authorized_keys. Turns on the tools that run commands and read, write, list and delete files on a Cube over its own SSH, and sandbox_up. Without it those tools are not offered.",
           "isRequired": false,

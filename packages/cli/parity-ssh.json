@@ -69,7 +69,7 @@
     "sandbox.spec": {
       "sdk": ["sandbox:validateSpec", "sandbox:loadSpecFile", "sandbox:parseSpecText", "sandbox:specHash", "sandbox:canonicalJson", "sandbox:resolveSecrets"],
       "cli": "sandbox validate",
-      "mcp": { "skip": "no tool of its own: sandbox_up and sandbox_status validate the spec they are given" },
+      "mcp": "sandbox_validate",
       "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
       "skill": "krova sandbox validate",
       "python": [
@@ -108,7 +108,7 @@
     "sandbox.prune": {
       "sdk": ["sandbox:sandboxPrune"],
       "cli": "sandbox prune",
-      "mcp": { "skip": "there is no MCP tool for pruning template builders yet; use krova sandbox prune or sandboxPrune" },
+      "mcp": "sandbox_prune",
       "aiSdk": { "skip": "there are no sandbox tools in the AI SDK package yet" },
       "skill": { "skip": "the Skill does not cover pruning template builders yet" },
       "python": ["krova.sandbox:sandbox_prune"]

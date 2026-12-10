@@ -10,8 +10,8 @@ import type { ToolContext, ToolDef } from "./tools.js";
 const sandboxSdk = () => import("@krovacloud/sdk/sandbox");
 
 /**
- * The sandbox tools: `sandbox_up`, `sandbox_down` and `sandbox_status`. They call the same SDK
- * functions as `krova sandbox up|down|status`, and take the krova.yaml spec as a JSON object.
+ * The sandbox tools: `sandbox_up`, `sandbox_down`, `sandbox_status`, `sandbox_validate` and
+ * `sandbox_prune`. They call the same SDK functions as `krova sandbox up|down|status|validate|prune`, and take the krova.yaml spec as a JSON object.
  *
  * What a model may and may not choose is fixed here, because a spec arrives from a model:
  * - It names a spec, never a path. `extends`, `files[].from`, `file:` secrets and `sync` read
@@ -30,10 +30,11 @@ const NAME = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
  * The tools that log in with `KROVA_SSH_KEY_FILE`. `createServer` lists them only when a key is
  * configured, so a server that has none (the hosted `https://krova.cloud/mcp`, which passes
  * `createServer` an API credential and a Space and nothing else) does not advertise a tool it
- * could never run. `sandbox_down` needs the key too, to prove that a Cube is the one `sandbox_up` made.
+ * could never run. `sandbox_down` needs the key too, to prove that a Cube is the one `sandbox_up` made,
+ * and so does `sandbox_prune`, which only touches builders that this key made.
  * `sandbox_status` only calls the REST API (and, with a key and a spec, checks ports) and is always listed.
  */
-export const SANDBOX_SSH_TOOL_NAMES: ReadonlySet<string> = new Set(["sandbox_up", "sandbox_down"]);
+export const SANDBOX_SSH_TOOL_NAMES: ReadonlySet<string> = new Set(["sandbox_up", "sandbox_down", "sandbox_prune"]);
 
 function defineTool<Shape extends z.ZodRawShape>(def: {
   name: string;
@@ -216,6 +217,59 @@ export const SANDBOX_TOOLS: ToolDef[] = [
         }
       }
       return sdk.sandboxStatus(client, { spaceId, name: args.name, ssh, spec, secretValues: known, runReadyCommands: false });
+    },
+  }),
+
+  defineTool({
+    name: "sandbox_validate",
+    title: "Validate a Sandbox Spec",
+    description:
+      "Check a krova.yaml spec (given as a JSON object) without calling the API or logging in anywhere, and say whether it is valid. A valid spec answers { valid: true, name, warnings, secrets } with each secret's NAME and whether it is required (never a value). An invalid one answers { valid: false, issues } with every problem at once, each with the path of the key and what is wrong, so you can fix them in one go. A spec that would read this machine (extends, files[].from, file: secrets, sync) is invalid here too. Read-only. sandbox_up and sandbox_status run the same check on the spec they are given.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      spec: specField,
+      lenient: z.boolean().optional().describe("Drop unknown keys with a warning instead of refusing them. Default false."),
+    },
+    handler: async (_client, args) => {
+      const sdk = await sandboxSdk();
+      try {
+        sdk.assertRemoteSafeSpec(args.spec);
+        const { spec, warnings } = sdk.validateSpec(args.spec, args.lenient ? { lenient: true } : {});
+        return { valid: true, name: spec.name, warnings, secrets: spec.secrets.map((s) => ({ name: s.name, required: s.required })) };
+      } catch (err) {
+        if (err instanceof sdk.SpecError) return { valid: false, issues: err.issues };
+        throw err;
+      }
+    },
+  }),
+
+  defineTool({
+    name: "sandbox_prune",
+    title: "Prune Sandbox Template Builders",
+    description:
+      "Delete the template builders you no longer need. A setup template lives in the disk of its builder Cube, which rents its disk until it is deleted, so pruning a template deletes its builder Cube and the template with it; a builder with no template goes too. For each setup the newest `keep` finished builders stay (default 1); a finished builder older than maxTemplateAge goes whatever `keep` says. Only builders that this server's SSH key made are touched (a Cube with the label sandbox-builder set by someone else is reported as not-owned and left alone), and one still being built is left to finish. DESTRUCTIVE and irreversible, so call it first with dryRun true, show the user what would be deleted, and run it for real only when the user agrees. Needs KROVA_SSH_KEY_FILE on the server.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      ...spaceIdField,
+      keep: z.number().int().min(0).optional().describe("How many of the newest finished builders to keep for each setup. Default 1."),
+      maxTemplateAge: z
+        .string()
+        .regex(/^[1-9][0-9]*[mhd]$/, 'maxTemplateAge is a whole number and a unit of m, h or d, such as "12h" or "7d".')
+        .optional()
+        .describe('Also delete finished builders older than this, such as "12h" or "14d", whatever keep says.'),
+      dryRun: z.boolean().optional().describe("Say what would be deleted and delete nothing. Default false."),
+    },
+    handler: async (client, args, ctx) => {
+      const ssh = loadKey(ctx);
+      const sdk = await sandboxSdk();
+      const maxAgeMs = args.maxTemplateAge === undefined ? undefined : sdk.durationMs(args.maxTemplateAge);
+      return sdk.sandboxPrune(client, {
+        spaceId: spaceOf(args.spaceId, ctx),
+        ssh,
+        ...(args.keep !== undefined ? { keep: args.keep } : {}),
+        ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
+        ...(args.dryRun ? { dryRun: true } : {}),
+      });
     },
   }),
 ];
