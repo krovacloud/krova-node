@@ -1063,9 +1063,10 @@ export class KrovaClient {
      * response: `state` `"stopping"` with `operation` `"pausing"`, because the
      * Cube is claimed before the answer. Poll `get` until `state` is `"paused"`
      * (a failed pause puts it back to `"running"`, or ends it `"stopped"` when it
-     * keeps failing), or use the `cube.paused` webhook. Throws a {@link KrovaError}: `404` while pausing is not available
-     * on the platform, `403` for the Free plan or a suspended Cube, `409` when
-     * the Cube is not running or is already pausing or paused, `422` over 32 GB,
+     * keeps failing), or use the `cube.paused` webhook. Throws a {@link KrovaError}: `404` when the Cube or Space is not
+     * found, `403` for the Free plan or a suspended Cube, `409` when
+     * the Cube is not running, is already pausing or paused, or its server cannot
+     * pause (`pause_not_available`), `422` over 32 GB,
      * and `503` (retryable, with `Retry-After`) when the server has no room for
      * the memory file. Needs the `cube.manage` permission.
      *
