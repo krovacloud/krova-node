@@ -186,7 +186,7 @@ Private links to one port of a Cube, so a person can open a web app running ther
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
 | **List** | Space ID, Cube ID | A Cube's previews, newest first, at most 200. A read never shows the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews` |
-| **Create** | Space ID, Cube ID, Port; Options: TTL (Seconds), Mode, Idempotency Key | Make a private link. **The link is in this response once and is never shown again: anyone who holds it can open the port until it expires (60 seconds to 7 days, default one hour) or is revoked, so treat it like a password and store it before the node finishes.** It works once **Get** reports `ready`. Ports 22, 2019, 2822, 2823 and 2824 are refused. | `POST /spaces/{spaceId}/cubes/{cubeId}/previews` |
+| **Create** | Space ID, Cube ID, Port; Options: TTL (Seconds), Mode, Idempotency Key | Make a private link. **The link is in this response once and is never shown again: anyone who holds it can open the port until it expires (60 seconds to 7 days, default one hour) or is revoked, so treat it like a password and store it before the node finishes.** It works once **Get** reports `ready`. Ports 22, 2019, 2822, 2823, 2824 and 2825 are refused. | `POST /spaces/{spaceId}/cubes/{cubeId}/previews` |
 | **Get** | Space ID, Cube ID, Preview ID | One preview: hostname, port, status and expiry. Never the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
 | **Delete** | Space ID, Cube ID, Preview ID | Revoke a link. The answer can read `revoking` for a short while. | `DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
 

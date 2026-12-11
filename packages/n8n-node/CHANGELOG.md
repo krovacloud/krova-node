@@ -40,6 +40,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Domain **Basic Auth User** and **Basic Auth Password** on Create and Update are checked as a pair, as the MCP server does: a user without a password, or a password without a user, stops the node with an error before the request, because the API ignores one without the other. The user name `off` still removes Basic Auth when no password comes with it; with a password it is a user called `off`.
 - An **Idempotency Key** that is empty or longer than 255 characters now stops the node with an error before the request. The API ignores such a key without an error, so before, the action ran with no dedupe. This package does not use `@krovacloud/sdk`, so the rule is repeated in `nodes/Krova/shared.ts`. A field that is added and left empty used to send an empty header; it now stops the node. A number (such as `={{ $json.orderId }}`) is sent as its text; an object, an array or a boolean stops the node.
 - Cube **Create** accepts a Disk (GB) of 5 (minimum lowered from 10; steps of 5 are unchanged).
+- Preview **Create**'s Port description and the README now list port 2825 with the ports a preview refuses (22, 2019, 2822, 2823, 2824 and 2825), matching the API.
 
 ### Fixed
 
