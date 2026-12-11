@@ -1790,7 +1790,7 @@ export interface paths {
         put?: never;
         /**
          * Pause a running Cube with its memory
-         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. Pausing is not available until it is enabled for the platform, and a server that cannot pause refuses. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
+         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
          */
         post: {
             parameters: {
@@ -1827,13 +1827,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description The Cube was not found, or pausing is not available yet (`code: "pause_not_available"`). */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
+                404: components["responses"]["NotFound"];
                 /** @description The Cube is not running, is already paused (`code: "already_paused"`) or being paused (`code: "pause_in_progress"`), is being moved to another server, or its server cannot pause (`code: "pause_not_available"`). */
                 409: {
                     headers: {
