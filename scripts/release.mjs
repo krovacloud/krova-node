@@ -17,11 +17,15 @@
 //
 // "Changed" = the package directory has commits since its highest release tag
 // (or it has never been released). No changesets, no manual version edits.
+//
+// A package whose internal dependency is released in the same run is released
+// too (planReleases), so its exact `workspace:*` pin is refreshed to that
+// dependency's new version instead of staying on the previous one.
 
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cmpSemver, nextVersion, pinsFor, planBaselines } from "./release-lib.mjs";
+import { cmpSemver, nextVersion, pinsFor, planBaselines, planReleases } from "./release-lib.mjs";
 
 const DRY = process.argv.includes("--dry-run");
 
@@ -158,12 +162,20 @@ for (const b of planBaselines(pkgs, latestOf)) {
 }
 
 // ── release loop ─────────────────────────────────────────────────────────────
+const lastTags = new Map(ordered.filter((p) => !p.private).map((p) => [p.name, highestTag(p.name)]));
+const plan = planReleases(
+  ordered.map((p) => ({ name: p.name, private: p.private, deps: internalDeps(p) })),
+  ({ name }) => changedSince(pkgs.find((p) => p.name === name).dir, name, lastTags.get(name))
+);
+const decisions = new Map(plan.map((d) => [d.name, d]));
+
 let released = 0;
 for (const p of ordered) {
   if (p.private) continue;
   const { dir, name, json } = p;
-  const lastTag = highestTag(name);
-  if (!changedSince(dir, name, lastTag)) {
+  const lastTag = lastTags.get(name);
+  const decision = decisions.get(name);
+  if (!decision.release) {
     console.log(`= ${name}: unchanged since ${lastTag ?? "(never released)"} — skip`);
     continue;
   }
@@ -171,7 +183,11 @@ for (const p of ordered) {
   const latest = latestOf(name);
   const next = nextVersion(json.version, latest); // an explicit higher manual bump wins
 
-  console.log(`▸ ${name}: ${latest} → ${next} (releasing)`);
+  const why =
+    decision.reason === "dependency"
+      ? `releasing, to refresh its pin of ${decision.via.join(", ")}`
+      : "releasing";
+  console.log(`▸ ${name}: ${latest} → ${next} (${why})`);
   for (const { dep, version } of pinsFor(internalDeps(p), versions)) {
     console.log(`    pins ${dep}@${version}`);
   }

@@ -50,3 +50,36 @@ export const nextVersion = (committed, latest) => {
 // that are.
 export const pinsFor = (internalDeps, versions) =>
   internalDeps.map((dep) => ({ dep, version: versions.get(dep) }));
+
+// Which packages release this run, and why. `ordered` is the topological list
+// (internal dependencies before their dependents); each entry needs `name`,
+// `private` and `deps` (its internal dependency names). `changed(entry)` says
+// whether the package's OWN published surface changed since its last release.
+//
+// A package also releases when any internal dependency releases in the same
+// run. pnpm rewrites `workspace:*` to the exact dependency version at publish
+// time, so a dependent that is skipped keeps its previous exact pin: the
+// published @krovacloud/mcp 0.6.6 stayed pinned to @krovacloud/sdk 0.8.6 after
+// the sdk went to 0.8.7, and a consumer that installs both ends up with two SDK
+// copies. A dependent whose dependencies were all skipped is left alone, and a
+// private package never releases, so it never pulls a dependent in either.
+// Because the walk is in topological order, the rule carries through a chain.
+//
+// Returns one entry per non-private package, in `ordered` order:
+// { name, release, reason: "changed" | "dependency" | "unchanged", via }
+// where `via` lists the released internal dependencies behind a "dependency".
+export const planReleases = (ordered, changed) => {
+  const released = new Set();
+  const plan = [];
+  for (const p of ordered) {
+    if (p.private) continue;
+    const via = p.deps.filter((d) => released.has(d));
+    let reason = "unchanged";
+    if (changed(p)) reason = "changed";
+    else if (via.length > 0) reason = "dependency";
+    const release = reason !== "unchanged";
+    if (release) released.add(p.name);
+    plan.push({ name: p.name, release, reason, via: reason === "dependency" ? via : [] });
+  }
+  return plan;
+};
