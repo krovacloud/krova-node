@@ -87,7 +87,8 @@ for (const name of ["pause", "resume"] as const) {
     record(409, { error: "The Cube is not in the right state.", code: "not_paused" });
     await assert.rejects(
       () => client().cubes[name]("space_1", "cube_1"),
-      (err: unknown) => err instanceof KrovaError && err.status === 409,
+      (err: unknown) =>
+        err instanceof KrovaError && err.status === 409 && err.code === "not_paused",
     );
   });
 }

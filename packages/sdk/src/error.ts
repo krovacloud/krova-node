@@ -1,11 +1,14 @@
 /**
- * The error body shape returned by the Krova Cloud API.
+ * The flat error body shape returned by the Krova Cloud API.
  *
  * Per the OpenAPI spec (`components.schemas.Error`), every non-2xx response
- * body is `{ "error": string }`.
+ * body is `{ "error": string }`. Many endpoints also send a machine-readable
+ * `code` beside it, for example `{ "error": "Cube is already paused.", "code":
+ * "already_paused" }`.
  */
 export interface KrovaErrorBody {
   error?: string;
+  code?: string;
 }
 
 /**
@@ -41,9 +44,12 @@ export class KrovaError extends Error {
   readonly status: number;
 
   /**
-   * A machine-readable error code, when the API surfaces one via the
-   * `X-Error-Code` response header. The documented error body only carries a
-   * human-readable `error` string, so this is best-effort.
+   * A machine-readable error code, when the response carries one. Read from
+   * the `X-Error-Code` response header when present, else from the JSON body:
+   * `code` beside a string `error` (`{ "error": "...", "code": "already_paused" }`)
+   * or `error.code` in the nested form (`{ "error": { "code", "message" } }`).
+   * The Krova API sends it in the body, not the header. Best-effort: many
+   * errors carry no code.
    */
   readonly code?: string;
 
@@ -96,19 +102,34 @@ export class KrovaError extends Error {
  * caller that needs the raw payload of some other shape has `response`.
  */
 export function krovaErrorFrom(response: Response, body: unknown): KrovaError {
-  const flat =
-    typeof body === "object" && body !== null && typeof (body as KrovaErrorBody).error === "string"
-      ? (body as KrovaErrorBody)
-      : undefined;
-  const message =
-    flat?.error || response.statusText || `Request failed with status ${response.status}`;
-  return new KrovaError(message, {
-    status: response.status,
-    code: response.headers.get("x-error-code") ?? undefined,
-    requestId: response.headers.get("x-request-id") ?? undefined,
-    body: flat,
-    response,
-  });
+  const record =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : undefined;
+  const error = record?.error;
+  let flat: KrovaErrorBody | undefined;
+  let message: string | undefined;
+  let bodyCode: string | undefined;
+  if (typeof error === "string") {
+    // Flat: { error: "text", code?: "..." }.
+    flat = record as KrovaErrorBody;
+    message = error;
+    bodyCode = typeof record?.code === "string" ? record.code : undefined;
+  } else if (typeof error === "object" && error !== null) {
+    // Nested: { error: { message, code } }.
+    const nested = error as { message?: unknown; code?: unknown };
+    message = typeof nested.message === "string" ? nested.message : undefined;
+    bodyCode = typeof nested.code === "string" ? nested.code : undefined;
+  }
+  return new KrovaError(
+    message || response.statusText || `Request failed with status ${response.status}`,
+    {
+      status: response.status,
+      // The header wins when present; the API itself sends the code in the body.
+      code: response.headers.get("x-error-code") || bodyCode || undefined,
+      requestId: response.headers.get("x-request-id") ?? undefined,
+      body: flat,
+      response,
+    },
+  );
 }
 
 /**
