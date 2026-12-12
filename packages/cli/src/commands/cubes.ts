@@ -986,7 +986,7 @@ function resizeCmd(): Command {
         if (
           err instanceof KrovaError &&
           err.status === 400 &&
-          (err.body as { code?: unknown } | undefined)?.code === "insufficient_host_capacity"
+          err.code === "insufficient_host_capacity"
         ) {
           Object.assign(err, {
             hint: "The server this Cube runs on has no room for that size. Try a smaller size, or contact support.",

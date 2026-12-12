@@ -449,9 +449,9 @@ Thrown by every helper on any non-2xx response. (`client.raw` never throws — i
 | --- | --- | --- |
 | `status` | `number` | HTTP status code |
 | `message` | `string` | the API's `error` string, else `statusText` |
-| `code` | `string \| undefined` | the `X-Error-Code` response header, when the server sends one. The Krova API does not send it today, so expect `undefined`. The one exception is `TerminationProtectedError`, whose `code` is `"termination_protected"`, read from the response body |
+| `code` | `string \| undefined` | the machine-readable error code. The Krova API sends it in the JSON body, either beside the message (`{ "error": "Cube is already paused.", "code": "already_paused" }`) or nested (`{ "error": { "code", "message" } }`), and the SDK reads both. An `X-Error-Code` response header, if present, wins over the body. Many errors carry no code, so it can be `undefined`. `TerminationProtectedError.code` is `"termination_protected"` |
 | `requestId` | `string \| undefined` | the `X-Request-Id` response header, when the server sends one. The Krova API does not send it today, so expect `undefined` |
-| `body` | `object \| undefined` | the parsed JSON error body |
+| `body` | `object \| undefined` | the parsed JSON error body, only when it is the flat `{ error: string, code?: string }` shape (a nested `error` object is not carried here; read `code` and `message` instead) |
 | `response` | `Response \| undefined` | the raw `Response` |
 
 ```ts
@@ -462,8 +462,10 @@ try {
 } catch (err) {
   if (err instanceof KrovaError) {
     console.error(`[${err.status}] ${err.message}`);
-    // `code` and `requestId` are filled in only when the response carries the
-    // matching header. Krova does not send either today, so test before you use them.
+    // `code` comes from the response body (or an `X-Error-Code` header) and is
+    // missing on errors that carry none, so test before you use it. `requestId`
+    // is filled in only when the response carries `X-Request-Id`, which Krova
+    // does not send today.
     if (err.code) console.error("code:", err.code);
     if (err.requestId) console.error("request id:", err.requestId);
   } else {
