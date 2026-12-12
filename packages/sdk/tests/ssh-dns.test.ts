@@ -192,7 +192,11 @@ test("connectSsh reports a name that DNS and the OS resolver both lack", async (
   }
 });
 
-test("connectSsh looks the name up again when the A address cannot be reached", async () => {
+// macOS does not refuse a connection to 127.0.0.2 the way Linux does (CI runs Linux), so the
+// "unreachable A address" this test relies on does not exist there.
+test("connectSsh looks the name up again when the A address cannot be reached", {
+  skip: process.platform === "darwin" && "127.0.0.2 is not refused on macOS, so the A address is not unreachable; runs on Linux (CI)",
+}, async () => {
   const name = "dead-a.cubes.invalid";
   // 127.0.0.2 is a loopback address nothing listens on: the connection is refused (or not assignable).
   dns.publish(name, "127.0.0.2");
