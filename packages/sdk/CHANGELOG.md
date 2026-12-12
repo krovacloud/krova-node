@@ -5,7 +5,9 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
-## 0.8.0 (unreleased)
+## 0.8.0 to 0.8.7 (2026-12-08 to 2026-12-12)
+
+Every merge to `main` publishes a patch, so these entries span 0.8.0 (2026-12-08) to 0.8.7 (2026-12-12), and the entry for the `KrovaError.code` fix ships in 0.8.7. The version a given line first shipped in is in the npm registry history and the GitHub release notes, not recorded line by line here.
 
 ### Security
 
