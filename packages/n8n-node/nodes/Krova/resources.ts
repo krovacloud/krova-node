@@ -188,7 +188,7 @@ export const extraResourceProperties: INodeProperties[] = [
 		default: 3000,
 		typeOptions: { minValue: 1, maxValue: 65535 },
 		description:
-			'The Cube port the link opens. Ports 22, 2019, 2822, 2823 and 2824 are refused, and so is a Cube whose SSH port was changed.',
+			'The Cube port the link opens. Ports 22, 2019, 2822, 2823, 2824 and 2825 are refused, and so is a Cube whose SSH port was changed.',
 		displayOptions: { show: { resource: ['preview'], operation: ['create'] } },
 		routing: { send: { type: 'body', property: 'port' } },
 	},
