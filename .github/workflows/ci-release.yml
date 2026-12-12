@@ -63,6 +63,10 @@ jobs:
       # that AUTO-PUBLISHES to npm on every push to main — a fully green PR
       # could ship a package that does not compile.
       - run: pnpm -r typecheck
+      # Root `lint` runs each package's own lint script that has one: biome in
+      # packages/ai-sdk and the n8n-node eslint gate. packages/sdk, cli, mcp and
+      # webhook have no lint script and are not covered.
+      - run: pnpm lint
       - run: pnpm -r test
       # The release script's version logic (scripts/release-lib.mjs) is not in a
       # workspace package, so `pnpm -r test` does not reach it.
@@ -168,7 +172,33 @@ jobs:
             echo "Re-derive it with:  openssl pkey -in key.pem -noout -text | grep -A3 'priv:' | tail -n +2 | tr -d ' :\n' | pbcopy"
             exit 1
           fi
-          curl -sL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          # ⛔ Pinned to one release and verified by sha256, because this binary
+          # runs in the same step as MCP_PRIVATE_KEY. It used to be fetched from
+          # `releases/latest` with no check, so whatever that URL served on the day
+          # ran next to the signing key. To move the pin, read the new release's
+          # `registry_<version>_checksums.txt` (or `gh release view <tag> --repo
+          # modelcontextprotocol/registry --json assets`) and change all three
+          # values together.
+          MCP_PUBLISHER_VERSION="v1.8.26"
+          case "$(uname -m)" in
+            x86_64)
+              MCP_PUBLISHER_ARCH="amd64"
+              MCP_PUBLISHER_SHA256="0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6"
+              ;;
+            aarch64 | arm64)
+              MCP_PUBLISHER_ARCH="arm64"
+              MCP_PUBLISHER_SHA256="7cbffa380b17607e9f1e29c5f4622b61cb012b201d51ae03714f20995165a730"
+              ;;
+            *)
+              echo "No pinned mcp-publisher checksum for architecture $(uname -m)."
+              exit 1
+              ;;
+          esac
+          MCP_PUBLISHER_ARCHIVE="mcp-publisher_linux_${MCP_PUBLISHER_ARCH}.tar.gz"
+          curl -fsSL -o "$MCP_PUBLISHER_ARCHIVE" "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${MCP_PUBLISHER_ARCHIVE}"
+          echo "${MCP_PUBLISHER_SHA256}  ${MCP_PUBLISHER_ARCHIVE}" | sha256sum -c -
+          tar xzf "$MCP_PUBLISHER_ARCHIVE" mcp-publisher
+          rm -f "$MCP_PUBLISHER_ARCHIVE"
           ./mcp-publisher login dns --domain krova.cloud --private-key "$KEY"
           MCP_PUBLISHER_BIN="$PWD/mcp-publisher" node scripts/publish-mcp-registry.mjs
 
