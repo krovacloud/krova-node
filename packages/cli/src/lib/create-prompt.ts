@@ -241,13 +241,14 @@ async function askRegion(io: PromptIO, catalog: CatalogSource): Promise<string |
     io.write(`  ${i + 1}) ${r.slug}  (${r.name})\n`);
   });
   for (;;) {
-    const answer = (await io.ask("Region (number or slug, Enter to let Krova choose): ")).trim();
+    const answer = (await io.ask("Region (number, slug, or auto; Enter to let Krova choose): ")).trim();
     if (!answer) return undefined;
+    if (answer.toLowerCase() === "auto") return "auto";
     const byNumber = /^\d+$/.test(answer) ? regions[Number(answer) - 1] : undefined;
     if (byNumber) return byNumber.slug;
     const bySlug = regions.find((r) => r.slug === answer);
     if (bySlug) return bySlug.slug;
-    io.write(`Pick a number from 1 to ${regions.length}, a slug above, or press Enter.\n`);
+    io.write(`Pick a number from 1 to ${regions.length}, a slug above, or auto; Enter to let Krova choose.\n`);
   }
 }
 

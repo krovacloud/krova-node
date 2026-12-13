@@ -124,6 +124,25 @@ test("cubes.create returns the created cube from { cube }", async () => {
   assert.equal(seenIdemKey, "idem-123", "Idempotency-Key header forwarded");
 });
 
+test("cubes.create forwards the literal region 'auto' unchanged", async () => {
+  let seenBody: Record<string, unknown> | undefined;
+  handler = (_req, res, body) => {
+    seenBody = JSON.parse(body);
+    json(res, 201, { cube: { id: "cube_auto" } });
+  };
+
+  const client = new KrovaClient({ apiKey: "kro_x", baseUrl });
+  await client.cubes.create("space_abc", {
+    name: "auto",
+    image: "ubuntu-24.04",
+    resources: { vcpu: 1, ramGb: 1, diskGb: 10 },
+    sshPublicKey: "ssh-ed25519 AAAA...",
+    region: "auto",
+  });
+
+  assert.equal(seenBody?.region, "auto", "auto is sent as given, for the API to pick a region");
+});
+
 test("non-2xx throws KrovaError with the right status, message, code, requestId", async () => {
   handler = (_req, res) => {
     res.writeHead(403, {

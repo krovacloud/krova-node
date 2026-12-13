@@ -752,7 +752,7 @@ export class Krova implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'Region slug from the Catalog → Get Regions operation. Leave empty to auto-select.',
+							'Region slug from the Catalog → Get Regions operation. Leave empty, or enter auto, to let Krova pick any region with capacity.',
 						routing: {
 							send: {
 								type: 'body',

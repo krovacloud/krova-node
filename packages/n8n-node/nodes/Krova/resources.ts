@@ -388,7 +388,7 @@ export const extraResourceProperties: INodeProperties[] = [
 				name: 'region',
 				type: 'string',
 				default: '',
-				description: 'Region slug from Catalog → Get Regions. Leave empty to let Krova choose.',
+				description: 'Region slug from Catalog → Get Regions. Leave empty, or enter auto, to let Krova pick any region with capacity.',
 				routing: { send: { type: 'body', property: 'region' } },
 			},
 			{

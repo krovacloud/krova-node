@@ -163,7 +163,7 @@ const cube = await krova.cubes.create(
     image: "ubuntu-24.04",
     resources: { vcpu: 2, ramGb: 4, diskGb: 40 },
     sshPublicKey: "ssh-ed25519 AAAA... you@host",
-    region: "us",                // optional — slug from catalog.regions()
+    region: "us",                // optional — slug from catalog.regions(); omit it or use "auto" for any region with capacity
     userData: "#cloud-config\n",  // optional — cloud-init (max 16 KB)
     terminationProtection: true, // optional — refuse deletes until turned off
     idleTimeoutMinutes: 60,      // optional — power off after 60 idle minutes (10-10080; null = off)

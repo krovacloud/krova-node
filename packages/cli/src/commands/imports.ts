@@ -57,7 +57,7 @@ export function importCubeCmd(): Command {
     .option("--name <name>", "name for the new Cube (default: the name in the archive)")
     .option("--ssh-key <key>", "SSH public key written to the new Cube's authorized_keys")
     .option("--keep-ssh-keys", "leave the image's own SSH keys alone instead of writing --ssh-key; you must already hold a key the image accepts")
-    .option("--region <slug>", "region slug (see `krova regions`)")
+    .option("--region <slug>", "region slug (see `krova regions`); 'auto' picks any region with capacity")
     .option("--vcpu <n>", "vCPUs for the new Cube (default: the archive's)")
     .option("--ram <gb>", "RAM in GB (default: the archive's)")
     .option("--disk <gb>", "disk in GB; it can only be as large as the archive's disk or larger (default: the archive's)")
