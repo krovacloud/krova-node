@@ -271,7 +271,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     .option("--vcpu <n>", "number of vCPUs", DEFAULT_RESOURCES.vcpu)
     .option("--ram <gb>", "RAM in GB", DEFAULT_RESOURCES.ram)
     .option("--disk <gb>", "disk size in GB (with --from-snapshot, defaults to the source Cube's disk and cannot be smaller)", DEFAULT_RESOURCES.disk)
-    .option("--region <slug>", "region slug (see `krova regions`)")
+    .option("--region <slug>", "region slug (see `krova regions`); 'auto' picks any region with capacity")
     .option("--user-data <script>", "cloud-init script")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .option(

@@ -367,6 +367,12 @@ describe("create_cube, the fields the API has and the tool lacked", () => {
     assert.equal(idemKey(sent()), "k-4");
   });
 
+  it("forwards the literal auto region unchanged", async () => {
+    reset((_req, res) => json(res, 201, { cube: { id: "cube_1" } }));
+    await run("create_cube", { ...base, region: "auto" });
+    assert.equal((sent().body as Record<string, unknown>).region, "auto");
+  });
+
   it("leaves them out when they are not set, so the API default (true) applies", async () => {
     reset((_req, res) => json(res, 201, { cube: { id: "cube_1" } }));
     await run("create_cube", base);

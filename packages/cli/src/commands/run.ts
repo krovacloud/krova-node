@@ -66,7 +66,7 @@ export function runCommand(): Command {
     .option("--vcpu <n>", "number of vCPUs (default 1)")
     .option("--ram <gb>", "RAM in GB (default 1)")
     .option("--disk <gb>", "disk size in GB (default 10)")
-    .option("--region <slug>", "region slug (see `krova regions`)")
+    .option("--region <slug>", "region slug (see `krova regions`); 'auto' picks any region with capacity")
     .option("--delete-after <duration>", "safety net: Krova deletes the new Cube this long from now, 5m to 30d (default 2h)")
     .option("--keep", "leave the new Cube running when the command ends (it still deletes itself at the --delete-after deadline)")
     .option("--pull <path...>", "copy these files or folders, named relative to the Cube folder, back into the current folder when the command ends, pass or fail (put it last before --)")

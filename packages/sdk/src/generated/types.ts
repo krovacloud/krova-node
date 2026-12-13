@@ -847,7 +847,7 @@ export interface paths {
                             [key: string]: string;
                         };
                         name: string;
-                        /** @description Region slug from /v1/regions (optional). */
+                        /** @description Region slug from /v1/regions. Optional: omit it, or pass `auto`, to let Krova place the Cube in any region with capacity. */
                         region?: string;
                         resources: {
                             /** @description Disk size in GB. Required unless you send `snapshotId`. With `snapshotId` it defaults to the source Cube's disk and can't be smaller than that (a disk can grow, never shrink); a smaller value is a 400. */
@@ -962,6 +962,7 @@ export interface paths {
                         fileSizeBytes: number;
                         name: string;
                         ramMbOverride?: number | null;
+                        /** @description Region slug from /v1/regions. Optional: omit it, or pass `auto`, to let Krova place the Cube in any region with capacity. */
                         region?: string | null;
                         /**
                          * @description What to do with SSH access on the imported archive. `replace` (default) writes `sshPublicKey` to the login user's authorized_keys and requires `sshPublicKey` to be set. `keep` leaves the image's own authorized_keys and sshd configuration completely untouched — nothing is written — so you must already hold a private key that the image accepts, or you will not be able to log in.

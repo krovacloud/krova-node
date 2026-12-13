@@ -458,7 +458,7 @@ export const TOOLS: ToolDef[] = [
         .max(256)
         .optional()
         .describe(
-          "Optional region slug (see the list_regions tool). Omit to let Krova Cloud auto-select a region with capacity.",
+          "Optional region slug (see the list_regions tool). Omit it, or pass auto, to let Krova Cloud auto-select a region with capacity.",
         ),
       // Upper bounds are generous client-side sanity ceilings (spaces can be
       // raised well past the defaults per space); the Krova Cloud API
@@ -1346,7 +1346,7 @@ export const TOOLS: ToolDef[] = [
           "\"replace\" (the default) writes sshPublicKey to the login user's authorized_keys and needs sshPublicKey. \"keep\" leaves the image's own authorized_keys and sshd configuration untouched, so you must already hold a private key it accepts, and sshPublicKey must not be sent.",
         ),
       sshPublicKey: z.string().min(1).max(16384).optional().describe("Public key to install when sshKeyMode is replace."),
-      region: z.string().min(1).optional().describe("Region slug (see list_regions). Omit to let Krova choose."),
+      region: z.string().min(1).optional().describe("Region slug (see list_regions). Omit it, or pass auto, to let Krova Cloud auto-select a region with capacity."),
       vcpusOverride: z.number().int().positive().optional().describe("vCPUs for the new Cube, when not the archive's."),
       ramMbOverride: z.number().int().positive().optional().describe("RAM in MB for the new Cube, when not the archive's."),
       diskGbOverride: z

@@ -2831,7 +2831,7 @@
                     "type": "string"
                   },
                   "region": {
-                    "description": "Region slug from /v1/regions (optional).",
+                    "description": "Region slug from /v1/regions. Optional: omit it, or pass `auto`, to let Krova place the Cube in any region with capacity.",
                     "type": "string"
                   },
                   "resources": {
@@ -3012,6 +3012,7 @@
                     "type": "integer"
                   },
                   "region": {
+                    "description": "Region slug from /v1/regions. Optional: omit it, or pass `auto`, to let Krova place the Cube in any region with capacity.",
                     "nullable": true,
                     "type": "string"
                   },

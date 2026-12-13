@@ -127,6 +127,14 @@ test("an image can be typed as its slug, and Enter skips the region", async () =
   assert.equal("region" in buildCreateBody(answers), false);
 });
 
+test("the region prompt accepts auto and keeps it as the region", async () => {
+  const io = scriptedIO(["web", "ubuntu-24.04", "auto", "", "", "", ED25519]);
+  const answers = await promptCreate({}, { io, catalog: fakeCatalog(), keyFiles: fakeKeyFiles({}) });
+  assert.equal(answers.region, "auto");
+  assert.equal(buildCreateBody(answers).region, "auto");
+  assert.match(io.asked[2] as string, /number, slug, or auto; Enter to let Krova choose/);
+});
+
 test("values given as flags are not asked again", async () => {
   const io = scriptedIO(["1"]); // only the key
   const keyFiles = fakeKeyFiles({ "/home/ana/.ssh/id_rsa.pub": RSA });
@@ -431,6 +439,23 @@ test("without a terminal a missing flag fails with commander's error, in order, 
     assert.equal(run.stderr, `error: required option '${flag}' not specified\n`);
   }
   assert.equal(seen.length, 0, "no API call before the flags are complete");
+});
+
+test("without a terminal `cubes create --region auto` posts the literal auto", async () => {
+  seen.length = 0;
+  const run = await runCli([
+    "--name",
+    "web",
+    "--image",
+    "debian-12",
+    "--ssh-key",
+    ED25519,
+    "--region",
+    "auto",
+    "--json",
+  ]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(JSON.parse(posts()[0]?.body as string).region, "auto");
 });
 
 test("without a terminal a fully flagged create posts the same body as before", async () => {
