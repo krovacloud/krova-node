@@ -63,8 +63,8 @@
     "prepublishOnly": "pnpm typecheck && pnpm build && pnpm test"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsdown": "0.23.8",
+    "@types/node": "^26.6.12",
+    "tsdown": "0.23.10",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
