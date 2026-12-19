@@ -54,6 +54,7 @@
         "userData": "--user-data",
         "terminationProtection": "--termination-protection",
         "idleTimeoutMinutes": "--idle-timeout",
+        "billing": "--billing",
         "sandbox": "--sandbox",
         "deleteAfter": "--delete-after",
         "deleteWhenStopped": "--delete-when-stopped",
@@ -103,6 +104,59 @@
       "cli": "cubes delete",
       "fields": { "Idempotency-Key": "--idempotency-key" }
     },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/cancel": {
+      "sdk": "cubes.cancel",
+      "cli": "cubes cancel",
+      "fields": { "keepBackup": "--keep-backup", "Idempotency-Key": "--idempotency-key" }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/undo-cancel": {
+      "sdk": "cubes.undoCancel",
+      "cli": "cubes undo-cancel",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/promote": {
+      "sdk": "cubes.promote",
+      "cli": "cubes promote",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/demote": {
+      "sdk": "cubes.demote",
+      "cli": "cubes demote",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "DELETE /spaces/{spaceId}/cubes/{cubeId}/demote": {
+      "sdk": "cubes.undoDemote",
+      "cli": "cubes undo-demote",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/convert": {
+      "sdk": "cubes.convert",
+      "cli": "cubes convert",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/migrate": {
+      "sdk": "cubes.migrate",
+      "cli": "cubes migrate",
+      "fields": { "Idempotency-Key": "--idempotency-key" }
+    },
+    "GET /spaces/{spaceId}/pool": { "sdk": "pool.get", "cli": "pool show", "fields": {} },
+    "PUT /spaces/{spaceId}/pool": {
+      "sdk": "pool.set",
+      "cli": "pool set",
+      "fields": {
+        "vcpu": ["--vcpu", "--cancel"],
+        "diskGb": ["--disk", "--cancel"],
+        "requestId": "--request-id",
+        "Idempotency-Key": "--idempotency-key"
+      }
+    },
+    "GET /spaces/{spaceId}/pool/menu": { "sdk": "pool.menu", "cli": "pool menu", "fields": {} },
+    "POST /spaces/{spaceId}/pool/preview": {
+      "sdk": "pool.preview",
+      "cli": "pool preview",
+      "fields": { "vcpu": "--vcpu", "diskGb": "--disk" }
+    },
+    "GET /spaces/{spaceId}/pool/usage": { "sdk": "pool.usage", "cli": "pool usage", "fields": {} },
     "GET /spaces/{spaceId}/cubes/{cubeId}": { "sdk": "cubes.get", "cli": "cubes get", "fields": {} },
     "PATCH /spaces/{spaceId}/cubes/{cubeId}": {
       "sdk": "cubes.patch",

@@ -334,7 +334,11 @@ test("list/get/catalog responses are typed (not unknown)", async () => {
     resources: { vcpu: 1, ramGb: 1, diskGb: 10 },
     image: "ubuntu-24.04",
     sshUser: "ubuntu",
-    costPerHour: 0.01,
+    // The billing fields are always sent; a Cube that is not monthly has no price and no cycle.
+    billing: "pool",
+    monthlyPriceUsd: null,
+    paidThrough: null,
+    cancelAtCycleEnd: false,
     terminationProtection: false,
     // The API always sends both audit fields, null until the flag is first set.
     // They became required in the spec, and `satisfies Cube` is what caught it.

@@ -50,10 +50,65 @@ function renderCatalog(obj: Record<string, unknown>): void {
   );
 }
 
+/**
+ * Render `krova pricing`. Besides the hourly `rates` and `tiers`, the payload now carries the
+ * paid `plans`, the Sandbox Pool (`pool`, null until the pools launch) and the five monthly
+ * Cube sizes (`cubeSizes`, empty until then); each gets its own table instead of a JSON blob.
+ */
+export function renderPricing(obj: Record<string, unknown>): void {
+  const { tiers, plans, pool, cubeSizes, ...rest } = obj as {
+    tiers?: Record<string, unknown>[];
+    plans?: { slug: string; name: string; priceUsdPerMonth: number; includedUsageUsdPerMonth: number }[];
+    pool?: {
+      ramGbPerVcpu: number;
+      rates: Record<string, number>;
+      bounds: { vcpu: { min: number; max: number }; diskGb: { min: number; max: number } };
+      menu: { vcpu: number; ramGb: number; diskGb: number; monthlyPriceUsd: number }[];
+    } | null;
+    cubeSizes?: { vcpu: number; ramGb: number; diskGb: number; monthlyPriceUsd: number }[];
+    [key: string]: unknown;
+  };
+  printKeyValue(flattenRows(Object.entries(rest)));
+  const cols = [...new Set((tiers ?? []).flatMap((o) => Object.keys(o)))];
+  if (cols.length) {
+    process.stdout.write("\nHourly volume tiers (the prices of legacy Cubes)\n");
+    printTable(cols.map((c) => c.toUpperCase()), (tiers ?? []).map((o) => cols.map((c) => fmtVal(o[c]))));
+  }
+  if (plans?.length) {
+    process.stdout.write("\nPlans (credit and features, never a pool)\n");
+    printTable(
+      ["SLUG", "NAME", "PRICE/MONTH", "INCLUDED CREDIT/MONTH"],
+      plans.map((p) => [p.slug, p.name, `$${p.priceUsdPerMonth}`, `$${p.includedUsageUsdPerMonth}`]),
+    );
+  }
+  if (pool) {
+    process.stdout.write(`\nSandbox Pool (RAM is ${pool.ramGbPerVcpu} GB per vCPU)\n`);
+    printKeyValue([
+      ["vCPU per month", `$${pool.rates.vcpuPerMonth}`],
+      ["RAM GB per month", `$${pool.rates.ramGbPerMonth}`],
+      ["Disk GB per month", `$${pool.rates.diskGbPerMonth}`],
+      ["vCPU range", `${pool.bounds.vcpu.min} to ${pool.bounds.vcpu.max}`],
+      ["Disk range (GB)", `${pool.bounds.diskGb.min} to ${pool.bounds.diskGb.max}`],
+    ]);
+    printTable(
+      ["VCPU", "RAM(GB)", "DISK(GB)", "PRICE/MONTH"],
+      pool.menu.map((m) => [String(m.vcpu), String(m.ramGb), String(m.diskGb), `$${m.monthlyPriceUsd}`]),
+    );
+  }
+  if (cubeSizes?.length) {
+    process.stdout.write("\nMonthly Cube sizes (krova cubes create --billing monthly)\n");
+    printTable(
+      ["VCPU", "RAM(GB)", "DISK(GB)", "PRICE/MONTH"],
+      cubeSizes.map((s) => [String(s.vcpu), String(s.ramGb), String(s.diskGb), `$${s.monthlyPriceUsd}`]),
+    );
+  }
+}
+
 function catalogCmd(
   name: string,
   desc: string,
-  fetch: (c: ReturnType<typeof makeClient>) => Promise<Record<string, unknown>>
+  fetch: (c: ReturnType<typeof makeClient>) => Promise<Record<string, unknown>>,
+  render: (obj: Record<string, unknown>) => void = renderCatalog
 ): Command {
   return new Command(name)
     .description(desc)
@@ -62,7 +117,7 @@ function catalogCmd(
       const client = makeClient(rt.res);
       const data = await fetch(client);
       if (rt.json) return printJSON(data);
-      renderCatalog(data);
+      render(data);
     });
 }
 
@@ -77,7 +132,10 @@ export function imagesCommand(): Command {
   );
 }
 export function pricingCommand(): Command {
-  return catalogCmd("pricing", "show per-resource hourly pricing", (c) =>
-    c.catalog.pricing() as Promise<Record<string, unknown>>
+  return catalogCmd(
+    "pricing",
+    "show hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the monthly Cube sizes",
+    (c) => c.catalog.pricing() as Promise<Record<string, unknown>>,
+    renderPricing
   );
 }

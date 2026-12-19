@@ -2,6 +2,7 @@ import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
 import { basicAuthPreSend } from './basic-auth';
 import { extendPreSend } from './extend';
+import { CUBE_BILLING_OPERATION_VALUES, cubeBillingProperties, poolProperties } from './pool';
 import { extraResourceProperties } from './resources';
 import {
 	COMMA_LIST,
@@ -84,6 +85,10 @@ export class Krova implements INodeType {
 					{
 						name: 'Import',
 						value: 'import',
+					},
+					{
+						name: 'Pool',
+						value: 'pool',
 					},
 					{
 						name: 'Preview',
@@ -344,6 +349,95 @@ export class Krova implements INodeType {
 							},
 						},
 					},
+					// Monthly and pool billing. Written out here, not spread from pool.ts, because the
+					// n8n lint rules read the options of an operation as literal objects.
+					{
+						name: 'Cancel Monthly',
+						value: 'cancel',
+						action: 'Cancel a monthly cube',
+						description:
+							'Cancel a monthly Cube at the end of the month it already paid for: it keeps running until then, is then deleted with its disk, and is not renewed. Nothing is charged or refunded. A monthly Cube cannot be deleted any other way. Undo it with Undo Cancel before then.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/cancel',
+							},
+						},
+					},
+					{
+						name: 'Convert Legacy to Sandbox',
+						value: 'convert',
+						action: 'Convert a legacy cube to a sandbox cube',
+						description:
+							'Move a legacy (hourly) Cube into the Sandbox Pool: one final hourly charge, then none. Refused when the Cube is over the largest Sandbox Cube or the pool has no room. It cannot be undone.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/convert',
+							},
+						},
+					},
+					{
+						name: 'Demote Monthly to Sandbox',
+						value: 'demote',
+						action: 'Demote a monthly cube to a sandbox cube',
+						description:
+							'Move a monthly Cube into the Sandbox Pool when its paid month ends, with no refund. Checked again then: with no room in the pool the Cube stays monthly. Undo it with Undo Demote before then.',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/demote',
+							},
+						},
+					},
+					{
+						name: 'Migrate Legacy to Monthly',
+						value: 'migrate',
+						action: 'Migrate a legacy cube to monthly billing',
+						description: 'Move a legacy (hourly) Cube to monthly billing at its exact size: one final hourly charge, then the flat monthly price charged now',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/migrate',
+							},
+						},
+					},
+					{
+						name: 'Promote Sandbox to Monthly',
+						value: 'promote',
+						action: 'Promote a sandbox cube to a monthly cube',
+						description: 'Move a Sandbox Cube out of the pool to a monthly Cube: the full monthly price of its size is charged now (plan credit, then the balance, then the saved card)',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/promote',
+							},
+						},
+					},
+					{
+						name: 'Undo Cancel',
+						value: 'undo-cancel',
+						action: 'Undo the cancel of a monthly cube',
+						description: 'Take back a scheduled cancel, so the monthly Cube renews at the end of its paid month',
+						routing: {
+							request: {
+								method: 'POST',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/undo-cancel',
+							},
+						},
+					},
+					{
+						name: 'Undo Demote',
+						value: 'undo-demote',
+						action: 'Undo the demote of a monthly cube',
+						description: 'Clear a scheduled demote. It does nothing when none is scheduled.',
+						routing: {
+							request: {
+								method: 'DELETE',
+								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/demote',
+							},
+						},
+					},
 				],
 				default: 'list',
 			},
@@ -388,6 +482,7 @@ export class Krova implements INodeType {
 							'setTerminationProtection',
 							'update',
 							'wake',
+							...CUBE_BILLING_OPERATION_VALUES,
 						],
 					},
 				},
@@ -629,6 +724,28 @@ export class Krova implements INodeType {
 						routing: { send: { type: 'body', property: 'backupOnDelete' } },
 					},
 					{
+						displayName: 'Billing',
+						name: 'billing',
+						type: 'options',
+						options: [
+							{
+								name: 'Monthly',
+								value: 'monthly',
+								description:
+									'A Cube with a flat monthly price, charged now. Its size must be one of the five sizes in Catalog → Get Pricing (cubeSizes). Needs billing.manage as well.',
+							},
+							{
+								name: 'Sandbox Pool',
+								value: 'pool',
+								description: "A Sandbox Cube drawn from the space's Sandbox Pool. It has no price of its own.",
+							},
+						],
+						default: 'pool',
+						description:
+							'Which rail pays for the Cube. Leave it out to let the space decide. Before the Sandbox Pool launches the API refuses any value.',
+						routing: { send: { type: 'body', property: 'billing' } },
+					},
+					{
 						displayName: 'Delete After (Minutes)',
 						name: 'deleteAfter',
 						type: 'number',
@@ -823,11 +940,12 @@ export class Krova implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['cube'],
-						operation: ['delete', 'pause', 'restart', 'resume', 'wake'],
+						operation: ['delete', 'pause', 'restart', 'resume', 'wake', ...CUBE_BILLING_OPERATION_VALUES],
 					},
 				},
 				options: [idempotencyKeyOption],
 			},
+			...cubeBillingProperties,
 			{
 				displayName: 'Options',
 				name: 'powerOffOptions',
@@ -1105,7 +1223,8 @@ export class Krova implements INodeType {
 						name: 'Get Pricing',
 						value: 'getPricing',
 						action: 'Get pricing',
-						description: 'Get per-resource hourly rates and volume pricing tiers',
+						description:
+							'Get the hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the five monthly Cube sizes',
 						routing: {
 							request: {
 								method: 'GET',
@@ -2107,6 +2226,7 @@ export class Krova implements INodeType {
 			//         Import, Preview, Space and Template (see resources.ts)
 			// ------------------------------------------------------------------
 			...extraResourceProperties,
+			...poolProperties,
 		],
 	};
 }

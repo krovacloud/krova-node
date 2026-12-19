@@ -4,6 +4,23 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ## Unreleased
 
+This release is 0.11.0. The package is below 1.0, so a breaking change moves the minor number.
+
+### Breaking
+
+- Output follows the API after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `krova cubes get` prints a `Billing` row (and, for a monthly Cube, `Monthly price`, `Paid through` and `Cancels at cycle end`) and prints `Cost/hour` only while the API still sends `costPerHour`; the API drops it from every Cube at launch. `krova list` has a new `BILLING` column after `STATE`, so a script that cuts columns by position moves. `--json` output carries `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd` on every Cube and, after the launch, no `costPerHour`.
+
+### Added
+
+- `krova pool show|set|menu|preview|usage`: the space's Sandbox Pool (`GET`, `PUT`, `/menu`, `/preview` and `/usage` of `/spaces/{spaceId}/pool`). `set` takes `--vcpu`, `--disk`, `--cancel` (the same as 0 and 0), `--request-id`, `--idempotency-key` and `-y`, and in a terminal shows the price from `preview` and asks first, because it moves money.
+- `krova cubes cancel` (`--keep-backup`), `undo-cancel`, `promote`, `demote`, `undo-demote`, `convert` and `migrate`, each with `--idempotency-key`; the ones that charge or delete (`cancel`, `promote`, `convert`, `migrate`) ask `[y/N]` in a terminal and take `-y`.
+- `--billing pool|monthly` on `krova cubes create`.
+- A refusal of the billing rails (a `409` with `no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` or `cube_in_error`) now prints a hint for its own code instead of "The resource is busy or in a conflicting state. Try again in a moment.", and a `403` `forbidden_cube_scoped_key` says the key is limited to one Cube.
+- `krova pricing` prints the plans, the Sandbox Pool prices and the five monthly Cube sizes as tables instead of a JSON blob.
+- Not run against the live API: the product flag is not switched on yet, so all of this is checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock.
+
+### Other changes
+
 - `region` is optional: omitting it, or passing `auto`, lets Krova choose any region with capacity.
 
 - `krova run`: when the connection to the Cube drops while the command runs, it says so (`lost the connection to Cube <id> ... the job was cut off`) and exits 255, as `ssh` does for a connection error. Before, it exited 1 with no message. A Cube the run created is deleted as before; one given with `--cube` is left alone, and the message says the command may still be running on it. A normal run now prints `Cube <id> deleted` when it deletes the Cube.

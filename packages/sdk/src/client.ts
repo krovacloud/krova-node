@@ -210,6 +210,89 @@ export type ResizeCubeResult =
   paths["/spaces/{spaceId}/cubes/{cubeId}/resize"]["post"]["responses"][200]["content"]["application/json"];
 
 /**
+ * Which rail pays for a Cube: `pool` is a Sandbox Cube drawn from the space's Sandbox Pool,
+ * `monthly` a Cube with a flat monthly price, `legacy` the per-second hourly Cube that only
+ * spaces already billing by the hour still have. It is not the `sandbox` field (the Cube
+ * deletes itself) and has nothing to do with the warm-Cube pool.
+ */
+export type CubeBilling = Cube["billing"];
+
+/** What `cubes.create` takes for `billing`: `legacy` is never requested, it is only assigned. */
+export type RequestableCubeBilling = NonNullable<CreateCubeInput["billing"]>;
+
+/** The 200 response of `cubes.cancel`: the Cube plus `cancelAt` (its cycle end) and `keepBackup`. */
+export type CancelCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/cancel"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.undoCancel`: the Cube plus `renewsAt` (its cycle end). */
+export type UndoCancelCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/undo-cancel"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.promote`: the Cube is now `monthly`, with the cycle it just started. */
+export type PromoteCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/promote"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.migrate`. */
+export type MigrateCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/migrate"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.demote`: when the Cube moves into the pool. */
+export type DemoteCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/demote"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.undoDemote`. `cleared` is false when no demote was pending. */
+export type UndoDemoteCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/demote"]["delete"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `cubes.convert`: the Cube is now billed from the pool. */
+export type ConvertCubeResult =
+  paths["/spaces/{spaceId}/cubes/{cubeId}/convert"]["post"]["responses"][200]["content"]["application/json"];
+
+/**
+ * A space's Sandbox Pool, as `getSpace().pool` shows it. RAM is always 2 GB per vCPU, so it is
+ * read-only. `monthlyPriceUsd` is `null` unless the caller is an owner or holds `billing.view`.
+ */
+export type Pool = components["schemas"]["Pool"];
+
+/** One fixed pool size in {@link PoolMenu}: a shortcut, since billing is per resource. */
+export type PoolMenuEntry = components["schemas"]["PoolMenuEntry"];
+
+/** The 200 response of `pool.get`: the space's billing `state` and its `pool` (`null` with none). */
+export type PoolState =
+  paths["/spaces/{spaceId}/pool"]["get"]["responses"][200]["content"]["application/json"];
+
+/**
+ * The pool size to buy or change to: whole `vcpu` and whole GB of `diskGb` within the bounds in
+ * the pricing catalog, or `0` and `0` to cancel the pool at the end of the period. `requestId`
+ * (8 to 64 characters) makes an increase idempotent: the same id never charges twice.
+ */
+export type SetPoolInput = NonNullable<
+  paths["/spaces/{spaceId}/pool"]["put"]["requestBody"]
+>["content"]["application/json"];
+
+/** The 200 response of `pool.set`: `status` is `purchased`, `increased`, `scheduled` or `unchanged`, and `pool` is the pool after the change. */
+export type SetPoolResult =
+  paths["/spaces/{spaceId}/pool"]["put"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `pool.menu`: the fixed sizes and the bounds a custom size must stay within. */
+export type PoolMenu =
+  paths["/spaces/{spaceId}/pool/menu"]["get"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `pool.preview`: what a size would charge now, what applies at the end of the period and what the next renewal charges. */
+export type PoolPreview =
+  paths["/spaces/{spaceId}/pool/preview"]["post"]["responses"][200]["content"]["application/json"];
+
+/** The 200 response of `pool.usage`: used against bought for vCPU, RAM and disk, and the Sandbox Cube counts. */
+export type PoolUsage =
+  paths["/spaces/{spaceId}/pool/usage"]["get"]["responses"][200]["content"]["application/json"];
+
+/** The Sandbox Pool and Cube size sections of `catalog.pricing()`: `pool` is `null` and `cubeSizes` empty until Cubes are sold this way. */
+export type PricingPool = components["schemas"]["PricingPool"];
+
+/** One of the five sizes a `monthly` Cube comes in, with its flat monthly price in whole US dollars. */
+export type CubeSizeClass = components["schemas"]["CubeSizeClass"];
+
+/**
  * A webhook endpoint subscribed to Space events.
  *
  * `description` is the optional label. `GET /spaces/{spaceId}/webhooks/{endpointId}`
@@ -635,6 +718,14 @@ export class KrovaClient {
      * and so is `resources.diskGb`: it defaults to the source Cube's disk and
      * cannot be smaller.
      *
+     * `billing` picks the rail: `"pool"` makes a Sandbox Cube drawn from the space's pool,
+     * `"monthly"` a Cube with a flat monthly price at one of the five sizes in
+     * `catalog.pricing().cubeSizes` (it needs `billing.manage` too, because the create
+     * charges the space). Left out, the space decides. A refused create throws a
+     * {@link BillingRefusedError} (`no_plan`, `no_pool`, `pool_full`, `capacity_full`,
+     * `stopped_limit` or `insufficient_funds`); before the pools launch, sending `billing`
+     * at all is a `400` `billing_not_available`.
+     *
      * @param spaceId Target Space id.
      * @param body Cube spec — `{ name, image, resources, sshPublicKey, terminationProtection?, ... }`, or `{ name, snapshotId, resources, sshPublicKey, ... }`.
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
@@ -923,7 +1014,9 @@ export class KrovaClient {
      * Throws {@link TerminationProtectedError} when the server returns `409`
      * with `error.code = "termination_protected"` — the Cube had its
      * termination-protection flag set and must be unprotected first. Any other
-     * non-2xx response surfaces as a plain {@link KrovaError}.
+     * non-2xx response surfaces as a plain {@link KrovaError}. A `monthly` Cube cannot be
+     * deleted: the `409` carries `code` `monthly_cube_no_delete` and `cycleEndsAt`; use
+     * `cancel` instead.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
@@ -950,6 +1043,204 @@ export class KrovaClient {
       }
       if (data === undefined)
         throw krovaErrorFrom(response, { error: "Delete Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Cancel a `monthly` Cube at the end of the month it already paid for. Nothing is
+     * charged or refunded: the Cube keeps running to `paidThrough`, is then deleted, and is
+     * not renewed. A monthly Cube cannot be deleted any other way (`delete` answers `409`
+     * `monthly_cube_no_delete`). Undo it with {@link KrovaClient.cubes.undoCancel} before
+     * the cycle ends.
+     *
+     * `keepBackup: true` keeps a backup of the Cube's disk at deletion; the API answers `422`
+     * `backup_not_available` when the plan keeps no backups of deleted Cubes. A Cube that is
+     * not `monthly` is `422` `not_monthly`. Needs `billing.manage`, and a key limited to one
+     * Cube gets a {@link CubeScopedKeyError}.
+     *
+     * @param opts Optional `keepBackup` and `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    cancel: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { keepBackup?: boolean; idempotencyKey?: string },
+    ): Promise<CancelCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/cancel",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+          ...(opts?.keepBackup !== undefined ? { body: { keepBackup: opts.keepBackup } } : {}),
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Cancel Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Take back a scheduled cancel, so the `monthly` Cube renews at `paidThrough`. Possible
+     * until the Cube is claimed for deletion at the cycle end; after that the API answers
+     * `409` `already_deleting`, `cycle_ended` or `cube_in_error`. Needs `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    undoCancel: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<UndoCancelCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/undo-cancel",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Undo cancel response was empty." });
+      return data;
+    },
+
+    /**
+     * Move a Sandbox Cube (`billing: pool`) out of the pool to `monthly`. It leaves the pool at
+     * once and the full monthly price of its size is charged now (plan credit, then the
+     * balance, then the saved card), starting a new cycle. Refused while the Cube has an
+     * auto-delete option set. Needs both `cube.manage` and `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    promote: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<PromoteCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/promote",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Promote Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Ask for a `monthly` Cube to move into the pool when its paid cycle ends, with no refund.
+     * Refused now when the Cube is over the largest Sandbox Cube or the pool has no room, and
+     * checked again at the cycle end: if the pool has no room then, the Cube renews as it was.
+     * Undo it with {@link KrovaClient.cubes.undoDemote}. Needs both `cube.manage` and `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    demote: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<DemoteCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/demote",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Demote Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Clear a demote asked for earlier, any time before the cycle ends. Asking when none is
+     * pending is a no-op: `cleared` is `false`. Needs both `cube.manage` and `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    undoDemote: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<UndoDemoteCubeResult> => {
+      const { data, error, response } = await this.raw.DELETE(
+        "/spaces/{spaceId}/cubes/{cubeId}/demote",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Undo demote response was empty." });
+      return data;
+    },
+
+    /**
+     * Move a `legacy` (hourly) Cube into the pool: one final hourly charge to the second, then
+     * no further charge. Refused when the Cube is over the largest Sandbox Cube or the pool has
+     * no room. Needs both `cube.manage` and `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    convert: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<ConvertCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/convert",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Convert Cube response was empty." });
+      return data;
+    },
+
+    /**
+     * Move a `legacy` (hourly) Cube to `monthly` at its exact size: one final hourly charge to
+     * the second, then a flat monthly price of `floor(hourly x 730 x multiplier)` charged now.
+     * A Cube over 100 GB of disk keeps its disk. Needs both `cube.manage` and `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
+     */
+    migrate: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<MigrateCubeResult> => {
+      const { data, error, response } = await this.raw.POST(
+        "/spaces/{spaceId}/cubes/{cubeId}/migrate",
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...idempotencyParams(opts),
+          },
+        },
+      );
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Migrate Cube response was empty." });
       return data;
     },
 
@@ -1189,6 +1480,102 @@ export class KrovaClient {
     if (data === undefined) throw krovaErrorFrom(response, { error: "Space response was empty." });
     return data;
   }
+
+  // ---------------------------------------------------------------------------
+  // Sandbox Pool
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The space's Sandbox Pool: vCPU and GB of disk bought for the whole space, shared by every
+   * Cube with `billing: pool`. RAM is always 2 GB per vCPU. A plan gives credit and features,
+   * never a pool. Before the pools launch every call here answers `404` `pool_not_available`.
+   * A key limited to one Cube is refused with a {@link CubeScopedKeyError}.
+   */
+  readonly pool = {
+    /** The space's billing `state` (`exempt`, `no_plan`, `no_pool` or `active`) and its pool, `null` with none. Needs `billing.view`. */
+    get: async (spaceId: string): Promise<PoolState> => {
+      const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/pool", {
+        params: { path: { spaceId } },
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined) throw krovaErrorFrom(response, { error: "Pool response was empty." });
+      return data;
+    },
+
+    /**
+     * Buy the first pool or resize it, by whole vCPU and whole GB of disk. An increase is
+     * charged at once for the difference prorated to the day and takes effect immediately; a
+     * decrease takes effect at the end of the period and is refused (`409` `pool_in_use`)
+     * while the space uses more than the new size. `{ vcpu: 0, diskGb: 0 }` cancels the pool
+     * at the end of the period; nothing is deleted.
+     *
+     * Throws a {@link BillingRefusedError} for `no_plan`, `capacity_full` or `period_ended`
+     * and a {@link KrovaError} for the other refusals (`pool_in_use`, `already_processing`,
+     * `changed_during_charge`; `402` when the shortfall could not be charged; `422`
+     * `invalid_size`). Needs `billing.manage`.
+     *
+     * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space). The body's `requestId` also makes an increase idempotent.
+     */
+    set: async (
+      spaceId: string,
+      size: SetPoolInput,
+      opts?: { idempotencyKey?: string },
+    ): Promise<SetPoolResult> => {
+      const { data, error, response } = await this.raw.PUT("/spaces/{spaceId}/pool", {
+        params: {
+          path: { spaceId },
+          ...idempotencyParams(opts),
+        },
+        body: size,
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Set pool response was empty." });
+      return data;
+    },
+
+    /** The fixed pool sizes offered as a shortcut, with their monthly price, and the bounds a custom size must stay within. Needs `billing.view`. */
+    menu: async (spaceId: string): Promise<PoolMenu> => {
+      const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/pool/menu", {
+        params: { path: { spaceId } },
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Pool menu response was empty." });
+      return data;
+    },
+
+    /**
+     * Price a pool size without changing anything: the kind of change, the monthly price, what
+     * it charges now, what applies at the end of the period and what the next renewal charges.
+     * A decrease the space's usage would block is refused with the same `409` `pool_in_use`
+     * as `set`. Needs `billing.view`.
+     */
+    preview: async (
+      spaceId: string,
+      size: { vcpu: number; diskGb: number },
+    ): Promise<PoolPreview> => {
+      const { data, error, response } = await this.raw.POST("/spaces/{spaceId}/pool/preview", {
+        params: { path: { spaceId } },
+        body: size,
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Pool preview response was empty." });
+      return data;
+    },
+
+    /** What the space's Sandbox Cubes use against what is bought, the Cube counts, the stopped-Cube limit and the largest single Sandbox Cube. Needs `billing.view`. */
+    usage: async (spaceId: string): Promise<PoolUsage> => {
+      const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/pool/usage", {
+        params: { path: { spaceId } },
+      });
+      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "Pool usage response was empty." });
+      return data;
+    },
+  };
 
   // ---------------------------------------------------------------------------
   // Custom domains
@@ -1942,7 +2329,11 @@ export class KrovaClient {
       return data;
     },
 
-    /** Per-resource hourly rates and volume pricing tiers. */
+    /**
+     * Hourly rates and volume tiers (the prices of `legacy` Cubes), the paid plans, the Sandbox
+     * Pool prices and bounds (`pool`, `null` until the pools launch) and the five `monthly`
+     * Cube sizes (`cubeSizes`, empty until then).
+     */
     pricing: async () => {
       const { data, error, response } = await this.raw.GET("/pricing");
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);

@@ -119,17 +119,133 @@ export function krovaErrorFrom(response: Response, body: unknown): KrovaError {
     message = typeof nested.message === "string" ? nested.message : undefined;
     bodyCode = typeof nested.code === "string" ? nested.code : undefined;
   }
-  return new KrovaError(
-    message || response.statusText || `Request failed with status ${response.status}`,
-    {
-      status: response.status,
-      // The header wins when present; the API itself sends the code in the body.
-      code: response.headers.get("x-error-code") || bodyCode || undefined,
-      requestId: response.headers.get("x-request-id") ?? undefined,
-      body: flat,
-      response,
+  // The header wins when present; the API itself sends the code in the body.
+  const code = response.headers.get("x-error-code") || bodyCode || undefined;
+  const init = {
+    status: response.status,
+    code,
+    requestId: response.headers.get("x-request-id") ?? undefined,
+    body: flat,
+    response,
+  };
+  const text = message || response.statusText || `Request failed with status ${response.status}`;
+  // The billing refusals and the cube-scoped-key refusal get their own class, so a caller can
+  // `instanceof` them. Both are still a KrovaError, and `code` is set the same way.
+  if (response.status === 409 && isBillingRefusalCode(code)) {
+    return new BillingRefusedError(text, { ...init, code, details: flatDetails(flat) });
+  }
+  if (response.status === 403 && code === CUBE_SCOPED_KEY_CODE) {
+    return new CubeScopedKeyError(text, { ...init, code });
+  }
+  return new KrovaError(text, init);
+}
+
+/**
+ * The `code` of a 409 the billing rails refuse a request with. The same codes come back from
+ * creating, starting, resizing, converting and cancelling a Cube and from setting a pool.
+ * Match on `code`, never on the message.
+ *
+ * - `no_plan`: the space has no paid plan, so nothing can be created, started or bought.
+ * - `no_pool`: a paid plan and no Sandbox Pool, so a Sandbox Cube cannot be created or started.
+ * - `pool_full`: the pool has no room. Fields beside `code` name the short resource and what adding it costs.
+ * - `capacity_full`: the fleet has no room to sell a pool or Cube this size.
+ * - `stopped_limit`: a stop of a Sandbox Cube while the space already holds the most stopped ones it may (`limit` and `current`).
+ * - `insufficient_funds`: the first charge was refused after the balance check passed (`priceUsd` and `shortfallUsd`). Nothing was charged.
+ * - `period_ended`: the pool's paid period has ended and is waiting to renew; an increase is refused until it does.
+ * - `cycle_ended`: a monthly Cube's paid cycle has ended and is waiting to renew; a resize up, or an undo of a cancel, is refused until it does.
+ * - `cancel_pending`: the monthly Cube is set to cancel, so the change is refused.
+ * - `cube_in_error`: the Cube is in `error`, so a cancel can no longer be undone.
+ *
+ * Other 409 codes exist (`pool_in_use`, `not_cancelled`, `already_cancelled`, `cube_busy`, and so on). They are plain {@link KrovaError}s: read `error.code`.
+ */
+export const BILLING_REFUSAL_CODES = [
+  "no_plan",
+  "no_pool",
+  "pool_full",
+  "capacity_full",
+  "stopped_limit",
+  "insufficient_funds",
+  "period_ended",
+  "cycle_ended",
+  "cancel_pending",
+  "cube_in_error",
+] as const;
+
+/** One of {@link BILLING_REFUSAL_CODES}. */
+export type BillingRefusalCode = (typeof BILLING_REFUSAL_CODES)[number];
+
+/** True when `code` is one of {@link BILLING_REFUSAL_CODES}. */
+export function isBillingRefusalCode(code: unknown): code is BillingRefusalCode {
+  return typeof code === "string" && (BILLING_REFUSAL_CODES as readonly string[]).includes(code);
+}
+
+/** The `code` of the 403 an API key limited to one Cube gets on a route outside that Cube. */
+export const CUBE_SCOPED_KEY_CODE = "forbidden_cube_scoped_key";
+
+/** Every field of a flat error body except `error` and `code`: the fields the API sends beside the code. */
+function flatDetails(body: KrovaErrorBody | undefined): Record<string, unknown> {
+  if (!body) return {};
+  const { error: _error, code: _code, ...rest } = body as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * A 409 from the billing rails: the space's plan or Sandbox Pool, or the Cube's own billing,
+ * refuses the request. Thrown for every code in {@link BILLING_REFUSAL_CODES}, and still a
+ * {@link KrovaError}, so existing `instanceof KrovaError` checks keep working.
+ *
+ * `code` says why. `details` holds the fields the API sends beside `code` in the same flat
+ * body, for example `resource` (`vcpu`, `ram` or `disk`), `short`, `used` and `upsell` on `pool_full`,
+ * `limit` and `current` on `stopped_limit`, or `priceUsd` and `shortfallUsd` on `insufficient_funds`.
+ * The OpenAPI schema does not describe these fields, so read them defensively.
+ */
+export class BillingRefusedError extends KrovaError {
+  /** Why the request was refused. */
+  declare readonly code: BillingRefusalCode;
+
+  /** The fields the API sent beside `code`. Empty when there were none. */
+  readonly details: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    init: {
+      status: number;
+      code: BillingRefusalCode;
+      requestId?: string;
+      body?: KrovaErrorBody;
+      response?: Response;
+      details?: Record<string, unknown>;
     },
-  );
+  ) {
+    super(message, init);
+    this.name = "BillingRefusedError";
+    this.details = init.details ?? {};
+    Object.setPrototypeOf(this, BillingRefusedError.prototype);
+  }
+}
+
+/**
+ * A 403 `forbidden_cube_scoped_key`: the API key is limited to one Cube and the request is for
+ * something outside that Cube (the Pool, billing and space routes among them). Use a key that
+ * is not limited to a Cube for it. Still a {@link KrovaError}.
+ */
+export class CubeScopedKeyError extends KrovaError {
+  declare readonly code: typeof CUBE_SCOPED_KEY_CODE;
+
+  constructor(
+    message: string,
+    init: {
+      status: number;
+      code: typeof CUBE_SCOPED_KEY_CODE;
+      requestId?: string;
+      body?: KrovaErrorBody;
+      response?: Response;
+    },
+  ) {
+    super(message, init);
+    this.name = "CubeScopedKeyError";
+    Object.setPrototypeOf(this, CubeScopedKeyError.prototype);
+  }
 }
 
 /**

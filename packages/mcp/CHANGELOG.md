@@ -6,7 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+This release is 0.7.0 (the SDK it depends on is 0.9.0, a breaking change).
+
 ### Added
+
+- The Sandbox Pool and monthly Cube pricing (krovacloud/krova#995), 12 tools. Pool: `get_pool`, `get_pool_menu`, `get_pool_usage` and `preview_pool` (read-only; `preview_pool` is a POST that changes nothing) and `set_pool` (`vcpu`, `diskGb`, `requestId?`, `idempotencyKey?`; moves money, so destructive). Cube billing: `cancel_cube` (`keepBackup?`; deletes the Cube when its paid month ends, so destructive), `undo_cancel_cube`, `promote_cube`, `convert_cube` and `migrate_cube` (charge money or cannot be undone, so destructive), and `demote_cube` and `undo_demote_cube` (reversible, not destructive). `create_cube` takes `billing` (`pool` or `monthly`). `get_pricing` and `get_space` describe the new `pool`, `cubeSizes` and null `tier`.
+- A failed call now reaches the model with its machine-readable code, and for a billing refusal the fields the API sent beside it: `Krova Cloud API error (409): <message> — code: pool_full — details: {...}`. Before, only the sentence was passed on, so a model could not tell `no_pool` from `pool_full` without parsing prose. An error with no code reads as before.
+- Not run against the live API: the product flag is not switched on yet, so the tools are checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock. No tool is removed; `get_cube` and `list_cubes` return what the API returns, which after the launch has no `costPerHour`, and no `maxConcurrentCubes` on a plan.
 
 - Pause and previews. `pause_cube` and `resume_cube` (`cubeId`, `idempotencyKey?`) pause a running Cube with its memory and resume it. `list_previews`, `create_preview` (`cubeId`, `port`, `ttlSeconds?`, `mode?`, `idempotencyKey?`), `get_preview` and `delete_preview` (revoke) make and manage private links to a Cube port. The link is returned once and is a credential, so the description tells the model to give it to the user only. `idleAction` on `create_cube` takes `pause` as well as `stop` and `delete`, and `wake_cube` says that a paused Cube needs `resume_cube`.
 

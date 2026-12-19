@@ -14,6 +14,7 @@ import {
   promptCreate,
   summarize,
 } from "../lib/create-prompt.js";
+import { cubeBillingCommands } from "./cube-billing.js";
 import { importCubeCmd } from "./imports.js";
 import { parseCubeName, parseSize } from "../lib/cube-input.js";
 import { printJSON, printKeyValue, printTable } from "../lib/output.js";
@@ -50,11 +51,12 @@ function listCmd(): Command {
       const cubes = await client.cubes.listAll(space, labels ? { labels } : undefined);
       if (rt.json) return printJSON(cubes);
       printTable(
-        ["ID", "NAME", "STATE", "VCPU", "RAM(GB)", "DISK(GB)", "IMAGE", "IPV4", "PROTECTED"],
+        ["ID", "NAME", "STATE", "BILLING", "VCPU", "RAM(GB)", "DISK(GB)", "IMAGE", "IPV4", "PROTECTED"],
         cubes.map((c) => [
           c.id,
           c.name,
           c.state,
+          c.billing ?? "-",
           String(c.resources.vcpu),
           String(c.resources.ramGb),
           String(c.resources.diskGb),
@@ -137,7 +139,7 @@ function getCmd(): Command {
         ["RAM (GB)", String(cube.resources.ramGb)],
         ["Disk (GB)", String(cube.resources.diskGb)],
         ["Public IPv4", cube.publicIpv4 ?? "—"],
-        ["Cost/hour", `$${cube.costPerHour}`],
+        ...billingRows(cube),
         ["Idle timeout", describeIdleTimeout(cube.idleTimeoutMinutes)],
         ["Last active", cube.lastActiveAt ?? "-"],
         ["Deletes at", describeDeleteAt(cube.deleteAt)],
@@ -150,6 +152,35 @@ function getCmd(): Command {
 /** What happens at the idle timeout; the same three values `cubes create` and `cubes update` accept. */
 const IDLE_ACTIONS = ["stop", "delete", "pause"] as const;
 type IdleAction = (typeof IDLE_ACTIONS)[number];
+
+/** What `--billing` accepts. `legacy` is never requested: it is only assigned to a space that already bills by the hour. */
+const REQUESTABLE_BILLING = ["pool", "monthly"] as const;
+
+const BILLING_HELP =
+  "which rail pays for the Cube: pool (a Sandbox Cube drawn from the space's Sandbox Pool, see `krova pool show`) or monthly (a flat monthly price at one of the five sizes in `krova pricing`, charged now; needs billing.manage). Left out, the space decides. Before the pools launch, the API refuses any value";
+
+/** `Billing`, price and cycle rows for `cubes get`. An API from before the launch also sends `costPerHour`; it is shown when present. */
+export function billingRows(cube: Cube): [string, string][] {
+  const rows: [string, string][] = [["Billing", describeBilling(cube.billing)]];
+  if (cube.billing === "monthly") {
+    rows.push(
+      ["Monthly price", cube.monthlyPriceUsd === null || cube.monthlyPriceUsd === undefined ? "-" : `$${cube.monthlyPriceUsd}`],
+      ["Paid through", cube.paidThrough ?? "-"],
+      ["Cancels at cycle end", cube.cancelAtCycleEnd ? "yes" : "no"],
+    );
+  }
+  const hourly = (cube as { costPerHour?: unknown }).costPerHour;
+  if (typeof hourly === "number") rows.push(["Cost/hour", `$${hourly}`]);
+  return rows;
+}
+
+/** What `cubes get` prints for a Cube's `billing`; `-` for a server that does not say. */
+export function describeBilling(billing: string | undefined): string {
+  if (billing === "pool") return "pool (Sandbox Cube, drawn from the Sandbox Pool)";
+  if (billing === "monthly") return "monthly";
+  if (billing === "legacy") return "legacy (hourly)";
+  return "-";
+}
 
 /** The values `cubes create` turns into a request body. All strings, as typed. */
 export interface CreateBodyInput {
@@ -179,6 +210,8 @@ export interface CreateBodyInput {
   /** Only `false` is ever sent; the server default is on. */
   backupOnDelete?: boolean;
   labels?: Record<string, string>;
+  /** Which rail pays for the Cube; leave out to let the space decide. */
+  billing?: "pool" | "monthly";
 }
 
 /**
@@ -229,6 +262,7 @@ export function buildCreateBody(input: CreateBodyInput): Record<string, unknown>
   if (input.autoSnapshots === false) body.autoSnapshots = false;
   if (input.backupOnDelete === false) body.backupOnDelete = false;
   if (input.labels && Object.keys(input.labels).length > 0) body.labels = input.labels;
+  if (input.billing !== undefined) body.billing = input.billing;
   return body;
 }
 
@@ -287,6 +321,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
     .option("--no-auto-snapshots", "turn off automatic snapshots (on by default)")
     .option("--no-backup-on-delete", "keep no backup when Krova deletes the Cube for you (on by default; backups are billed by stored size)")
     .option("--label <key=value>", "attach a label, repeatable (up to 32 per Cube)", collect)
+    .addOption(new Option("--billing <kind>", BILLING_HELP).choices(REQUESTABLE_BILLING))
     .option("--wait", "wait until the Cube is running before returning")
     .option("--wait-timeout <seconds>", `with --wait, give up after this many seconds (default ${DEFAULT_WAIT_TIMEOUT_S})`)
     .option("-y, --yes", "skip the confirmation after the prompts")
@@ -340,6 +375,7 @@ export function createCmd(deps: CreateDeps = defaultCreateDeps): Command {
         buildCreateBody({
           ...v,
           userData: opts.userData,
+          billing: opts.billing,
           terminationProtection: opts.terminationProtection,
           idleTimeoutMinutes,
           ...sandboxOptions,
@@ -1072,6 +1108,7 @@ export function cubesCommand(): Command {
   cubes.addCommand(resizeCmd());
   cubes.addCommand(setProtectionCmd("protect", true, "Protected"));
   cubes.addCommand(setProtectionCmd("unprotect", false, "Unprotected"));
+  for (const cmd of cubeBillingCommands()) cubes.addCommand(cmd);
   return cubes;
 }
 

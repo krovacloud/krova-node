@@ -6,7 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+This release is 0.4.0.
+
 ### Added
+
+- The Sandbox Pool and monthly Cube pricing (krovacloud/krova#995). A **Pool** resource with **Get**, **Get Menu**, **Get Usage**, **Preview Change** and **Set** (`/spaces/{spaceId}/pool`). Cube operations **Cancel Monthly** (with **Keep Backup**), **Undo Cancel**, **Promote Sandbox to Monthly**, **Demote Monthly to Sandbox**, **Undo Demote**, **Convert Legacy to Sandbox** and **Migrate Legacy to Monthly**, each with an Idempotency Key. Cube **Create** takes **Billing** (Sandbox Pool or Monthly) as an Additional Field, sent only when added. The node returns the API's own JSON, so the fields the API drops at launch (`costPerHour` on a Cube, `maxConcurrentCubes` on a plan) need no change here. Not run against the live API: the product flag is not switched on yet, so the requests are checked with n8n's own router against the OpenAPI document built from krovacloud/krova#995.
 
 - Cube **Pause** and **Resume**, and **Pause** as an **Idle Action** (on Create and on the new Update). A pause keeps the Cube's memory, so Resume carries on where it left off.
 
