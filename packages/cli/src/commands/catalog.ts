@@ -51,12 +51,12 @@ function renderCatalog(obj: Record<string, unknown>): void {
 }
 
 /**
- * Render `krova pricing`. Besides the hourly `rates` and `tiers`, the payload now carries the
- * paid `plans`, the Sandbox Pool (`pool`, null until the pools launch) and the five monthly
- * Cube sizes (`cubeSizes`, empty until then); each gets its own table instead of a JSON blob.
+ * Render `krova pricing`: the paid `plans`, the Sandbox Pool (`pool`) and the five monthly Cube sizes (`cubeSizes`) first, each as its own table instead of a JSON blob. The hourly `rates` and `tiers` come last and are labeled as what they are: the prices of legacy Cubes, which exist only in spaces that already billed by the hour.
  */
 export function renderPricing(obj: Record<string, unknown>): void {
-  const { tiers, plans, pool, cubeSizes, ...rest } = obj as {
+  const { tiers, plans, pool, cubeSizes, rates, note, ...rest } = obj as {
+    rates?: Record<string, unknown>;
+    note?: unknown;
     tiers?: Record<string, unknown>[];
     plans?: { slug: string; name: string; priceUsdPerMonth: number; includedUsageUsdPerMonth: number }[];
     pool?: {
@@ -68,12 +68,8 @@ export function renderPricing(obj: Record<string, unknown>): void {
     cubeSizes?: { vcpu: number; ramGb: number; diskGb: number; monthlyPriceUsd: number }[];
     [key: string]: unknown;
   };
-  printKeyValue(flattenRows(Object.entries(rest)));
-  const cols = [...new Set((tiers ?? []).flatMap((o) => Object.keys(o)))];
-  if (cols.length) {
-    process.stdout.write("\nHourly volume tiers (the prices of legacy Cubes)\n");
-    printTable(cols.map((c) => c.toUpperCase()), (tiers ?? []).map((o) => cols.map((c) => fmtVal(o[c]))));
-  }
+  const head = flattenRows(Object.entries(rest));
+  if (head.length) printKeyValue(head);
   if (plans?.length) {
     process.stdout.write("\nPlans (credit and features, never a pool)\n");
     printTable(
@@ -102,6 +98,16 @@ export function renderPricing(obj: Record<string, unknown>): void {
       cubeSizes.map((s) => [String(s.vcpu), String(s.ramGb), String(s.diskGb), `$${s.monthlyPriceUsd}`]),
     );
   }
+  if (rates) {
+    process.stdout.write("\nLegacy hourly rates (only for Cubes in spaces that already billed by the hour)\n");
+    printKeyValue(flattenRows(Object.entries({ rates })));
+  }
+  const cols = [...new Set((tiers ?? []).flatMap((o) => Object.keys(o)))];
+  if (cols.length) {
+    process.stdout.write("\nLegacy hourly volume tiers\n");
+    printTable(cols.map((c) => c.toUpperCase()), (tiers ?? []).map((o) => cols.map((c) => fmtVal(o[c]))));
+  }
+  if (typeof note === "string" && note) process.stdout.write(`\n${note}\n`);
 }
 
 function catalogCmd(
@@ -134,7 +140,7 @@ export function imagesCommand(): Command {
 export function pricingCommand(): Command {
   return catalogCmd(
     "pricing",
-    "show hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the monthly Cube sizes",
+    "show the paid plans, the Sandbox Pool prices, the monthly Cube sizes and the hourly rates of legacy Cubes",
     (c) => c.catalog.pricing() as Promise<Record<string, unknown>>,
     renderPricing
   );

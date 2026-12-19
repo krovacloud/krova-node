@@ -38,7 +38,10 @@ const krova = new KrovaClient({
 const cubes = await krova.cubes.listAll("space_123");
 console.log(cubes);
 
-// Create a Cube (sshPublicKey is required)
+// Create a Cube (sshPublicKey is required). Every account is on a paid plan, and a Cube is paid
+// for from the space's Sandbox Pool (the default once you have bought one, see "Sandbox Pool and
+// monthly Cubes") or at a flat monthly price: pass billing: "monthly" with one of the five sizes
+// from krova.catalog.pricing(). Without a pool the create is refused with 409 `no_pool`.
 const cube = await krova.cubes.create("space_123", {
   name: "web-server",
   image: "ubuntu-24.04",
@@ -72,7 +75,7 @@ await krova.cubes.restart("space_123", cube.id); // cold restart
 
 ## Authentication
 
-Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube gets `403` with `forbidden_cube_scoped_key` on Space-wide calls such as the template list and set-template, and it may call `getSpace()` and the hosted MCP.
+Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube can list that Cube and use the routes under it, call `getSpace()` (without the allowance left or the pool) and use the hosted MCP. Everything else answers `403` with `forbidden_cube_scoped_key`: creating a Cube, imports, webhooks, backups, backup shares, templates, the Sandbox Pool, and the calls that move money (`promote`, `demote`, `convert`, `migrate`, `cancel`, `undoCancel`, and a `resize` of a `monthly` Cube to a bigger size). The SDK throws it as a `CubeScopedKeyError`.
 
 By default the client sends the key as the `X-API-KEY` header (the API's security scheme). If your gateway expects a bearer token instead, pass `authScheme: "bearer"`:
 
@@ -94,7 +97,7 @@ new KrovaClient({
   baseUrl?: string,             // optional; default: $KROVA_BASE_URL, else "https://krova.cloud/api/v1"
   allowInsecureBaseUrl?: boolean, // default: false — see "Configuration": http is refused except to localhost
   authScheme?: "x-api-key" | "bearer", // default: "x-api-key"
-  maxRetries?: number,          // default: 2 — retries 429/503 (honors Retry-After); 0 disables
+  maxRetries?: number,          // default: 2 — retries 429/503 (honors Retry-After); 0 disables. A 503 on a create, a pool change, promote, convert, migrate or resize is retried only with an idempotency key
   fetch?: typeof fetch,         // optional fetch override (proxy, tests)
 });
 ```
@@ -138,14 +141,14 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `patch` | `(spaceId, cubeId, body: UpdateCubeInput)` | the updated `Cube`. Several fields in ONE `PATCH` (the API applies all of them or none) |
 | `setSandbox` | `(spaceId, cubeId, on: boolean)` | the updated `Cube`. `true` sets a 24-hour deadline from now and turns automatic snapshots and the backup kept on delete off, so sending it again moves the deadline. `false` makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on |
 | `setLabels` | `(spaceId, cubeId, labels: Record<string, string>)` | the updated `Cube`. Replaces all labels (up to 32); `{}` clears them |
-| `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. `opts.idempotencyKey` makes retries safe |
+| `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. A Sandbox Cube must fit in the pool and the largest Sandbox Cube; a `monthly` Cube moves between its five sizes, and a bigger size charges the price difference at once (needs `billing.manage`; `409` `capacity_full` or `cycle_ended` are refusals). `opts.idempotencyKey` makes retries safe |
 | `delete` | `(spaceId, cubeId, opts?)` | enqueues deletion and resolves to `{ success, cube }`. `opts.idempotencyKey` makes retries safe. A `monthly` Cube cannot be deleted (`409` `monthly_cube_no_delete`): use `cancel` |
 | `cancel` / `undoCancel` | `(spaceId, cubeId, opts?: { keepBackup?, idempotencyKey? })` / `(spaceId, cubeId, opts?)` | cancel a `monthly` Cube at the end of its paid month (it is deleted then), and take that back. Resolve to `{ cancelAt, keepBackup, cube }` and `{ renewsAt, cube }` |
 | `promote` / `demote` / `undoDemote` / `convert` / `migrate` | `(spaceId, cubeId, opts?)` | move a Cube between billing rails: Sandbox to monthly (charged now), monthly to Sandbox at the cycle end, clear that, legacy to Sandbox, legacy to monthly (charged now). See "Sandbox Pool and monthly Cubes" |
 | `powerOff` | `(spaceId, cubeId, opts?: { force?, idempotencyKey? })` | enqueues a power-off and resolves to `{ success, cube }`. `force: true` kills the Cube's process at once instead of waiting about 30 seconds for the guest to unmount its disk, so the next start may run a filesystem check; it is refused with `409` while a power-off is already queued or running |
 | `wake` | `(spaceId, cubeId, opts?)` | enqueues a start and resolves to `{ success, cube }`; a paused Cube is refused with `409` (use `resume`). `opts.idempotencyKey` makes retries safe |
 | `restart` | `(spaceId, cubeId, opts?)` | enqueues a cold restart and resolves to `{ success, jobId, cube }`. `opts.idempotencyKey` makes retries safe |
-| `pause` | `(spaceId, cubeId, opts?)` | enqueues a pause with the Cube's memory and resolves to `{ success, cube }`. The Cube's CPU and RAM are freed and it is billed for storage only; `state` becomes `"paused"` once the job ends (meanwhile it reads `"stopping"` with `operation` `"pausing"`; a failed pause puts it back to `"running"`). Refused with `403` on the Free plan, `404` while the platform has pausing off, `409` unless the Cube is running, `422` over 32 GB of RAM, and a retryable `503` when the server has no room. `opts.idempotencyKey` makes retries safe |
+| `pause` | `(spaceId, cubeId, opts?)` | enqueues a pause with the Cube's memory and resolves to `{ success, cube }`. The Cube's CPU and RAM are freed: a paused Sandbox Cube gives its vCPU and RAM back to the pool, and its disk plus the memory file still count against the pool; a `monthly` Cube keeps its monthly price. `state` becomes `"paused"` once the job ends (meanwhile it reads `"stopping"` with `operation` `"pausing"`; a failed pause puts it back to `"running"`). Refused with `403` in a space with no plan (`pause_free_plan`), `404` when the Cube or Space is not found, `409` unless the Cube is running (or `stopped_limit` when the space already holds the most stopped or paused Sandbox Cubes it may), `422` over 32 GB of RAM, and a retryable `503` when the server has no room. `opts.idempotencyKey` makes retries safe |
 | `resume` | `(spaceId, cubeId, opts?)` | enqueues a resume of a paused Cube and resolves to `{ success, cube }`; the Cube carries on with its processes and memory intact, and open connections reset. `409` when the Cube is not paused, a retryable `503` with `Retry-After` when the server has no room (the Cube stays paused). `opts.idempotencyKey` makes retries safe |
 | `ssh` | `(spaceId, cubeId)` | the Cube's SSH connection info — `host` is its stable SSH hostname (falls back to the server's public IPv4 with no DNS record yet), plus `port`, `user`, `hostKeys` |
 | `restore` | `(spaceId, cubeId, snapshotId, opts?)` | enqueues a restore — replaces the Cube's disk from a snapshot — and resolves to `{ success, cube }`. The Cube moves to `stopping` at once, so a retry needs `opts.idempotencyKey` or it is refused with `422` |
@@ -200,8 +203,9 @@ await krova.cubes.setTerminationProtection("space_123", cube.id, false);
 // lifecycle — powerOff, wake, delete are asynchronous (enqueued)
 await krova.cubes.powerOff("space_123", cube.id);
 await krova.cubes.wake("space_123", cube.id);
-// Pause with the memory, then pick up where it left off. A paused Cube is billed for storage only;
-// follow it with get() until state is "paused", or use the cube.paused webhook.
+// Pause with the memory, then pick up where it left off. A paused Sandbox Cube gives its vCPU and RAM
+// back to the pool (its disk still counts against it); follow it with get() until state is "paused",
+// or use the cube.paused webhook.
 await krova.cubes.pause("space_123", cube.id);
 await krova.cubes.resume("space_123", cube.id);
 // Cold restart: reboots against the host's current kernel, preserving the disk.
@@ -249,7 +253,7 @@ import type { Cube } from "@krovacloud/sdk";
 
 A Cube is paid for in one of three ways, and `cube.billing` says which: `pool` is a Sandbox Cube drawn from the space's Sandbox Pool (vCPU and GB of disk bought for the whole space, RAM fixed at 2 GB per vCPU, no price of its own), `monthly` is a Cube with a flat monthly price, and `legacy` is the per-second hourly Cube that only spaces already billing by the hour still have. A plan gives credit and features, never a pool. This is not the `sandbox` field, which means the Cube deletes itself.
 
-⛔ BREAKING in 0.9.0: after the Sandbox Pool launches the API drops `costPerHour` from every Cube and `maxConcurrentCubes` from every plan, so the `Cube` type no longer has `costPerHour` and `PricingPlan.limits` no longer has `maxConcurrentCubes` (before the launch the API still sends both, as extra fields the types do not declare). `Space.tier` is `string | null`: it is `null` for a space with no plan. `Cube` now always has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`. Before the launch a `billing` value on create is refused with `400` `billing_not_available`, and the pool routes answer `404` `pool_not_available`.
+⛔ BREAKING in 0.9.0: the API no longer sends `costPerHour` on a Cube or `maxConcurrentCubes` on a plan, so the `Cube` type no longer has `costPerHour` and `PricingPlan.limits` no longer has `maxConcurrentCubes`. `Space.tier` is `string | null`: it is `null` for a space with no plan. `Cube` always has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox Cube is limited by the pool (at most 16 vCPU, 32 GB RAM and 60 GB disk), and `PricingPlan.limits.maxVcpus`, `maxRamMb` and `maxDiskGb` are the platform ceiling, the same on every plan.
 
 ```ts
 // Create a Sandbox Cube, or a monthly Cube at one of the five sizes in pricing.cubeSizes.
@@ -296,7 +300,7 @@ Public catalog endpoints (no auth required by the API; the client sends your key
 ```ts
 const regions = await krova.catalog.regions(); // regions with available capacity
 const images = await krova.catalog.images();   // available OS images
-const pricing = await krova.catalog.pricing(); // hourly rates + volume tiers, the paid plans, pool (Sandbox Pool prices and bounds, null until launch) and cubeSizes (the five monthly sizes, empty until launch)
+const pricing = await krova.catalog.pricing(); // the paid plans, pool (Sandbox Pool rates, bounds and menu), cubeSizes (the five monthly sizes), and the hourly rates + volume tiers of legacy Cubes
 ```
 
 ### Domains, snapshots & TCP mappings
@@ -452,7 +456,7 @@ const { backup: copy } = await krova.backupShares.accept("space_456", share.id);
 // The source can withdraw it before then: krova.backupShares.cancel("space_123", share.id)
 ```
 
-These calls need the **Backups** permissions on the key's member: View Backups to list and get, Manage Backups for everything else. Only the destination space's owner, or a member there with Manage Backups, can accept or decline. `accept` throws a `KrovaError` with status `422` when the destination cannot take the copy (no card or credit, owner not verified, an open abuse notice, or no backup allowance left on its plan).
+These calls need the **Backups** permissions on the key's member: View Backups to list and get, Manage Backups for everything else. Only the destination space's owner, or a member there with Manage Backups, can accept or decline. `accept` throws a `KrovaError` with status `422` when the destination cannot take the copy, with a `code`: `destination_unactivated`, `destination_unverified` (owner not verified), `destination_abuse_hold` (an open abuse notice), `destination_backups_not_included` (the plan keeps no backups), `destination_unfunded` (no card or credit) or `destination_pool_full` (the copy would not fit in the destination's Sandbox Pool disk).
 
 ### Webhooks
 
@@ -532,13 +536,12 @@ try {
 
 ### Rate limits
 
-- Every authenticated request, reads included: 600 requests per minute per API key.
-- Start and stop: per space, per minute, 10 on Free and Lite, 30 on Hobby, 150 on Scale and 500 on Fleet (higher if your Running Cubes limit is raised for you).
-- Other changes, such as snapshots, resizing, domains, backups and webhooks, have their own count at the same per-space figure as start and stop.
-- Creating a Cube (`cubes.create` and `imports.create`) follows the plan's create limits, per minute and per month. Deleted Cubes count toward them, so deleting a Cube does not free a slot.
+- Changes (POST, PATCH and DELETE) are limited per space, not per IP address, to 600 requests per 60 seconds. A space that already ran hourly Cubes is limited to its Running Cubes limit a minute instead, never fewer than 10. Reads are not limited by this rule.
+- Starting and stopping Cubes share one count, and the other changes (snapshots, resizing, domains, backups, webhooks) have another, so a burst of one does not use up the other.
+- Creating a Cube (`cubes.create` and `imports.create`) has its own limit per space, per minute and per month, to stop abuse. Deleted Cubes count toward it, so deleting a Cube does not free a slot.
 - Over a limit the API answers `429` with a `Retry-After` header.
 
-The client automatically retries `429` and `503` up to `maxRetries` times, honoring `Retry-After`, but never waits more than 10 seconds between attempts. A `Retry-After` longer than that, such as one from a create limit that is still in force, therefore ends in a thrown `KrovaError` with `status` 429, and the header is on `err.response?.headers.get("retry-after")`.
+The client automatically retries `429` and `503` up to `maxRetries` times, honoring `Retry-After`, but never waits more than 10 seconds between attempts. A `503` on a call that creates a Cube or moves money (`cubes.create`, `pool.set`, `cubes.promote`, `convert`, `migrate` and `resize`) is retried only when the call carries an `idempotencyKey` (or, for `pool.set`, a `requestId`), so a retry can never charge twice; pass a key from any code that repeats these calls itself. A `Retry-After` longer than that, such as one from a create limit that is still in force, therefore ends in a thrown `KrovaError` with `status` 429, and the header is on `err.response?.headers.get("retry-after")`.
 
 ## Run commands and move files
 

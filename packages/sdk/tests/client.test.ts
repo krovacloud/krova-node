@@ -236,12 +236,17 @@ test("retries a POST (with a body) and re-sends the body on the retry", async ()
   };
 
   const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
-  const cube = await client.cubes.create("space_abc", {
-    name: "web-server",
-    image: "ubuntu-24.04",
-    resources: { vcpu: 2, ramGb: 4, diskGb: 40 },
-    sshPublicKey: "ssh-ed25519 AAAA... you@host",
-  });
+  // A create is repeated after a 503 only when the server can recognize the repeat (see retry-behavior.test.ts).
+  const cube = await client.cubes.create(
+    "space_abc",
+    {
+      name: "web-server",
+      image: "ubuntu-24.04",
+      resources: { vcpu: 2, ramGb: 4, diskGb: 40 },
+      sshPublicKey: "ssh-ed25519 AAAA... you@host",
+    },
+    { idempotencyKey: "create-once" },
+  );
 
   assert.equal(calls, 2, "one retry after the 503");
   assert.equal(cube.id, "cube_1");

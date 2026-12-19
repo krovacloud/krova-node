@@ -22,6 +22,7 @@ import {
   compileExcludes,
   type SyncResult,
 } from "./sync.js";
+import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 
 const { utils } = ssh2;
@@ -29,7 +30,7 @@ const { utils } = ssh2;
 /** The slice of `KrovaClient` that `runJob` uses. */
 export interface RunJobClient {
   cubes: {
-    create(spaceId: string, body: CreateCubeInput): Promise<Cube>;
+    create(spaceId: string, body: CreateCubeInput, opts?: { idempotencyKey?: string }): Promise<Cube>;
     get(spaceId: string, cubeId: string): Promise<Cube>;
     delete(spaceId: string, cubeId: string): Promise<unknown>;
     ssh(spaceId: string, cubeId: string): Promise<CubeSshInfo>;
@@ -254,7 +255,8 @@ export async function runJob(
         deleteAfter,
         ...(spec.region !== undefined ? { region: spec.region } : {}),
       };
-      const creating = krova.cubes.create(spaceId, body);
+      // A key of its own, so a repeat of this create after a 503 returns the first Cube and cannot make a second one.
+      const creating = krova.cubes.create(spaceId, body, { idempotencyKey: `run-job-${randomUUID()}` });
       try {
         const cube = await guard(creating);
         cubeId = cube.id;

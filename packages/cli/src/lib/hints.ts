@@ -53,6 +53,18 @@ export const BILLING_HINTS: Record<BillingRefusalCode, string> = {
   cube_in_error: "The Cube is in an error state, so this cannot be done. `krova cubes get <cube>` shows why.",
 };
 
+/**
+ * A hint for a `409` that is not one of the billing refusals but where "try again in a moment" is wrong: waiting changes nothing until the customer acts.
+ */
+export const CONFLICT_HINTS: Record<string, string> = {
+  monthly_cube_no_delete:
+    "A monthly Cube cannot be deleted. Run `krova cubes cancel <cube>`: it keeps running to the end of its paid month and is deleted then.",
+  monthly_cube_unpaid:
+    "This monthly Cube was stopped because its renewal was not paid. It starts again when the missed month is paid: add credit or update the saved card.",
+  pool_in_use:
+    "The space's Sandbox Cubes and kept backups use more than that size. Stop or delete some, then try again. `krova pool usage` shows what is used.",
+};
+
 /** True when `err` (or anything in its cause chain) is a connection failure. */
 export function isNetworkError(err: unknown): boolean {
   const seen = new Set<unknown>();
@@ -109,9 +121,12 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
   if (err instanceof TerminationProtectedError) return undefined;
   if (err instanceof BillingRefusedError) return BILLING_HINTS[err.code];
   if (err instanceof CubeScopedKeyError) {
-    return "This API key is limited to one Cube. Use a key that is not, for billing, the pool and other Cubes.";
+    return "This API key is limited to one Cube. Use a key that is not limited to a Cube for the pool, billing, creating Cubes and other Cubes.";
   }
-  if (err instanceof KrovaError) return hintForStatus(err.status);
+  if (err instanceof KrovaError) {
+    if (err.status === 409 && err.code && CONFLICT_HINTS[err.code]) return CONFLICT_HINTS[err.code];
+    return hintForStatus(err.status);
+  }
   if (isCubeSshError(err) && isNetworkError(err)) {
     return "Could not reach the Cube over SSH. Check that it is running; a new Cube's host name can take a moment to appear.";
   }

@@ -286,7 +286,7 @@ export type PoolPreview =
 export type PoolUsage =
   paths["/spaces/{spaceId}/pool/usage"]["get"]["responses"][200]["content"]["application/json"];
 
-/** The Sandbox Pool and Cube size sections of `catalog.pricing()`: `pool` is `null` and `cubeSizes` empty until Cubes are sold this way. */
+/** The Sandbox Pool section of `catalog.pricing()`: the monthly rates per vCPU, GB of RAM and GB of disk, the size bounds and the fixed menu. */
 export type PricingPool = components["schemas"]["PricingPool"];
 
 /** One of the five sizes a `monthly` Cube comes in, with its flat monthly price in whole US dollars. */
@@ -415,7 +415,7 @@ export interface KrovaClientOptions {
   authScheme?: AuthScheme;
   /**
    * Max automatic retries on retryable statuses (429, 503).
-   * Defaults to 2. Set to 0 to disable retries.
+   * Defaults to 2. Set to 0 to disable retries. A `503` on a call that creates a Cube or moves money (create, set the pool, promote, convert, migrate, resize) is retried only when the call carries an `Idempotency-Key` (or, for the pool, a `requestId`), so a retry never charges twice; a `429` is always retried.
    */
   maxRetries?: number;
   /**
@@ -427,6 +427,29 @@ export interface KrovaClientOptions {
 
 /** Statuses the retry middleware treats as transient. */
 const RETRYABLE_STATUSES = new Set([429, 503]);
+
+/**
+ * The calls that create a Cube or move money: create a Cube, set the Sandbox Pool, promote, convert or migrate a Cube, and resize one (a bigger `monthly` Cube is charged the difference at once).
+ *
+ * A `429` is answered before any of them runs, so it is always safe to repeat. A `503` is not proof the call did nothing, so for these it is repeated only when the server can recognize the repeat: an `Idempotency-Key` header, or the `requestId` in the body of a pool change.
+ */
+const MONEY_PATH =
+  /\/spaces\/[^/]+\/(?:cubes|pool)\/?$|\/spaces\/[^/]+\/cubes\/[^/]+\/(?:promote|convert|migrate|resize)\/?$/;
+
+async function mayRetry(request: Request, status: number): Promise<boolean> {
+  if (!RETRYABLE_STATUSES.has(status)) return false;
+  if (status === 429) return true;
+  if (request.method === "GET" || request.method === "HEAD") return true;
+  if (!MONEY_PATH.test(new URL(request.url).pathname)) return true;
+  if (request.headers.get("idempotency-key")?.trim()) return true;
+  if (request.method !== "PUT") return false;
+  try {
+    const body = (await request.clone().json()) as { requestId?: unknown };
+    return typeof body?.requestId === "string" && body.requestId.length > 0;
+  } catch {
+    return false;
+  }
+}
 /** Fallback backoff (ms) when the server sends no `Retry-After` header. */
 const BASE_BACKOFF_MS = 500;
 /** Cap on any single backoff wait (ms), to keep retries "small but real". */
@@ -537,12 +560,12 @@ function retryMiddleware(maxRetries: number, doFetch: typeof fetch): Middleware 
     async onResponse({ request, response, id }) {
       const original = pristine.get(id) ?? request;
       pristine.delete(id);
-      if (maxRetries <= 0 || !RETRYABLE_STATUSES.has(response.status)) {
+      if (maxRetries <= 0 || !(await mayRetry(original, response.status))) {
         return response;
       }
       let current = response;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        if (!RETRYABLE_STATUSES.has(current.status)) break;
+        if (!(await mayRetry(original, current.status))) break;
         const retryAfterMs = parseRetryAfterMs(current.headers.get("retry-after"));
         const backoff = Math.min(BASE_BACKOFF_MS * 2 ** (attempt - 1), MAX_BACKOFF_MS);
         // Cap the wait — including a server-supplied `Retry-After` — so a hostile
@@ -722,9 +745,7 @@ export class KrovaClient {
      * `"monthly"` a Cube with a flat monthly price at one of the five sizes in
      * `catalog.pricing().cubeSizes` (it needs `billing.manage` too, because the create
      * charges the space). Left out, the space decides. A refused create throws a
-     * {@link BillingRefusedError} (`no_plan`, `no_pool`, `pool_full`, `capacity_full`,
-     * `stopped_limit` or `insufficient_funds`); before the pools launch, sending `billing`
-     * at all is a `400` `billing_not_available`.
+     * {@link BillingRefusedError} (`no_plan`, `no_pool`, `pool_full`, `capacity_full` or `insufficient_funds`). A key limited to one Cube cannot create a Cube and gets a {@link CubeScopedKeyError}. A create is never retried after a `503` unless it carries an `idempotencyKey`, so a retry cannot make a second Cube or charge a monthly price twice.
      *
      * @param spaceId Target Space id.
      * @param body Cube spec — `{ name, image, resources, sshPublicKey, terminationProtection?, ... }`, or `{ name, snapshotId, resources, sshPublicKey, ... }`.
@@ -980,9 +1001,14 @@ export class KrovaClient {
      * echoes the `previous` and `requested` sizes. The Cube keeps its current
      * size until the worker applies the change. Disk can only grow. Throws a
      * {@link KrovaError} with status `400` for a value out of range, above the
-     * plan limit, a disk shrink, no change, a Cube that is not `running` or
-     * `stopped`, or a host without room, and `409` while a resize is already
-     * queued or a transfer is in flight. Needs the `cube.manage` permission.
+     * size limit that applies to the Cube (a Sandbox Cube must fit in the Sandbox
+     * Pool and stay within the largest Sandbox Cube, a `monthly` Cube moves
+     * between its five sizes), a disk shrink, no change, a Cube that is not
+     * `running` or `stopped`, or a host without room, and `409` while a resize is
+     * already queued or a transfer is in flight. Needs the `cube.manage`
+     * permission.
+     *
+     * A resize of a `monthly` Cube to a bigger size charges the price difference at once, so it also needs `billing.manage`, a key limited to one Cube gets a {@link CubeScopedKeyError}, and a refusal is a {@link BillingRefusedError} (`capacity_full`, or `cycle_ended` while the paid month waits to renew; a resize down is still accepted). A `503` is not retried unless the call carries an `idempotencyKey`.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
@@ -1246,7 +1272,12 @@ export class KrovaClient {
 
     /**
      * Power off a running Cube (asynchronous — power-off is enqueued). The Cube
-     * becomes `stopped` (its host RAM is freed); start it again with `wake`.
+     * becomes `stopped` (its host RAM is freed); start it again with `wake`. A
+     * powered-off Sandbox Cube gives its vCPU and RAM back to the Sandbox Pool, but
+     * its disk still counts against the pool; a `monthly` Cube keeps its flat
+     * monthly price, so powering it off does not change the bill. A stop of a
+     * Sandbox Cube while the Space already holds the most stopped or paused ones it
+     * may is a {@link BillingRefusedError} (`stopped_limit`).
      *
      * By default the guest is asked to shut down and given about 30 seconds to
      * unmount its disk. `force: true` kills the process at once: the guest gets
@@ -1314,7 +1345,11 @@ export class KrovaClient {
 
     /**
      * Start a stopped Cube (asynchronous — start is enqueued). A paused Cube is
-     * refused with `409` (`cube_paused`): use `resume`.
+     * refused with `409` (`cube_paused`): use `resume`. A start the Sandbox Pool or
+     * the fleet cannot take is a {@link BillingRefusedError} (`pool_full`,
+     * `capacity_full`, `no_pool`, `no_plan` or `stopped_limit`), and a `monthly`
+     * Cube stopped for an unpaid renewal is refused with `409`
+     * `monthly_cube_unpaid`: it starts again when the missed month is paid.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
@@ -1342,20 +1377,24 @@ export class KrovaClient {
      * Pause a running Cube with its memory (asynchronous: the pause is queued).
      *
      * The Cube's memory and device state are written to its server's disk and its
-     * process ends, so CPU and RAM are freed and the Cube is billed for storage
-     * only. `resume` loads the memory again and the Cube
+     * process ends, so CPU and RAM are freed. A paused Sandbox Cube gives its vCPU
+     * and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded
+     * up to a whole GB) still count against the pool. A `monthly` Cube keeps its
+     * monthly price. `resume` loads the memory again and the Cube
      * carries on with its processes and in-memory state intact; open network
      * connections do not survive. While paused, `wake`, `restart`, `resize`,
      * `restore` and a move are refused with `409`. A Cube with more than 32 GB of
-     * RAM, or on the Free plan, cannot pause; a pause lasts at most 7 days, then
-     * the Cube is powered off.
+     * RAM, or in a Space with no plan, cannot pause; a pause lasts at most 7 days,
+     * then the Cube is powered off. A pause that would put a Sandbox Cube over the
+     * most stopped or paused ones a Space may hold is a {@link BillingRefusedError}
+     * (`stopped_limit`).
      *
      * Resolves to `{ success, cube }` with the Cube as it is at the moment of the
      * response: `state` `"stopping"` with `operation` `"pausing"`, because the
      * Cube is claimed before the answer. Poll `get` until `state` is `"paused"`
      * (a failed pause puts it back to `"running"`, or ends it `"stopped"` when it
      * keeps failing), or use the `cube.paused` webhook. Throws a {@link KrovaError}: `404` when the Cube or Space is not
-     * found, `403` for the Free plan or a suspended Cube, `409` when
+     * found, `403` for a Space with no plan (`pause_free_plan`) or a suspended Cube, `409` when
      * the Cube is not running, is already pausing or paused, or its server cannot
      * pause (`pause_not_available`), `422` over 32 GB,
      * and `503` (retryable, with `Retry-After`) when the server has no room for
@@ -1387,15 +1426,19 @@ export class KrovaClient {
      * Resume a paused Cube (asynchronous: the resume is queued). The memory is
      * loaded back on the server that paused it and the Cube carries on where it
      * left off; `operation` reads `"resuming"` until it is `running` again, and
-     * the `cube.resumed` and `cube.running` webhooks follow. Resuming bills the
-     * 60-second start minimum. If the memory cannot be loaded the Cube ends
-     * `stopped` with its disk intact: start it with `wake`.
+     * the `cube.resumed` and `cube.running` webhooks follow. A resume is checked
+     * as a start is: a Sandbox Cube needs room in the Sandbox Pool, and a Space
+     * with no plan or no pool is refused with a {@link BillingRefusedError}
+     * (`no_plan`, `no_pool`, `pool_full`). If the memory cannot be loaded the Cube
+     * ends `stopped` with its disk intact: start it with `wake`.
      *
-     * Throws a {@link KrovaError}: `403` at the plan's Running Cubes limit or for a
-     * suspended Cube, `409` when the Cube is not paused or is already resuming,
-     * `422` without enough credits, and `503` (retryable, with `Retry-After`)
-     * when the server has no room for it; the Cube stays paused. Needs the
-     * `cube.manage` permission.
+     * Throws a {@link KrovaError}: `403` for a suspended Cube (or, in a Space that
+     * already ran hourly Cubes, at its plan's Running Cubes limit), `409` when the
+     * Cube is not paused or is already resuming (or `monthly_cube_unpaid` for a
+     * monthly Cube stopped for an unpaid renewal), `422` without enough credits
+     * (a Space that already ran hourly Cubes), and `503` (retryable, with
+     * `Retry-After`) when the server has no room for it; the Cube stays paused.
+     * Needs the `cube.manage` permission.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
      */
@@ -1488,8 +1531,7 @@ export class KrovaClient {
   /**
    * The space's Sandbox Pool: vCPU and GB of disk bought for the whole space, shared by every
    * Cube with `billing: pool`. RAM is always 2 GB per vCPU. A plan gives credit and features,
-   * never a pool. Before the pools launch every call here answers `404` `pool_not_available`.
-   * A key limited to one Cube is refused with a {@link CubeScopedKeyError}.
+   * never a pool. A key limited to one Cube is refused with a {@link CubeScopedKeyError}.
    */
   readonly pool = {
     /** The space's billing `state` (`exempt`, `no_plan`, `no_pool` or `active`) and its pool, `null` with none. Needs `billing.view`. */
@@ -1513,6 +1555,8 @@ export class KrovaClient {
      * and a {@link KrovaError} for the other refusals (`pool_in_use`, `already_processing`,
      * `changed_during_charge`; `402` when the shortfall could not be charged; `422`
      * `invalid_size`). Needs `billing.manage`.
+     *
+     * This call moves money. A `429` is retried, but a `503` is retried only when the call carries an `idempotencyKey` or the body a `requestId`, so a retry can never charge an increase twice. Send one of them from code that retries on its own.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space). The body's `requestId` also makes an increase idempotent.
      */
@@ -2159,8 +2203,10 @@ export class KrovaClient {
      *
      * The copy is billed to this space from now, so only a key of the space's
      * owner, or of a member holding `backup.manage`, may accept. A space that
-     * cannot take the copy (no card or credit, owner not verified, an open abuse
-     * notice, or no backup allowance left on its plan) is refused with a 422.
+     * cannot take the copy is refused with a 422 and a `code`: `destination_unactivated`,
+     * `destination_unverified`, `destination_abuse_hold`, `destination_backups_not_included`,
+     * `destination_unfunded` (no card or credit) or `destination_pool_full` (the copy would
+     * not fit in the space's Sandbox Pool disk).
      */
     accept: async (spaceId: string, shareId: string): Promise<AcceptedBackupShare> => {
       const { data, error, response } = await this.raw.POST(
@@ -2330,9 +2376,9 @@ export class KrovaClient {
     },
 
     /**
-     * Hourly rates and volume tiers (the prices of `legacy` Cubes), the paid plans, the Sandbox
-     * Pool prices and bounds (`pool`, `null` until the pools launch) and the five `monthly`
-     * Cube sizes (`cubeSizes`, empty until then).
+     * The paid plans, the Sandbox Pool prices and bounds (`pool`), the five `monthly` Cube sizes
+     * (`cubeSizes`), and the hourly `rates` and volume `tiers`, which are the prices of `legacy`
+     * Cubes that exist only in spaces that already billed by the hour.
      */
     pricing: async () => {
       const { data, error, response } = await this.raw.GET("/pricing");
