@@ -160,6 +160,19 @@ describe("tool registry", () => {
       "get_import",
       "complete_import",
       "cancel_import",
+      // Monthly Cubes and the Sandbox Pool (pool-and-billing-tools.test.ts covers them).
+      "cancel_cube",
+      "undo_cancel_cube",
+      "promote_cube",
+      "demote_cube",
+      "undo_demote_cube",
+      "convert_cube",
+      "migrate_cube",
+      "get_pool",
+      "set_pool",
+      "get_pool_menu",
+      "preview_pool",
+      "get_pool_usage",
     ].sort();
     assert.deepEqual(TOOLS.map((t) => t.name).sort(), expected);
 

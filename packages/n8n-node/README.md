@@ -49,12 +49,19 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 | --- | --- | --- | --- |
 | **List** | Space ID; Return All (default on, off in a node saved at version 1), or Limit (default 50, at most 100; 10 in a node saved at version 1) | List the Cubes in a Space. The API returns 10 a page, so Return All reads every page, 100 at a time, and gives one item per page, each with a `cubes` list and its `pagination`. With Return All off, one request returns up to Limit Cubes. A List saved before Return All existed is a version 1 node and keeps returning the first 10 Cubes in one item; switch Return All on in the node, or add a new node, to read every page | `GET /spaces/{spaceId}/cubes` |
 | **Get** | Space ID, Cube ID | Retrieve a single Cube by ID | `GET /spaces/{spaceId}/cubes/{cubeId}` |
-| **Create** | Space ID, Name, Image (or Snapshot ID), SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Snapshot ID, Termination Protection, Auto Snapshots, Backup On Delete, Idempotency Key, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
+| **Create** | Space ID, Name, Image (or Snapshot ID), SSH Public Key, vCPU, RAM (GB), Disk (GB); optional Region, User Data, Snapshot ID, Termination Protection, Auto Snapshots, Backup On Delete, Billing (Sandbox Pool or Monthly), Idempotency Key, Sandbox, Delete After, Delete When Stopped, Idle Action, Idle Timeout, Labels | Create a new Cube in a Space | `POST /spaces/{spaceId}/cubes` |
 | **Power Off** | Space ID, Cube ID; optional Force, Idempotency Key | Power off a running Cube — preserves data, stops compute billing, frees host RAM. If the Cube has `deleteWhenStopped` on, powering it off deletes it and its disk, so run Get on the Cube first and check it | `POST /spaces/{spaceId}/cubes/{cubeId}/power-off` |
 | **Restart** | Space ID, Cube ID; optional Idempotency Key | Cold-restart a **running** Cube — boots against the host's current kernel, preserving the disk. The only way to pick up a refreshed guest kernel: a `reboot` issued inside the Cube cannot change it, and reports no error | `POST /spaces/{spaceId}/cubes/{cubeId}/restart` |
 | **Set Termination Protection** | Space ID, Cube ID, Termination Protection | Turn a Cube's termination protection on or off. While it is on, the API refuses to delete the Cube (HTTP `409`) until it is turned off. Power-off, start, restart, snapshot and restore still work. Idempotent: setting the current value changes nothing | `PATCH /spaces/{spaceId}/cubes/{cubeId}` |
 | **Start** | Space ID, Cube ID; optional Idempotency Key | Start a stopped Cube. A paused Cube is refused with `409`: use **Resume**. | `POST /spaces/{spaceId}/cubes/{cubeId}/wake` |
-| **Delete** | Space ID, Cube ID; optional Idempotency Key | Delete a Cube (asynchronous) | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
+| **Delete** | Space ID, Cube ID; optional Idempotency Key | Delete a Cube (asynchronous). A monthly Cube cannot be deleted (`409` `monthly_cube_no_delete`): use **Cancel Monthly** | `DELETE /spaces/{spaceId}/cubes/{cubeId}` |
+| **Cancel Monthly** | Space ID, Cube ID; optional Keep Backup, Idempotency Key | Cancel a monthly Cube at the end of the month it already paid for: it is deleted then and not renewed. Nothing is charged or refunded | `POST /spaces/{spaceId}/cubes/{cubeId}/cancel` |
+| **Undo Cancel** | Space ID, Cube ID; optional Idempotency Key | Take back a scheduled cancel | `POST /spaces/{spaceId}/cubes/{cubeId}/undo-cancel` |
+| **Promote Sandbox to Monthly** | Space ID, Cube ID; optional Idempotency Key | Move a Sandbox Cube out of the pool to a monthly Cube; the full monthly price is charged now | `POST /spaces/{spaceId}/cubes/{cubeId}/promote` |
+| **Demote Monthly to Sandbox** | Space ID, Cube ID; optional Idempotency Key | Move a monthly Cube into the pool when its paid month ends, with no refund | `POST /spaces/{spaceId}/cubes/{cubeId}/demote` |
+| **Undo Demote** | Space ID, Cube ID; optional Idempotency Key | Clear a scheduled demote | `DELETE /spaces/{spaceId}/cubes/{cubeId}/demote` |
+| **Convert Legacy to Sandbox** | Space ID, Cube ID; optional Idempotency Key | Move a legacy (hourly) Cube into the Sandbox Pool | `POST /spaces/{spaceId}/cubes/{cubeId}/convert` |
+| **Migrate Legacy to Monthly** | Space ID, Cube ID; optional Idempotency Key | Move a legacy (hourly) Cube to monthly billing, charged now | `POST /spaces/{spaceId}/cubes/{cubeId}/migrate` |
 | **Pause** | Space ID, Cube ID; optional Idempotency Key | Pause a running Cube **with its memory** (asynchronous). CPU and RAM are freed and the Cube is billed for storage only; **Resume** carries on where it left off (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with `409`. A Cube with more than 32 GB of RAM, or on the Free plan, cannot pause, and a pause lasts at most 7 days. | `POST /spaces/{spaceId}/cubes/{cubeId}/pause` |
 | **Resume** | Space ID, Cube ID; optional Idempotency Key | Resume a paused Cube (asynchronous). Bills the 60-second start minimum. If the memory cannot be loaded the Cube ends stopped with its disk intact: use **Start**. | `POST /spaces/{spaceId}/cubes/{cubeId}/resume` |
 | **Resize** | Space ID, Cube ID, Resize To (at least one of vCPU, RAM (GB), Disk (GB)); optional Idempotency Key | Change a Cube's size (asynchronous). Disk can only grow. The answer says whether the change is live or restarts the Cube. Billable. | `POST /spaces/{spaceId}/cubes/{cubeId}/resize` |
@@ -84,7 +91,7 @@ Public read endpoints. The API key is still sent but is not required for these.
 | --- | --- | --- | --- |
 | **Get Regions** | — | List regions with available capacity | `GET /regions` |
 | **Get Images** | — | List available OS images | `GET /images` |
-| **Get Pricing** | — | Per-resource hourly rates and volume pricing tiers | `GET /pricing` |
+| **Get Pricing** | — | Hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the five monthly Cube sizes | `GET /pricing` |
 
 ### Domain
 
@@ -189,6 +196,18 @@ Private links to one port of a Cube, so a person can open a web app running ther
 | **Create** | Space ID, Cube ID, Port; Options: TTL (Seconds), Mode, Idempotency Key | Make a private link. **The link is in this response once and is never shown again: anyone who holds it can open the port until it expires (60 seconds to 7 days, default one hour) or is revoked, so treat it like a password and store it before the node finishes.** It works once **Get** reports `ready`. Ports 22, 2019, 2822, 2823, 2824 and 2825 are refused. | `POST /spaces/{spaceId}/cubes/{cubeId}/previews` |
 | **Get** | Space ID, Cube ID, Preview ID | One preview: hostname, port, status and expiry. Never the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
 | **Delete** | Space ID, Cube ID, Preview ID | Revoke a link. The answer can read `revoking` for a short while. | `DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
+
+### Pool
+
+The space's Sandbox Pool: vCPU and GB of disk bought for the whole space and shared by its Sandbox Cubes (RAM is 2 GB per vCPU). A plan gives credit and features, never a pool. Before the pools launch, every operation here answers `404` `pool_not_available`.
+
+| Operation | Fields | Description | Endpoint |
+| --- | --- | --- | --- |
+| **Get** | Space ID | The space's billing state and its pool: size, monthly price, period and any scheduled change (needs billing.view) | `GET /spaces/{spaceId}/pool` |
+| **Get Menu** | Space ID | The fixed pool sizes with their price, and the bounds of a custom size | `GET /spaces/{spaceId}/pool/menu` |
+| **Get Usage** | Space ID | What the Sandbox Cubes use of the pool against what is bought | `GET /spaces/{spaceId}/pool/usage` |
+| **Preview Change** | Space ID, vCPU, Disk (GB) | Price a size without changing anything | `POST /spaces/{spaceId}/pool/preview` |
+| **Set** | Space ID, vCPU, Disk (GB); optional Request ID, Idempotency Key | Buy the first pool or resize it. **Moves money:** an increase is charged now, prorated to the day; vCPU 0 with Disk 0 cancels the pool at the end of the period (needs billing.manage) | `PUT /spaces/{spaceId}/pool` |
 
 ### Space
 

@@ -344,11 +344,41 @@
         ],
         "type": "object"
       },
+      "BillingError": {
+        "additionalProperties": true,
+        "description": "A create, start, resize, pool or Cube-billing request that the space's billing state refuses. Match on `code`: pool_full (the pool has no room for the request; fields beside `code` name the short resource and what adding it costs), capacity_full (the fleet cannot take a pool this size), no_pool (a paid plan and no pool), no_plan (no paid plan, so nothing can be created, started or bought) stopped_limit (a customer-requested stop of a Sandbox Cube while the space already holds the most stopped Sandbox Cubes it may; `limit` and `current` sit beside `code`) and insufficient_funds (the first charge of a monthly Cube was refused because another charge on the space took the money after the balance check; nothing was created or charged, and priceUsd and shortfallUsd sit beside `code`).",
+        "example": {
+          "code": "no_pool",
+          "error": "This space has no Sandbox Pool. Buy a pool, or create the Cube with billing monthly."
+        },
+        "properties": {
+          "code": {
+            "enum": [
+              "pool_full",
+              "capacity_full",
+              "no_pool",
+              "no_plan",
+              "stopped_limit",
+              "insufficient_funds"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
       "Cube": {
         "example": {
           "autoSnapshots": true,
           "backupOnDelete": true,
-          "costPerHour": 0.0041,
+          "billing": "pool",
+          "cancelAtCycleEnd": false,
           "createdAt": "2026-01-01T00:00:00Z",
           "deleteAfter": null,
           "deleteAt": null,
@@ -360,8 +390,10 @@
           "labels": {},
           "lastActiveAt": "2026-01-01T00:05:00Z",
           "lastError": null,
+          "monthlyPriceUsd": null,
           "name": "my-cube",
           "operation": null,
+          "paidThrough": null,
           "publicIpv4": null,
           "resources": {
             "diskGb": 5,
@@ -385,8 +417,18 @@
             "description": "True when Krova keeps a backup of the Cube when it deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Backups are billed by stored size.",
             "type": "boolean"
           },
-          "costPerHour": {
-            "type": "number"
+          "billing": {
+            "description": "Which rail pays for the Cube. \"pool\" is a Sandbox Cube: it has no price of its own and draws on the space's Sandbox Pool. \"monthly\" is a Cube with a flat monthly price, charged on its own monthly anniversary. \"legacy\" is the per-second hourly Cube that only spaces already billing by the hour can still create. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.",
+            "enum": [
+              "pool",
+              "monthly",
+              "legacy"
+            ],
+            "type": "string"
+          },
+          "cancelAtCycleEnd": {
+            "description": "True when a cancel was requested: the Cube runs to paidThrough with no refund, then is deleted. It can be undone before then. Always false unless billing is monthly.",
+            "type": "boolean"
           },
           "createdAt": {
             "format": "date-time",
@@ -473,6 +515,11 @@
             ],
             "description": "Why the Cube is in the error state, or null when it is not. code is one of delete_failed (a delete was asked for and Krova could not finish it), create_failed (the Cube has no recorded start), recovering (it ran before and Krova may start it again on its own, which is not a promise) or recovery_failed (the automatic attempts are used up, or the Cube is suspended). message is a short sentence you can show to a person. It clears by itself when the Cube recovers, and Krova keeps no history of past errors in this field. Match on code, not on message, which can be reworded."
           },
+          "monthlyPriceUsd": {
+            "description": "The flat monthly price in US dollars of a Cube with billing monthly. Null for the other two kinds.",
+            "nullable": true,
+            "type": "number"
+          },
           "name": {
             "type": "string"
           },
@@ -496,6 +543,12 @@
               }
             ],
             "description": "What the Cube is doing while it is between states, or null when it is at rest. \"creating\" is its first boot, \"starting\" a boot after it has run before, \"stopping\" a power-off, \"resizing\" a live resize with the Cube still running, \"moving\" a move to another server (the Cube can still read running), and \"deleting\" a delete that is running. \"pausing\" is a pause that is writing the memory of the Cube to disk, and \"resuming\" a resume that is loading it back. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. \"stopping\" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it."
+          },
+          "paidThrough": {
+            "description": "When the cycle the Cube has paid for ends, which is also when its next full price is charged (or when it is deleted, with cancelAtCycleEnd). Null unless billing is monthly.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "publicIpv4": {
             "nullable": true,
@@ -577,7 +630,10 @@
           "resources",
           "image",
           "sshUser",
-          "costPerHour",
+          "billing",
+          "monthlyPriceUsd",
+          "paidThrough",
+          "cancelAtCycleEnd",
           "terminationProtection",
           "terminationProtectionChangedAt",
           "terminationProtectionChangedBy",
@@ -593,6 +649,98 @@
           "sandbox",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CubeSizeClass": {
+        "example": {
+          "diskGb": 20,
+          "monthlyPriceUsd": 3,
+          "ramGb": 1,
+          "vcpu": 1
+        },
+        "properties": {
+          "diskGb": {
+            "type": "integer"
+          },
+          "monthlyPriceUsd": {
+            "description": "The flat monthly price in whole US dollars.",
+            "type": "integer"
+          },
+          "ramGb": {
+            "type": "integer"
+          },
+          "vcpu": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vcpu",
+          "ramGb",
+          "diskGb",
+          "monthlyPriceUsd"
+        ],
+        "type": "object"
+      },
+      "CubeSizeError": {
+        "description": "A create with billing monthly at a size that is not one of the five sizes. `classes` lists them with their price.",
+        "example": {
+          "classes": [
+            {
+              "diskGb": 20,
+              "monthlyPriceUsd": 3,
+              "ramGb": 1,
+              "vcpu": 1
+            },
+            {
+              "diskGb": 40,
+              "monthlyPriceUsd": 6,
+              "ramGb": 2,
+              "vcpu": 1
+            },
+            {
+              "diskGb": 80,
+              "monthlyPriceUsd": 12,
+              "ramGb": 4,
+              "vcpu": 2
+            },
+            {
+              "diskGb": 100,
+              "monthlyPriceUsd": 21,
+              "ramGb": 8,
+              "vcpu": 4
+            },
+            {
+              "diskGb": 100,
+              "monthlyPriceUsd": 35,
+              "ramGb": 16,
+              "vcpu": 8
+            }
+          ],
+          "code": "invalid_cube_size",
+          "error": "A monthly Cube comes in five sizes: 1 vCPU, 1 GB RAM, 20 GB disk ($3 a month); 1 vCPU, 2 GB RAM, 40 GB disk ($6 a month); 2 vCPU, 4 GB RAM, 80 GB disk ($12 a month); 4 vCPU, 8 GB RAM, 100 GB disk ($21 a month); 8 vCPU, 16 GB RAM, 100 GB disk ($35 a month)."
+        },
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/CubeSizeClass"
+            },
+            "type": "array"
+          },
+          "code": {
+            "enum": [
+              "invalid_cube_size"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "classes"
         ],
         "type": "object"
       },
@@ -1071,6 +1219,189 @@
         ],
         "type": "object"
       },
+      "Pool": {
+        "description": "A space's Sandbox Pool. It is separate from `plan`: a plan gives credit and features, never a pool and never a disk. Sizes are whole vCPU and whole GB of disk, and RAM is derived at exactly 2 GB per vCPU, so it is read-only.",
+        "example": {
+          "currentPeriodEnd": "2026-02-01T00:00:00Z",
+          "currentPeriodStart": "2026-01-01T00:00:00Z",
+          "diskGb": 80,
+          "monthlyPriceUsd": 26,
+          "pendingChange": null,
+          "perCubeMax": {
+            "diskGb": 60,
+            "ramGb": 8,
+            "vcpu": 4
+          },
+          "ramGb": 8,
+          "used": {
+            "diskGb": 20,
+            "ramGb": 2,
+            "vcpu": 1
+          },
+          "vcpu": 4
+        },
+        "properties": {
+          "currentPeriodEnd": {
+            "description": "When the pool renews next. The pool has one anniversary for the whole space.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "currentPeriodStart": {
+            "description": "When the current pool period began.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "diskGb": {
+            "description": "GB of disk in the pool.",
+            "type": "integer"
+          },
+          "monthlyPriceUsd": {
+            "description": "What the pool costs a month, in US dollars. Null unless the caller is an owner or holds billing.view, the same as the balance.",
+            "nullable": true,
+            "type": "number"
+          },
+          "pendingChange": {
+            "description": "A decrease that takes effect at the end of the period. vcpu 0 and diskGb 0 is a cancel of the pool. Null when none is scheduled.",
+            "nullable": true,
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "perCubeMax": {
+            "description": "The largest single Sandbox Cube this pool allows: the pool size capped at 16 vCPU, 32 GB of RAM and 60 GB of disk, per dimension.",
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "ramGb": {
+            "description": "RAM in the pool, always 2 GB per vCPU.",
+            "type": "integer"
+          },
+          "used": {
+            "description": "What the space's Sandbox Cubes hold now: the vCPU and RAM of running Cubes, and the disk of every alive Cube (a stopped Cube still holds its disk) plus the disk of kept backups.",
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "number"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "vcpu": {
+            "description": "vCPU in the pool.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vcpu",
+          "ramGb",
+          "diskGb",
+          "used",
+          "perCubeMax",
+          "currentPeriodStart",
+          "currentPeriodEnd",
+          "pendingChange",
+          "monthlyPriceUsd"
+        ],
+        "type": "object"
+      },
+      "PoolMenuEntry": {
+        "description": "A fixed pool size offered as a shortcut. Billing is still per resource: a menu size is only a vCPU and disk amount, and a custom size within the bounds costs the same per resource.",
+        "example": {
+          "diskGb": 40,
+          "monthlyPriceUsd": 13,
+          "perCubeMax": {
+            "diskGb": 40,
+            "ramGb": 4,
+            "vcpu": 2
+          },
+          "ramGb": 4,
+          "vcpu": 2
+        },
+        "properties": {
+          "diskGb": {
+            "type": "integer"
+          },
+          "monthlyPriceUsd": {
+            "type": "number"
+          },
+          "perCubeMax": {
+            "description": "The largest single Sandbox Cube this pool allows.",
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "ramGb": {
+            "description": "Always 2 GB per vCPU.",
+            "type": "integer"
+          },
+          "vcpu": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vcpu",
+          "ramGb",
+          "diskGb",
+          "monthlyPriceUsd",
+          "perCubeMax"
+        ],
+        "type": "object"
+      },
       "Preview": {
         "description": "A private preview link of a Cube port. The link itself (hostname plus a secret token) is returned once, by the create call, and never again: a preview read shows the hostname and the state but cannot show the token. Anyone who holds the link can open the port until the preview expires or is revoked.",
         "example": {
@@ -1161,17 +1492,13 @@
       "PricingPlan": {
         "properties": {
           "includedUsageUsdPerMonth": {
-            "description": "The monthly usage credit in USD. 0 on Free, which has a one-time welcome credit instead. It does not roll over.",
+            "description": "The monthly credit the plan includes, in USD. It resets each month, unused credit is lost, and it is spent before the balance. A plan gives credit and features, never a Sandbox Pool and never a disk.",
             "type": "number"
           },
           "limits": {
             "description": "What the plan allows a space. `maxVcpus`, `maxRamMb` and `maxDiskGb` are the max size per Cube. A null limit has no cap.",
             "properties": {
               "autoSnapshotCadenceHours": {
-                "nullable": true,
-                "type": "integer"
-              },
-              "maxConcurrentCubes": {
                 "nullable": true,
                 "type": "integer"
               },
@@ -1191,7 +1518,6 @@
               }
             },
             "required": [
-              "maxConcurrentCubes",
               "maxVcpus",
               "maxRamMb",
               "maxDiskGb",
@@ -1216,6 +1542,106 @@
           "priceUsdPerMonth",
           "includedUsageUsdPerMonth",
           "limits"
+        ],
+        "type": "object"
+      },
+      "PricingPool": {
+        "description": "What a Sandbox Pool costs and how big it can be. A pool is bought by vCPU and GB of disk, both whole numbers, and RAM follows at exactly ramGbPerVcpu per vCPU. The monthly price is vcpu x rates.vcpuPerMonth + ramGb x rates.ramGbPerMonth + diskGb x rates.diskGbPerMonth. A plan gives credit and features, never a pool.",
+        "properties": {
+          "bounds": {
+            "properties": {
+              "diskGb": {
+                "properties": {
+                  "max": {
+                    "type": "integer"
+                  },
+                  "min": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "type": "object"
+              },
+              "vcpu": {
+                "properties": {
+                  "max": {
+                    "type": "integer"
+                  },
+                  "min": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "vcpu",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "menu": {
+            "items": {
+              "$ref": "#/components/schemas/PoolMenuEntry"
+            },
+            "type": "array"
+          },
+          "perCubeMaxCap": {
+            "description": "The largest single Sandbox Cube any pool allows, per dimension. A bigger pool raises a pool's own per-Cube maximum until one of these binds.",
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "ramGbPerVcpu": {
+            "type": "integer"
+          },
+          "rates": {
+            "properties": {
+              "diskGbPerMonth": {
+                "type": "number"
+              },
+              "ramGbPerMonth": {
+                "type": "number"
+              },
+              "vcpuPerMonth": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "vcpuPerMonth",
+              "ramGbPerMonth",
+              "diskGbPerMonth"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "ramGbPerVcpu",
+          "rates",
+          "bounds",
+          "perCubeMaxCap",
+          "menu"
         ],
         "type": "object"
       },
@@ -1357,7 +1783,8 @@
           "id": "ck9w3p0n5h2rj8t4yq6dbxe7",
           "name": "Personal",
           "plan": null,
-          "tier": "cube_free"
+          "pool": null,
+          "tier": "cube_lite"
         },
         "properties": {
           "apiKey": {
@@ -1422,7 +1849,18 @@
             ],
             "type": "object"
           },
+          "pool": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Pool"
+              }
+            ],
+            "description": "The space's Sandbox Pool, or null when it has none. It is separate from `plan`: a plan gives credit and features, never a pool and never a disk. Left out for an API key limited to one Cube, which sees only the plan's identity.",
+            "nullable": true
+          },
           "tier": {
+            "description": "The plan slug. Null for a space with no plan once the Sandbox Pool has launched.",
+            "nullable": true,
             "type": "string"
           }
         },
@@ -1735,7 +2173,7 @@
       "name": "Krova Cloud Support",
       "url": "https://krova.cloud/contact"
     },
-    "description": "Programmatic access to Krova Cloud. Authenticate with the X-API-KEY header, the same key as an Authorization: Bearer token, or an OAuth 2.0 access token. Keys are scoped per Space and inherit the permissions of the membership that created them; an OAuth token is bound to the Space its holder chose. A key can also be limited to one Cube: it then acts as its creator on that Cube only. It can list that one Cube, use the routes under it, read its own space with GET /space (without the allowance left) and use the hosted MCP endpoint, where every tool follows the same limits; any other Cube answers 404 Cube not found, and every other route (creating a Cube, imports, webhooks, backups, backup shares, templates) answers 403 with the code forbidden_cube_scoped_key. Mutating POST / PATCH / DELETE endpoints are rate-limited per Space (not per IP address) to the Space's Running Cubes limit a minute, never fewer than 10 requests per 60 seconds. Starting and stopping Cubes share one count and the other mutating endpoints have another, so a burst of one does not use up the other. Creating Cubes is limited by the plan's create limits. Over any limit the response is 429 with a Retry-After header.",
+    "description": "Programmatic access to Krova Cloud. Authenticate with the X-API-KEY header, the same key as an Authorization: Bearer token, or an OAuth 2.0 access token. Keys are scoped per Space and inherit the permissions of the membership that created them; an OAuth token is bound to the Space its holder chose. A key can also be limited to one Cube: it then acts as its creator on that Cube only. It can list that one Cube, use the routes under it (except promote, demote, convert, migrate, cancel and undo-cancel, which move money and answer 403 with the same code), read its own space with GET /space (without the allowance left or the pool) and use the hosted MCP endpoint, where every tool follows the same limits; any other Cube answers 404 Cube not found, and every other route (creating a Cube, imports, webhooks, backups, backup shares, templates) answers 403 with the code forbidden_cube_scoped_key. Mutating POST / PATCH / DELETE endpoints are rate-limited per Space (not per IP address) to the Space's Running Cubes limit a minute, never fewer than 10 requests per 60 seconds. Starting and stopping Cubes share one count and the other mutating endpoints have another, so a burst of one does not use up the other. Creating Cubes is limited by the plan's create limits. Over any limit the response is 429 with a Retry-After header.",
     "termsOfService": "https://krova.cloud/terms",
     "title": "Krova Cloud API",
     "version": "1.0.0",
@@ -1929,28 +2367,45 @@
               "application/json": {
                 "schema": {
                   "example": {
-                    "currency": "USD",
-                    "note": "Tier multiplier is applied to all rates. Running Cubes pay vCPU + RAM + disk per hour; stopped Cubes pay only diskGbPerHour × diskLimitGb × tierMultiplier per hour (vCPU + RAM are not charged while stopped). Every allocated GB of RAM and disk is billed — Krova Cloud sells 1:1 with host resources and does not oversell RAM or disk.",
-                    "plans": [
+                    "cubeSizes": [
                       {
-                        "includedUsageUsdPerMonth": 0,
-                        "limits": {
-                          "autoSnapshotCadenceHours": null,
-                          "maxConcurrentCubes": 2,
-                          "maxDiskGb": 100,
-                          "maxManualSnapshotsPerCube": 0,
-                          "maxRamMb": 2048,
-                          "maxVcpus": 1
-                        },
-                        "name": "Free",
-                        "priceUsdPerMonth": 0,
-                        "slug": "cube_free"
+                        "diskGb": 20,
+                        "monthlyPriceUsd": 3,
+                        "ramGb": 1,
+                        "vcpu": 1
                       },
+                      {
+                        "diskGb": 40,
+                        "monthlyPriceUsd": 6,
+                        "ramGb": 2,
+                        "vcpu": 1
+                      },
+                      {
+                        "diskGb": 80,
+                        "monthlyPriceUsd": 12,
+                        "ramGb": 4,
+                        "vcpu": 2
+                      },
+                      {
+                        "diskGb": 100,
+                        "monthlyPriceUsd": 21,
+                        "ramGb": 8,
+                        "vcpu": 4
+                      },
+                      {
+                        "diskGb": 100,
+                        "monthlyPriceUsd": 35,
+                        "ramGb": 16,
+                        "vcpu": 8
+                      }
+                    ],
+                    "currency": "USD",
+                    "note": "rates and tiers are the hourly prices of Cubes with billing legacy, which exist only in spaces that were already billing by the hour; the tier multiplier is applied to all of them. A Cube with billing pool is a Sandbox Cube: it has no price of its own and draws on the space's Sandbox Pool, which is bought monthly by vCPU and GB of disk, with RAM fixed at the ramGbPerVcpu in pool (see pool.rates and pool.menu). A Cube with billing monthly has a flat monthly price in one of the five sizes in cubeSizes. A plan gives credit and features, never a pool. Every price is in US dollars.",
+                    "plans": [
                       {
                         "includedUsageUsdPerMonth": 6,
                         "limits": {
                           "autoSnapshotCadenceHours": 24,
-                          "maxConcurrentCubes": 5,
                           "maxDiskGb": 100,
                           "maxManualSnapshotsPerCube": 5,
                           "maxRamMb": 4096,
@@ -1964,7 +2419,6 @@
                         "includedUsageUsdPerMonth": 11,
                         "limits": {
                           "autoSnapshotCadenceHours": 12,
-                          "maxConcurrentCubes": 30,
                           "maxDiskGb": 100,
                           "maxManualSnapshotsPerCube": 15,
                           "maxRamMb": 8192,
@@ -1978,7 +2432,6 @@
                         "includedUsageUsdPerMonth": 39,
                         "limits": {
                           "autoSnapshotCadenceHours": 6,
-                          "maxConcurrentCubes": 150,
                           "maxDiskGb": 100,
                           "maxManualSnapshotsPerCube": 30,
                           "maxRamMb": 16384,
@@ -1992,7 +2445,6 @@
                         "includedUsageUsdPerMonth": 138,
                         "limits": {
                           "autoSnapshotCadenceHours": 6,
-                          "maxConcurrentCubes": 500,
                           "maxDiskGb": 100,
                           "maxManualSnapshotsPerCube": 100,
                           "maxRamMb": 32768,
@@ -2003,6 +2455,97 @@
                         "slug": "cube_fleet"
                       }
                     ],
+                    "pool": {
+                      "bounds": {
+                        "diskGb": {
+                          "max": 400,
+                          "min": 40
+                        },
+                        "vcpu": {
+                          "max": 100,
+                          "min": 2
+                        }
+                      },
+                      "menu": [
+                        {
+                          "diskGb": 40,
+                          "monthlyPriceUsd": 13,
+                          "perCubeMax": {
+                            "diskGb": 40,
+                            "ramGb": 4,
+                            "vcpu": 2
+                          },
+                          "ramGb": 4,
+                          "vcpu": 2
+                        },
+                        {
+                          "diskGb": 80,
+                          "monthlyPriceUsd": 26,
+                          "perCubeMax": {
+                            "diskGb": 60,
+                            "ramGb": 8,
+                            "vcpu": 4
+                          },
+                          "ramGb": 8,
+                          "vcpu": 4
+                        },
+                        {
+                          "diskGb": 160,
+                          "monthlyPriceUsd": 52,
+                          "perCubeMax": {
+                            "diskGb": 60,
+                            "ramGb": 16,
+                            "vcpu": 8
+                          },
+                          "ramGb": 16,
+                          "vcpu": 8
+                        },
+                        {
+                          "diskGb": 320,
+                          "monthlyPriceUsd": 104,
+                          "perCubeMax": {
+                            "diskGb": 60,
+                            "ramGb": 32,
+                            "vcpu": 16
+                          },
+                          "ramGb": 32,
+                          "vcpu": 16
+                        },
+                        {
+                          "diskGb": 400,
+                          "monthlyPriceUsd": 196,
+                          "perCubeMax": {
+                            "diskGb": 60,
+                            "ramGb": 32,
+                            "vcpu": 16
+                          },
+                          "ramGb": 64,
+                          "vcpu": 32
+                        },
+                        {
+                          "diskGb": 400,
+                          "monthlyPriceUsd": 372,
+                          "perCubeMax": {
+                            "diskGb": 60,
+                            "ramGb": 32,
+                            "vcpu": 16
+                          },
+                          "ramGb": 128,
+                          "vcpu": 64
+                        }
+                      ],
+                      "perCubeMaxCap": {
+                        "diskGb": 60,
+                        "ramGb": 32,
+                        "vcpu": 16
+                      },
+                      "ramGbPerVcpu": 2,
+                      "rates": {
+                        "diskGbPerMonth": 0.05,
+                        "ramGbPerMonth": 2.2,
+                        "vcpuPerMonth": 1.1
+                      }
+                    },
                     "rates": {
                       "diskGbPerHour": 0.00006,
                       "ramGbPerHour": 0.0026,
@@ -2036,6 +2579,13 @@
                     ]
                   },
                   "properties": {
+                    "cubeSizes": {
+                      "description": "The five sizes a Cube with `billing: monthly` comes in, with the flat monthly price of each. Empty until Cubes are sold this way.",
+                      "items": {
+                        "$ref": "#/components/schemas/CubeSizeClass"
+                      },
+                      "type": "array"
+                    },
                     "currency": {
                       "type": "string"
                     },
@@ -2043,11 +2593,20 @@
                       "type": "string"
                     },
                     "plans": {
-                      "description": "The Cube plans. A plan sets limits and a usage credit, and doesn't include any servers. Free has no plan fee and a one-time $5 welcome credit. Lite, Hobby, Scale and Fleet add a usage credit each month. Maximum disk is 100 GB per Cube on every plan; ask support to raise it for a space. The Free plan has no snapshots and doesn't keep backups of deleted Cubes. Cubes are billed by the second, with a 60-second minimum each time a Cube starts. Empty until the plans are available. The `tiers` above are unchanged.",
+                      "description": "The paid plans: Lite, Hobby, Scale and Fleet. A plan gives credit and features (snapshots and kept backups of deleted Cubes), never a pool and never a disk, and a space needs one to create or buy anything. The credit resets each month and unused credit is lost. Maximum disk is 100 GB per Cube on every plan; ask support to raise it for a space. Empty until the plans are available. The `tiers` above are the hourly volume tiers of `legacy` Cubes.",
                       "items": {
                         "$ref": "#/components/schemas/PricingPlan"
                       },
                       "type": "array"
+                    },
+                    "pool": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/PricingPool"
+                        }
+                      ],
+                      "description": "What a Sandbox Pool costs and how big it can be. Null until the pool is available.",
+                      "nullable": true
                     },
                     "rates": {
                       "properties": {
@@ -2080,6 +2639,8 @@
                     "rates",
                     "tiers",
                     "plans",
+                    "pool",
+                    "cubeSizes",
                     "note"
                   ],
                   "type": "object"
@@ -2090,7 +2651,7 @@
           }
         },
         "security": [],
-        "summary": "Per-resource hourly rates and volume pricing tiers",
+        "summary": "Hourly rates and volume tiers, the plans, the Sandbox Pool prices and the Cube sizes",
         "tags": [
           "Public"
         ]
@@ -2130,7 +2691,7 @@
     },
     "/space": {
       "get": {
-        "description": "Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug; `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, and `includedUsageRemainingUsd` is always null for it.",
+        "description": "Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug (null for a space with no plan, once the Sandbox Pool has launched); `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. `pool` is the space's Sandbox Pool (null when it has none), separate from `plan`: a plan gives credit and features, never a pool. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, `includedUsageRemainingUsd` is always null for it, and `pool` is left out.",
         "responses": {
           "200": {
             "content": {
@@ -2211,7 +2772,7 @@
     },
     "/spaces/{spaceId}/backup-shares/{shareId}/accept": {
       "post": {
-        "description": "Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice or no credit).",
+        "description": "Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, no credit, or, for a space with a Sandbox Pool, `code: \"destination_pool_full\"`: the copy would not fit in the pool's disk, so free disk or raise the pool first). A kept backup counts against the pool's disk.",
         "parameters": [
           {
             "in": "path",
@@ -2260,7 +2821,14 @@
             "description": "The request is no longer pending, has expired, or this space already has a copy"
           },
           "422": {
-            "description": "This space cannot take the copy right now"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "This space cannot take the copy right now. Match on `code`: destination_unactivated, destination_unverified, destination_abuse_hold, destination_backups_not_included, destination_unfunded, or destination_pool_full (the copy would not fit in the space's Sandbox Pool disk)."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -2787,6 +3355,14 @@
                     "description": "Keep a backup of the Cube when Krova deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Defaults to true. Backups are billed by stored size.",
                     "type": "boolean"
                   },
+                  "billing": {
+                    "description": "Optional. \"pool\" creates a Sandbox Cube in the space's Sandbox Pool. \"monthly\" creates a Cube with a flat monthly price, and its size must be one of the five sizes in GET /pricing cubeSizes (any other size is a 422 that lists them) and needs the `billing.manage` permission as well as `cube.create`, because it charges the space. Left out, the space decides: a space that was already billing by the hour keeps creating \"legacy\" Cubes, a space with an active pool creates \"pool\" Cubes, a space with a paid plan and no pool gets 409 no_pool, and a space with no paid plan gets 409 no_plan.",
+                    "enum": [
+                      "pool",
+                      "monthly"
+                    ],
+                    "type": "string"
+                  },
                   "deleteAfter": {
                     "description": "Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). On a PATCH, the new deadline is that many minutes from the moment of the request; it is not added to the old one. null removes the deadline. The response returns the deadline as deleteAt.",
                     "maximum": 43200,
@@ -2916,7 +3492,7 @@
                 }
               }
             },
-            "description": "You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube), a plan limit or a safety check refused it, or, with `snapshotId`, the source Cube is suspended."
+            "description": "You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube; with `billing: \"monthly\"`: `billing.manage` as well, because the create charges the space), a plan limit or a safety check refused it, or, with `snapshotId`, the source Cube is suspended."
           },
           "404": {
             "content": {
@@ -2928,15 +3504,32 @@
             },
             "description": "With `snapshotId`: the snapshot is not in this space, or its Cube can't be found."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingError"
+                }
+              }
+            },
+            "description": "The space's billing state refuses the create. Match on `code`, never on the status or the message. no_plan: the space has no paid plan, so nothing can be created or bought. no_pool: the space has a paid plan and no pool, so a Sandbox Cube can't be created (create it with `billing: monthly`, or set a pool first). pool_full: the pool has no room for this Cube, and fields beside `code` name the short resource and what adding it costs. capacity_full: the fleet has no room to sell. All five codes: pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds."
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CubeSizeError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The Cube can't be created: with `snapshotId`, the snapshot is not `complete`; on any create, the space has insufficient credits (the body carries `required` and `available`) or no host has room."
+            "description": "The Cube can't be created: with `snapshotId`, the snapshot is not `complete`; on any create, the space has insufficient credits (the body carries `required` and `available`) or no host has room; with `billing: monthly`, the size is not one of the five sizes (the body carries `code: invalid_cube_size` and lists them in `classes`)."
           },
           "429": {
             "content": {
@@ -3425,7 +4018,7 @@
     },
     "/spaces/{spaceId}/cubes/{cubeId}": {
       "delete": {
-        "description": "Queues the deletion of the Cube and its disk. The Cube moves to `stopping` at once and is removed by a background job. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The Cube is looked up before the `Idempotency-Key` is, so a retry sent after the job has finished is a 404, not a replay of the first 200: treat that 404 as the delete having completed.",
+        "description": "Queues the deletion of the Cube and its disk. The Cube moves to `stopping` at once and is removed by a background job. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The Cube is looked up before the `Idempotency-Key` is, so a retry sent after the job has finished is a 404, not a replay of the first 200: treat that 404 as the delete having completed. A Cube with `billing: monthly` can't be deleted: it is canceled with `POST .../cancel` and deleted when its paid cycle ends. A Sandbox Cube (`billing: pool`) can be deleted at any time.",
         "parameters": [
           {
             "in": "path",
@@ -3537,7 +4130,7 @@
                 }
               }
             },
-            "description": "The Cube has termination protection on. Turn it off with PATCH before deleting. Power-off, wake, restart, restore, network-reset and snapshot operations are not termination and are never blocked by this."
+            "description": "The Cube has termination protection on. Turn it off with PATCH before deleting. Power-off, wake, restart, restore, network-reset and snapshot operations are not termination and are never blocked by this. A Cube billed monthly is refused with a flat body `{ \"error\": string, \"code\": \"monthly_cube_no_delete\", \"cycleEndsAt\": string | null }`: cancel it with `POST .../cancel` instead."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
@@ -3728,6 +4321,431 @@
           }
         },
         "summary": "Update a Cube (rename, termination protection, idle auto-stop, sandbox options)",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/cancel": {
+      "post": {
+        "description": "Ends a monthly Cube at the end of the month it already paid for. Nothing is charged or refunded: the Cube keeps running to its cycle end and is then deleted, and it is not renewed. Body `{ \"keepBackup\": boolean }` (default `false`): when true, a backup of the Cube's disk is kept at deletion, unless the plan keeps no backups of deleted Cubes (422 `backup_not_available`). Undo it with `POST .../undo-cancel` any time before the cycle end. Needs `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The response also carries `cancelAt` (the cycle end, ISO 8601) and `keepBackup`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "keepBackup": {
+                    "default": false,
+                    "description": "Keep a backup of the Cube's disk when it is deleted at the end of the month. Refused with 422 `backup_not_available` when the plan keeps no backups of deleted Cubes.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cancelAt": {
+                      "description": "When the Cube is deleted: the end of the month it already paid for.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "cube": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Cube"
+                        }
+                      ],
+                      "description": "The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`.",
+                      "nullable": true
+                    },
+                    "keepBackup": {
+                      "description": "Whether a backup of the Cube's disk is kept at deletion.",
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "cancelAt",
+                    "keepBackup",
+                    "cube"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cancel scheduled"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The Cube is already set to cancel (`code: \"already_cancelled\"`), is being deleted (`code: \"already_deleting\"`), or has termination protection on (`code: \"termination_protected\"`): turn the protection off first."
+          },
+          "422": {
+            "description": "Only a monthly Cube can be canceled (`code: \"not_monthly\"`), or the plan keeps no backups of deleted Cubes (`code: \"backup_not_available\"`)."
+          }
+        },
+        "summary": "Cancel a monthly Cube at the end of its month",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/convert": {
+      "post": {
+        "description": "Moves a Cube with `billing: legacy` into the pool: one final hourly charge to the second, then no further charge. It is refused if the Cube is over the largest Sandbox Cube or the pool has no room, and the message names the dimension. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "billing": "pool",
+                    "cubeId": "p3k8w1x7ma9s2dhq4vnz6tbe"
+                  },
+                  "properties": {
+                    "billing": {
+                      "enum": [
+                        "pool"
+                      ],
+                      "type": "string"
+                    },
+                    "cubeId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cubeId",
+                    "billing"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Cube, now billed from the pool"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Convert a legacy Cube to a Sandbox Cube",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/cubes/{cubeId}/demote": {
+      "delete": {
+        "description": "Clears a demote asked for earlier, any time before the cycle ends. Asking when none is pending is a no-op (`cleared` is false). Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "cleared": true,
+                    "cubeId": "p3k8w1x7ma9s2dhq4vnz6tbe"
+                  },
+                  "properties": {
+                    "cleared": {
+                      "description": "False when no demote was pending.",
+                      "type": "boolean"
+                    },
+                    "cubeId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cubeId",
+                    "cleared"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The demote is cleared"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Undo a Cube's scheduled demote",
+        "tags": [
+          "Cubes"
+        ]
+      },
+      "post": {
+        "description": "Asks for a Cube with `billing: monthly` to move into the pool when its paid cycle ends, with no refund. It is refused now if the Cube is over the largest Sandbox Cube (see `perCubeMaxCap` in GET /pricing) or the pool has no room, and the message names the dimension. It is checked again at the end of the cycle: if the pool has no room then, the Cube stays a Cube and renews. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "cubeId": "p3k8w1x7ma9s2dhq4vnz6tbe",
+                    "demoteAt": "2026-02-15T00:00:00Z"
+                  },
+                  "properties": {
+                    "cubeId": {
+                      "type": "string"
+                    },
+                    "demoteAt": {
+                      "description": "When the Cube moves into the pool: the cycle end.",
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cubeId",
+                    "demoteAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The demote is scheduled"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Convert a Cube to a Sandbox Cube at the end of its cycle",
         "tags": [
           "Cubes"
         ]
@@ -4466,6 +5484,133 @@
         ]
       }
     },
+    "/spaces/{spaceId}/cubes/{cubeId}/migrate": {
+      "post": {
+        "description": "Moves a Cube with `billing: legacy` to `billing: monthly` at its exact size: one final hourly charge to the second, then a flat monthly price of `floor(hourly x 730 x multiplier)` at that size charged now, so an always-on Cube costs the same or less. A Cube over 100 GB of disk keeps its disk. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "billing": "monthly",
+                    "cubeId": "p3k8w1x7ma9s2dhq4vnz6tbe",
+                    "cycleEndsAt": "2026-02-15T00:00:00Z",
+                    "cycleStartedAt": "2026-01-15T00:00:00Z",
+                    "monthlyPriceUsd": "12.0000"
+                  },
+                  "properties": {
+                    "billing": {
+                      "enum": [
+                        "monthly"
+                      ],
+                      "type": "string"
+                    },
+                    "cubeId": {
+                      "type": "string"
+                    },
+                    "cycleEndsAt": {
+                      "description": "When the paid month ends and the next charge is taken.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "cycleStartedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "monthlyPriceUsd": {
+                      "description": "The flat monthly price in US dollars as a decimal string, e.g. `12.0000`.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cubeId",
+                    "billing",
+                    "monthlyPriceUsd",
+                    "cycleStartedAt",
+                    "cycleEndsAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Cube, now billed monthly"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Move a legacy Cube to monthly billing",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
     "/spaces/{spaceId}/cubes/{cubeId}/pause": {
       "post": {
         "description": "Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: \"cube_paused\"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.",
@@ -4975,9 +6120,136 @@
         ]
       }
     },
+    "/spaces/{spaceId}/cubes/{cubeId}/promote": {
+      "post": {
+        "description": "Moves a Cube with `billing: pool` out of the pool to `billing: monthly`: it leaves the pool at once, the full monthly price of its size is charged now (plan credit first, then the balance, then the saved card for a shortfall) and a new cycle starts. It is refused while the Cube has an auto-delete option set (`deleteAfter`, `deleteWhenStopped` or `idleAction: delete`); the message names the option. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "billing": "monthly",
+                    "cubeId": "p3k8w1x7ma9s2dhq4vnz6tbe",
+                    "cycleEndsAt": "2026-02-15T00:00:00Z",
+                    "cycleStartedAt": "2026-01-15T00:00:00Z",
+                    "monthlyPriceUsd": "12.0000"
+                  },
+                  "properties": {
+                    "billing": {
+                      "enum": [
+                        "monthly"
+                      ],
+                      "type": "string"
+                    },
+                    "cubeId": {
+                      "type": "string"
+                    },
+                    "cycleEndsAt": {
+                      "description": "When the paid month ends and the next charge is taken.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "cycleStartedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "monthlyPriceUsd": {
+                      "description": "The flat monthly price in US dollars as a decimal string, e.g. `12.0000`.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cubeId",
+                    "billing",
+                    "monthlyPriceUsd",
+                    "cycleStartedAt",
+                    "cycleEndsAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Cube, now billed monthly"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`."
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Convert a Sandbox Cube to a Cube",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
     "/spaces/{spaceId}/cubes/{cubeId}/resize": {
       "post": {
-        "description": "Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, your plan's per-Cube size limit (including any override on your space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: \"insufficient_host_capacity\"` and the `dimension` that ran out.",
+        "description": "Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, your plan's per-Cube size limit (including any override on your space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: \"insufficient_host_capacity\"` and the `dimension` that ran out. A resize of a monthly Cube to a bigger size charges the price difference at once, so it also needs `billing.manage` and is refused with 403 for a key limited to one Cube; it is refused with 409 `capacity_full` when the fleet has no room to sell the growth, and nothing is charged.",
         "parameters": [
           {
             "in": "path",
@@ -5180,7 +6452,29 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "A resize is already queued for this Cube, or a transfer is in progress"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A resize is already queued for this Cube, or a transfer is in progress. For a Cube billed monthly, `code` is `cycle_ended` when its paid cycle has ended and is waiting to renew: a resize up is refused until the renewal runs, so wait for it, then resize; a Cube already stopped for a missed renewal does not renew until the renewal is paid, so add credit to pay it first (the message says which). A resize down is still accepted. The billing codes of create (no_plan, no_pool, pool_full, capacity_full) can also come back. Match on `code`."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
@@ -5462,7 +6756,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The Cube is not paused (`code: \"not_paused\"`) or is already being resumed (`code: \"resume_in_progress\"`)."
+            "description": "The Cube is not paused (`code: \"not_paused\"`) or is already being resumed (`code: \"resume_in_progress\"`), or it is a monthly Cube stopped for an unpaid renewal (`code: \"monthly_cube_unpaid\"`)."
           },
           "422": {
             "description": "The space does not have enough credits to run it."
@@ -6147,6 +7441,88 @@
         ]
       }
     },
+    "/spaces/{spaceId}/cubes/{cubeId}/undo-cancel": {
+      "post": {
+        "description": "Takes back a scheduled cancel, so the monthly Cube renews at its cycle end. Possible until the Cube is claimed for deletion at the cycle end. Needs `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The response also carries `renewsAt` (the cycle end, ISO 8601).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cubeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cube": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Cube"
+                        }
+                      ],
+                      "description": "The Cube as `GET` returns it. `null` only when the change was queued but the Cube could not be read back a moment later; the change is not undone, so read it with `GET`.",
+                      "nullable": true
+                    },
+                    "renewsAt": {
+                      "description": "When the Cube renews: the end of its current month.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "renewsAt",
+                    "cube"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cancel undone"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The Cube is not set to cancel (`code: \"not_cancelled\"`), or is already being deleted (`code: \"already_deleting\"`)."
+          },
+          "422": {
+            "description": "Only a monthly Cube has a cancel to undo (`code: \"not_monthly\"`)."
+          }
+        },
+        "summary": "Undo a scheduled cancel of a monthly Cube",
+        "tags": [
+          "Cubes"
+        ]
+      }
+    },
     "/spaces/{spaceId}/cubes/{cubeId}/wake": {
       "post": {
         "description": "Queues a start: the Cube cold-boots. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end.",
@@ -6210,6 +7586,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "A monthly Cube stopped for an unpaid renewal is not started by hand (`code: \"monthly_cube_unpaid\"`): it starts again when the missed month is paid. A start that would put the space over its Sandbox Pool or the fleet is refused with a `code` of `pool_full`, `capacity_full`, `no_pool`, `no_plan` or `stopped_limit`, as on create."
+          },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
           },
@@ -6220,6 +7599,1253 @@
         "summary": "Start a stopped Cube",
         "tags": [
           "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/pool": {
+      "get": {
+        "description": "The space's billing `state` (`exempt`, `no_plan`, `no_pool` or `active`) and its pool: the size (RAM is derived at exactly 2 GB per vCPU), the monthly price in US dollars, the period it renews in and any change scheduled for the end of the period. `pool` is null when the space has none. A plan gives credit and features, never a pool. Needs `billing.view`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pool": {
+                      "additionalProperties": false,
+                      "nullable": true,
+                      "properties": {
+                        "currentPeriodEnd": {
+                          "example": "2026-02-15T00:00:00Z",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currentPeriodStart": {
+                          "example": "2026-01-15T00:00:00Z",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "monthlyPriceUsd": {
+                          "example": 13,
+                          "type": "number"
+                        },
+                        "pendingChange": {
+                          "additionalProperties": false,
+                          "nullable": true,
+                          "properties": {
+                            "diskGb": {
+                              "example": 40,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "ramGb": {
+                              "example": 4,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "vcpu": {
+                              "example": 2,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "vcpu",
+                            "ramGb",
+                            "diskGb"
+                          ],
+                          "type": "object"
+                        },
+                        "perCubeMax": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "diskGb": {
+                              "example": 40,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "ramGb": {
+                              "example": 4,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "vcpu": {
+                              "example": 2,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "vcpu",
+                            "ramGb",
+                            "diskGb"
+                          ],
+                          "type": "object"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb",
+                        "monthlyPriceUsd",
+                        "currentPeriodStart",
+                        "currentPeriodEnd",
+                        "pendingChange",
+                        "perCubeMax"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "enum": [
+                        "exempt",
+                        "no_plan",
+                        "no_pool",
+                        "active"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "pool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The pool and the space's billing state"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The space does not exist (`space_not_found`), or the pools have not launched (`pool_not_available`)."
+          }
+        },
+        "summary": "Get the space's Sandbox Pool",
+        "tags": [
+          "Pool"
+        ]
+      },
+      "put": {
+        "description": "Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `requestId` makes an increase idempotent: the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. Needs the `billing.manage` permission, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The pool size to set.",
+                "example": {
+                  "diskGb": 40,
+                  "vcpu": 2
+                },
+                "properties": {
+                  "diskGb": {
+                    "example": 40,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "requestId": {
+                    "maxLength": 64,
+                    "minLength": 8,
+                    "type": "string"
+                  },
+                  "vcpu": {
+                    "example": 2,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vcpu",
+                  "diskGb"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "chargedUsd": {
+                      "example": 13,
+                      "type": "number"
+                    },
+                    "effectiveAt": {
+                      "example": "2026-02-15T00:00:00Z",
+                      "type": "string"
+                    },
+                    "fromCardUsd": {
+                      "example": 0,
+                      "type": "number"
+                    },
+                    "fromPlanCreditUsd": {
+                      "example": 13,
+                      "type": "number"
+                    },
+                    "fromWalletUsd": {
+                      "example": 0,
+                      "type": "number"
+                    },
+                    "kind": {
+                      "enum": [
+                        "decrease",
+                        "cancel"
+                      ],
+                      "type": "string"
+                    },
+                    "pool": {
+                      "additionalProperties": false,
+                      "nullable": true,
+                      "properties": {
+                        "currentPeriodEnd": {
+                          "example": "2026-02-15T00:00:00Z",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currentPeriodStart": {
+                          "example": "2026-01-15T00:00:00Z",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "monthlyPriceUsd": {
+                          "example": 13,
+                          "type": "number"
+                        },
+                        "pendingChange": {
+                          "additionalProperties": false,
+                          "nullable": true,
+                          "properties": {
+                            "diskGb": {
+                              "example": 40,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "ramGb": {
+                              "example": 4,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "vcpu": {
+                              "example": 2,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "vcpu",
+                            "ramGb",
+                            "diskGb"
+                          ],
+                          "type": "object"
+                        },
+                        "perCubeMax": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "diskGb": {
+                              "example": 40,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "ramGb": {
+                              "example": 4,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "vcpu": {
+                              "example": 2,
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "vcpu",
+                            "ramGb",
+                            "diskGb"
+                          ],
+                          "type": "object"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb",
+                        "monthlyPriceUsd",
+                        "currentPeriodStart",
+                        "currentPeriodEnd",
+                        "pendingChange",
+                        "perCubeMax"
+                      ],
+                      "type": "object"
+                    },
+                    "status": {
+                      "enum": [
+                        "purchased",
+                        "increased",
+                        "scheduled",
+                        "unchanged"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The pool after the change. `status` is purchased or increased (charged now, the part each source paid is in `fromPlanCreditUsd`, `fromWalletUsd` and `fromCardUsd`), scheduled (a decrease or a cancel for the end of the period, `effectiveAt`) or unchanged."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The shortfall could not be charged: no saved card (`no_card`), the card was declined (`card_declined`) or needs the customer to act (`requires_action`). Nothing was changed."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The space does not exist (`space_not_found`), or the pools have not launched (`pool_not_available`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused. pool_in_use: a decrease while the space's Sandbox Cubes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The size is not valid (`invalid_size`): whole vCPU and GB within the bounds in GET /pricing, or 0 and 0 to cancel."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Set the space's Sandbox Pool",
+        "tags": [
+          "Pool"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/pool/menu": {
+      "get": {
+        "description": "The fixed sizes offered as a shortcut, each with its monthly price in US dollars and the largest Sandbox Cube it allows, and the bounds a custom size must stay within. Billing is still per resource: a custom size within the bounds costs the same per resource. Needs `billing.view`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "bounds": {
+                      "diskGb": {
+                        "max": 400,
+                        "min": 40
+                      },
+                      "vcpu": {
+                        "max": 100,
+                        "min": 2
+                      }
+                    },
+                    "menu": [
+                      {
+                        "diskGb": 40,
+                        "monthlyPriceUsd": 13,
+                        "perCubeMax": {
+                          "diskGb": 40,
+                          "ramGb": 4,
+                          "vcpu": 2
+                        },
+                        "ramGb": 4,
+                        "vcpu": 2
+                      }
+                    ],
+                    "ramGbPerVcpu": 2
+                  },
+                  "properties": {
+                    "bounds": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "diskGb": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "max": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "min": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "min",
+                            "max"
+                          ],
+                          "type": "object"
+                        },
+                        "vcpu": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "max": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "min": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "min",
+                            "max"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "diskGb"
+                      ],
+                      "type": "object"
+                    },
+                    "menu": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "diskGb": {
+                            "example": 40,
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "monthlyPriceUsd": {
+                            "example": 13,
+                            "type": "number"
+                          },
+                          "perCubeMax": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "diskGb": {
+                                "example": 40,
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "ramGb": {
+                                "example": 4,
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "vcpu": {
+                                "example": 2,
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "vcpu",
+                              "ramGb",
+                              "diskGb"
+                            ],
+                            "type": "object"
+                          },
+                          "ramGb": {
+                            "example": 4,
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "vcpu": {
+                            "example": 2,
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "vcpu",
+                          "ramGb",
+                          "diskGb",
+                          "monthlyPriceUsd",
+                          "perCubeMax"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ramGbPerVcpu": {
+                      "example": 2,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "menu",
+                    "bounds",
+                    "ramGbPerVcpu"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The menu"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The pools have not launched (`pool_not_available`)."
+          }
+        },
+        "summary": "List the fixed Sandbox Pool sizes",
+        "tags": [
+          "Pool"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/pool/preview": {
+      "post": {
+        "description": "Prices a pool size without changing anything: what kind of change it is, the monthly price of the size, what it charges now (prorated to the day for an increase), what applies at the end of the period and what the next renewal charges. A decrease that the space's usage would block is refused with the same 409 as the real change, so the refusal can be shown before the customer confirms. Needs `billing.view`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The pool size to price.",
+                "example": {
+                  "diskGb": 40,
+                  "vcpu": 2
+                },
+                "properties": {
+                  "diskGb": {
+                    "example": 40,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "vcpu": {
+                    "example": 2,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vcpu",
+                  "diskGb"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "chargeNowUsd": {
+                      "example": 13,
+                      "type": "number"
+                    },
+                    "daysLeft": {
+                      "example": 12,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "effective": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb"
+                      ],
+                      "type": "object"
+                    },
+                    "fullDifferenceUsd": {
+                      "example": 13,
+                      "type": "number"
+                    },
+                    "kind": {
+                      "enum": [
+                        "purchase",
+                        "increase",
+                        "decrease",
+                        "mixed",
+                        "cancel",
+                        "clear_pending",
+                        "unchanged"
+                      ],
+                      "type": "string"
+                    },
+                    "nextRenewalUsd": {
+                      "example": 13,
+                      "type": "number"
+                    },
+                    "pendingChange": {
+                      "additionalProperties": false,
+                      "nullable": true,
+                      "properties": {
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb"
+                      ],
+                      "type": "object"
+                    },
+                    "periodEnd": {
+                      "example": "2026-02-15T00:00:00Z",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "monthlyPriceUsd": {
+                          "example": 13,
+                          "type": "number"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb",
+                        "monthlyPriceUsd"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "target",
+                    "effective",
+                    "pendingChange",
+                    "chargeNowUsd",
+                    "fullDifferenceUsd",
+                    "nextRenewalUsd",
+                    "daysLeft",
+                    "periodEnd"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The prices"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The space does not exist (`space_not_found`), or the pools have not launched (`pool_not_available`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The change is refused. pool_in_use: a decrease while the space's Sandbox Cubes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The size is not valid (`invalid_size`)."
+          }
+        },
+        "summary": "Preview a Sandbox Pool change",
+        "tags": [
+          "Pool"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/pool/usage": {
+      "get": {
+        "description": "Used against bought for vCPU, RAM and disk (kept backups count against the disk), the running and alive Sandbox Cube counts, the stopped or paused Sandbox Cubes against the limit a customer-requested stop is refused at, and the largest single Sandbox Cube the pool allows. Needs `billing.view`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aliveCubes": {
+                      "example": 2,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "backupDiskGb": {
+                      "example": 10,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "diskGb": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "total": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "used": {
+                          "example": 1,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "total"
+                      ],
+                      "type": "object"
+                    },
+                    "perCubeMax": {
+                      "additionalProperties": false,
+                      "nullable": true,
+                      "properties": {
+                        "diskGb": {
+                          "example": 40,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "ramGb": {
+                          "example": 4,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "vcpu": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "vcpu",
+                        "ramGb",
+                        "diskGb"
+                      ],
+                      "type": "object"
+                    },
+                    "ramGb": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "total": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "used": {
+                          "example": 1,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "total"
+                      ],
+                      "type": "object"
+                    },
+                    "runningCubes": {
+                      "example": 1,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "stoppedOrPausedCubes": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "current": {
+                          "example": 1,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "example": 5,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "current",
+                        "limit"
+                      ],
+                      "type": "object"
+                    },
+                    "vcpu": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "total": {
+                          "example": 2,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "used": {
+                          "example": 1,
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "total"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "vcpu",
+                    "ramGb",
+                    "diskGb",
+                    "backupDiskGb",
+                    "runningCubes",
+                    "aliveCubes",
+                    "stoppedOrPausedCubes",
+                    "perCubeMax"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The usage"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "code": {
+                      "example": "pool_full",
+                      "type": "string"
+                    },
+                    "error": {
+                      "example": "The Sandbox Pool has no room for this Cube",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The space does not exist (`space_not_found`), or the pools have not launched (`pool_not_available`)."
+          }
+        },
+        "summary": "Get what the space's Sandbox Cubes use of its pool",
+        "tags": [
+          "Pool"
         ]
       }
     },
@@ -6689,6 +9315,10 @@
     {
       "description": "Create, list, manage Cubes",
       "name": "Cubes"
+    },
+    {
+      "description": "The Sandbox Pool: the vCPU, RAM and disk a space buys monthly for its Sandbox Cubes (Cubes with billing pool). A plan gives credit and features, never a pool.",
+      "name": "Pool"
     },
     {
       "name": "Domains"

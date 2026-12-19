@@ -1,4 +1,10 @@
-import { KrovaError, TerminationProtectedError } from "@krovacloud/sdk";
+import {
+  type BillingRefusalCode,
+  BillingRefusedError,
+  CubeScopedKeyError,
+  KrovaError,
+  TerminationProtectedError,
+} from "@krovacloud/sdk";
 
 import { ENV } from "./config.js";
 
@@ -23,6 +29,29 @@ export function hintForStatus(status: number): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * One line for each billing refusal (a 409 with one of the SDK's `BILLING_REFUSAL_CODES`). The
+ * generic 409 hint says "busy, try again", which is wrong for all of these: retrying changes
+ * nothing until the space's plan, pool or balance does.
+ */
+export const BILLING_HINTS: Record<BillingRefusalCode, string> = {
+  no_plan: "This space has no paid plan, so nothing can be created, started or bought. Choose a plan for the space, then try again.",
+  no_pool:
+    "This space has a paid plan and no Sandbox Pool. Buy one with `krova pool set --vcpu <n> --disk <gb>` (sizes: `krova pool menu`), or create a monthly Cube with `--billing monthly`.",
+  pool_full:
+    "The Sandbox Pool has no room for this. Stop or delete a Sandbox Cube, or raise the pool with `krova pool set`. `krova pool usage` shows what is used.",
+  capacity_full: "Krova has no room to sell that right now. Try a smaller size, or try again later.",
+  stopped_limit:
+    "The space already holds the most stopped Sandbox Cubes it may. Delete or start one before stopping another. `krova pool usage` shows the count.",
+  insufficient_funds: "The charge was refused and nothing was charged. Add credit or update the saved card, then try again.",
+  period_ended:
+    "The pool's paid period has ended and is waiting to renew. Wait for the renewal, then try again; if the last renewal payment failed, add credit or update the saved card first.",
+  cycle_ended:
+    "The Cube's paid month has ended and is waiting to renew. Wait for the renewal, then try again; if the last renewal payment failed, add credit or update the saved card first.",
+  cancel_pending: "This Cube is set to cancel at the end of its paid month. Run `krova cubes undo-cancel <cube>` first if you want to keep it.",
+  cube_in_error: "The Cube is in an error state, so this cannot be done. `krova cubes get <cube>` shows why.",
+};
 
 /** True when `err` (or anything in its cause chain) is a connection failure. */
 export function isNetworkError(err: unknown): boolean {
@@ -78,6 +107,10 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
   const own = (err as { hint?: unknown } | null)?.hint;
   if (typeof own === "string" && own) return own;
   if (err instanceof TerminationProtectedError) return undefined;
+  if (err instanceof BillingRefusedError) return BILLING_HINTS[err.code];
+  if (err instanceof CubeScopedKeyError) {
+    return "This API key is limited to one Cube. Use a key that is not, for billing, the pool and other Cubes.";
+  }
   if (err instanceof KrovaError) return hintForStatus(err.status);
   if (isCubeSshError(err) && isNetworkError(err)) {
     return "Could not reach the Cube over SSH. Check that it is running; a new Cube's host name can take a moment to appear.";

@@ -63,6 +63,7 @@ test('exposes all resources', () => {
 		'cube',
 		'domain',
 		'import',
+		'pool',
 		'preview',
 		'snapshot',
 		'space',
@@ -75,9 +76,14 @@ test('exposes all resources', () => {
 test('Cube resource has the expected operations', () => {
 	const ops = operationsForResource('cube').sort();
 	assert.deepEqual(ops, [
-		'create', 'delete', 'extend', 'get', 'getSsh', 'list', 'pause', 'power-off', 'resize', 'restart',
-		'resume', 'setSshPort', 'setTerminationProtection', 'update', 'wake',
+		'cancel', 'convert', 'create', 'delete', 'demote', 'extend', 'get', 'getSsh', 'list', 'migrate', 'pause',
+		'power-off', 'promote', 'resize', 'restart', 'resume', 'setSshPort', 'setTerminationProtection',
+		'undo-cancel', 'undo-demote', 'update', 'wake',
 	]);
+});
+
+test('Pool resource has the expected operations', () => {
+	assert.deepEqual(operationsForResource('pool').sort(), ['get', 'menu', 'preview', 'set', 'usage']);
 });
 
 test('Preview, Import, Space, Template and Snapshot have the expected operations', () => {

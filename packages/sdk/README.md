@@ -99,15 +99,19 @@ new KrovaClient({
 });
 ```
 
-Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.domains`, `client.snapshots`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.backupShares`, `client.webhooks`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
+Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.pool`, `client.domains`, `client.snapshots`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.backupShares`, `client.webhooks`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
 
 ### `client.getSpace()`
 
 Resolve the `Space` your API key is scoped to — so you don't have to hardcode a `spaceId`:
 
 ```ts
-const space = await krova.getSpace(); // { id, name, tier, plan, createdAt, apiKey }
+const space = await krova.getSpace(); // { id, name, tier, plan, pool, createdAt, apiKey }
 const cubes = await krova.cubes.listAll(space.id);
+
+// `tier` is null for a space with no plan once the Sandbox Pool has launched, and `pool`
+// is null with none. `pool` is left out for an API key limited to one Cube.
+if (space.pool) console.log(`${space.pool.vcpu} vCPU, ${space.pool.diskGb} GB of pool disk`);
 
 // When does this key stop working? null = never. `apiKey` itself is null for an OAuth
 // token, and missing on an older server, so treat missing as unknown.
@@ -135,7 +139,9 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `setSandbox` | `(spaceId, cubeId, on: boolean)` | the updated `Cube`. `true` sets a 24-hour deadline from now and turns automatic snapshots and the backup kept on delete off, so sending it again moves the deadline. `false` makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on |
 | `setLabels` | `(spaceId, cubeId, labels: Record<string, string>)` | the updated `Cube`. Replaces all labels (up to 32); `{}` clears them |
 | `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. `opts.idempotencyKey` makes retries safe |
-| `delete` | `(spaceId, cubeId, opts?)` | enqueues deletion and resolves to `{ success, cube }`. `opts.idempotencyKey` makes retries safe |
+| `delete` | `(spaceId, cubeId, opts?)` | enqueues deletion and resolves to `{ success, cube }`. `opts.idempotencyKey` makes retries safe. A `monthly` Cube cannot be deleted (`409` `monthly_cube_no_delete`): use `cancel` |
+| `cancel` / `undoCancel` | `(spaceId, cubeId, opts?: { keepBackup?, idempotencyKey? })` / `(spaceId, cubeId, opts?)` | cancel a `monthly` Cube at the end of its paid month (it is deleted then), and take that back. Resolve to `{ cancelAt, keepBackup, cube }` and `{ renewsAt, cube }` |
+| `promote` / `demote` / `undoDemote` / `convert` / `migrate` | `(spaceId, cubeId, opts?)` | move a Cube between billing rails: Sandbox to monthly (charged now), monthly to Sandbox at the cycle end, clear that, legacy to Sandbox, legacy to monthly (charged now). See "Sandbox Pool and monthly Cubes" |
 | `powerOff` | `(spaceId, cubeId, opts?: { force?, idempotencyKey? })` | enqueues a power-off and resolves to `{ success, cube }`. `force: true` kills the Cube's process at once instead of waiting about 30 seconds for the guest to unmount its disk, so the next start may run a filesystem check; it is refused with `409` while a power-off is already queued or running |
 | `wake` | `(spaceId, cubeId, opts?)` | enqueues a start and resolves to `{ success, cube }`; a paused Cube is refused with `409` (use `resume`). `opts.idempotencyKey` makes retries safe |
 | `restart` | `(spaceId, cubeId, opts?)` | enqueues a cold restart and resolves to `{ success, jobId, cube }`. `opts.idempotencyKey` makes retries safe |
@@ -215,7 +221,11 @@ import type { Cube } from "@krovacloud/sdk";
 //   state: "pending" | "booting" | "running" | "stopped" | "paused" | "stopping" | "resizing" | "error" | "deleted";
 //   publicIpv4: string | null;
 //   resources: { vcpu: number; ramGb: number; diskGb: number };
-//   image: string; costPerHour: number;
+//   image: string;
+//   billing: "pool" | "monthly" | "legacy"; // which rail pays for the Cube (see "Sandbox Pool and monthly Cubes")
+//   monthlyPriceUsd: number | null;       // the flat monthly price; null unless billing is "monthly"
+//   paidThrough: string | null;           // end of the paid month, also the next charge; null unless "monthly"
+//   cancelAtCycleEnd: boolean;            // true after cubes.cancel, until the cycle ends or cubes.undoCancel
 //   sshUser: string;                      // "ubuntu" | "debian" | "root" (see client.cubes.ssh)
 //   terminationProtection: boolean;
 //   terminationProtectionChangedAt: string | null;
@@ -235,6 +245,50 @@ import type { Cube } from "@krovacloud/sdk";
 // }
 ```
 
+### Sandbox Pool and monthly Cubes
+
+A Cube is paid for in one of three ways, and `cube.billing` says which: `pool` is a Sandbox Cube drawn from the space's Sandbox Pool (vCPU and GB of disk bought for the whole space, RAM fixed at 2 GB per vCPU, no price of its own), `monthly` is a Cube with a flat monthly price, and `legacy` is the per-second hourly Cube that only spaces already billing by the hour still have. A plan gives credit and features, never a pool. This is not the `sandbox` field, which means the Cube deletes itself.
+
+⛔ BREAKING in 0.9.0: after the Sandbox Pool launches the API drops `costPerHour` from every Cube and `maxConcurrentCubes` from every plan, so the `Cube` type no longer has `costPerHour` and `PricingPlan.limits` no longer has `maxConcurrentCubes` (before the launch the API still sends both, as extra fields the types do not declare). `Space.tier` is `string | null`: it is `null` for a space with no plan. `Cube` now always has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`. Before the launch a `billing` value on create is refused with `400` `billing_not_available`, and the pool routes answer `404` `pool_not_available`.
+
+```ts
+// Create a Sandbox Cube, or a monthly Cube at one of the five sizes in pricing.cubeSizes.
+await krova.cubes.create(spaceId, { name: "ci", image: "ubuntu-24.04", sshPublicKey, resources: { vcpu: 2, ramGb: 4, diskGb: 40 }, billing: "pool" });
+
+// The pool: read it, price a size, buy or resize it, see what is used. Needs billing.view (set needs billing.manage).
+const { state, pool } = await krova.pool.get(spaceId);   // state: "exempt" | "no_plan" | "no_pool" | "active"; pool is null with none
+const menu = await krova.pool.menu(spaceId);             // the fixed sizes with their price, and the bounds of a custom size
+const preview = await krova.pool.preview(spaceId, { vcpu: 4, diskGb: 80 }); // chargeNowUsd, nextRenewalUsd, ... changes nothing
+const result = await krova.pool.set(spaceId, { vcpu: 4, diskGb: 80 }, { idempotencyKey: "pool-1" }); // MOVES MONEY
+await krova.pool.set(spaceId, { vcpu: 0, diskGb: 0 });   // cancels the pool at the end of the period; nothing is deleted
+const usage = await krova.pool.usage(spaceId);           // used against bought, the Cube counts and the stopped-Cube limit
+
+// A monthly Cube cannot be deleted: cancel it, and it is deleted when its paid month ends.
+await krova.cubes.cancel(spaceId, cubeId, { keepBackup: true }); // { cancelAt, keepBackup, cube }
+await krova.cubes.undoCancel(spaceId, cubeId);                   // { renewsAt, cube }
+
+// Move a Cube between the three rails. Each needs cube.manage and billing.manage.
+await krova.cubes.promote(spaceId, cubeId);   // Sandbox to monthly: the full monthly price is charged now
+await krova.cubes.demote(spaceId, cubeId);    // monthly to Sandbox when the paid month ends, no refund
+await krova.cubes.undoDemote(spaceId, cubeId);
+await krova.cubes.convert(spaceId, cubeId);   // legacy to Sandbox: one last hourly charge
+await krova.cubes.migrate(spaceId, cubeId);   // legacy to monthly at its exact size, charged now
+```
+
+A refusal of the billing rails is a `409` whose flat body carries a `code`, and the SDK throws it as a `BillingRefusedError` (a `KrovaError`): `err.code` is one of `BILLING_REFUSAL_CODES` (`no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending`, `cube_in_error`) and `err.details` holds the fields beside it (for `pool_full`, the short resource and what adding it costs). A key limited to one Cube gets a `CubeScopedKeyError` (`403` `forbidden_cube_scoped_key`) on the pool, billing and space routes. The other refusals (`pool_in_use`, `already_cancelled`, `monthly_cube_no_delete`, the conversion codes) are plain `KrovaError`s with the code on `err.code`. `krova.raw` shows the same bodies as the OpenAPI schemas.
+
+```ts
+import { BillingRefusedError } from "@krovacloud/sdk";
+
+try {
+  await krova.cubes.create(spaceId, { /* ... */ billing: "pool" });
+} catch (err) {
+  if (err instanceof BillingRefusedError && err.code === "pool_full") {
+    console.error(err.message, err.details); // says which resource is short and the price of adding it
+  } else throw err;
+}
+```
+
 ### `client.catalog`
 
 Public catalog endpoints (no auth required by the API; the client sends your key harmlessly).
@@ -242,7 +296,7 @@ Public catalog endpoints (no auth required by the API; the client sends your key
 ```ts
 const regions = await krova.catalog.regions(); // regions with available capacity
 const images = await krova.catalog.images();   // available OS images
-const pricing = await krova.catalog.pricing(); // per-resource hourly rates + volume tiers
+const pricing = await krova.catalog.pricing(); // hourly rates + volume tiers, the paid plans, pool (Sandbox Pool prices and bounds, null until launch) and cubeSizes (the five monthly sizes, empty until launch)
 ```
 
 ### Domains, snapshots & TCP mappings
@@ -453,6 +507,8 @@ Thrown by every helper on any non-2xx response. (`client.raw` never throws — i
 | `requestId` | `string \| undefined` | the `X-Request-Id` response header, when the server sends one. The Krova API does not send it today, so expect `undefined` |
 | `body` | `object \| undefined` | the parsed JSON error body, only when it is the flat `{ error: string, code?: string }` shape (a nested `error` object is not carried here; read `code` and `message` instead) |
 | `response` | `Response \| undefined` | the raw `Response` |
+
+Two subclasses are thrown for refusals you are likely to branch on, and `instanceof KrovaError` still holds for both: `BillingRefusedError` for a `409` with a billing `code` (`err.code` is typed as `BillingRefusalCode`, and `err.details` holds the fields beside it; see "Sandbox Pool and monthly Cubes"), and `CubeScopedKeyError` for a `403` `forbidden_cube_scoped_key`. `TerminationProtectedError` is thrown by `cubes.delete`.
 
 ```ts
 import { KrovaError } from "@krovacloud/sdk";

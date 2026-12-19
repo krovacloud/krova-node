@@ -88,6 +88,14 @@ krova imports cancel <import-id>     # only while it is still uploading
 krova cubes protect <cube>           # turn on termination protection: delete is refused until it is off
 krova cubes unprotect <cube>         # turn it off again
 krova cubes delete <cube>            # asks first in a terminal; -y/--yes skips the prompt
+krova cubes create ... --billing pool|monthly   # which rail pays for the Cube (see "Sandbox Pool and monthly Cubes")
+krova cubes cancel <cube> [--keep-backup]   # monthly Cube: delete it when its paid month ends
+krova cubes undo-cancel <cube>       # take that back before then
+krova cubes promote <cube>           # Sandbox Cube to monthly: the full monthly price is charged now
+krova cubes demote <cube>            # monthly Cube to Sandbox when its paid month ends, no refund
+krova cubes undo-demote <cube>       # clear a scheduled demote
+krova cubes convert <cube>           # legacy (hourly) Cube to Sandbox
+krova cubes migrate <cube>           # legacy (hourly) Cube to monthly, charged now
 ```
 
 In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before deleting, because it is permanent. In scripts and pipes (no terminal) they run without a prompt, as before. Pass `-y, --yes` to skip it.
@@ -123,6 +131,30 @@ krova cubes create --name web --vcpu 2 # asks for the image, region, RAM, disk a
 ```
 
 It reads only `~/.ssh/id_ed25519.pub` and `~/.ssh/id_rsa.pub` (public keys, never private ones) to offer your key, and shows a one-line summary with `[Y/n]` before it creates anything. The region prompt takes a number, a slug, or `auto`; Enter lets Krova choose any region with capacity. Add `-y` / `--yes` to skip that question. A fully flagged command never asks anything, and without a terminal (scripts, CI) or with `--json` nothing is prompted: a missing `--name`, `--image` or `--ssh-key` is an error, as before.
+
+### Sandbox Pool and monthly Cubes
+
+A Cube is paid for in one of three ways, shown by the `BILLING` column of `krova list` and the `Billing` row of `krova cubes get`: `pool` is a Sandbox Cube drawn from the space's Sandbox Pool (vCPU and GB of disk bought for the whole space, RAM fixed at 2 GB per vCPU, no price of its own), `monthly` is a Cube with a flat monthly price, and `legacy` is the per-second hourly Cube that only spaces already billing by the hour still have. A plan gives credit and features, never a pool. This is not the sandbox options above, which make a Cube delete itself.
+
+⛔ Breaking in 0.11.0: `krova cubes get` no longer prints `Cost/hour` once the API stops sending it (it does at the Sandbox Pool launch; the row still shows before then), `krova list` has a `BILLING` column, and `--json` output has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd` on every Cube and no `costPerHour` after the launch. Before the launch the API refuses `--billing` (`billing_not_available`) and the pool commands (`pool_not_available`).
+
+```sh
+krova pool show                       # state (exempt, no_plan, no_pool, active), size, monthly price, period, any scheduled change (needs billing.view)
+krova pool menu                       # the fixed sizes with their price, and the bounds of a custom size
+krova pool preview --vcpu 4 --disk 80 # what a size charges now, at the end of the period and at the next renewal; changes nothing
+krova pool set --vcpu 4 --disk 80     # buy or resize the pool: MOVES MONEY, shows the price first in a terminal (needs billing.manage; -y skips the question)
+krova pool set --cancel               # end the pool at the end of the period; nothing is deleted (the same as --vcpu 0 --disk 0)
+krova pool usage                      # what the Sandbox Cubes use of the pool, the counts and the stopped-Cube limit
+
+krova cubes create --name ci --image ubuntu-24.04 --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --vcpu 2 --ram 4 --disk 40 --billing pool
+krova cubes create --name db --image ubuntu-24.04 --ssh-key "$(cat ~/.ssh/id_ed25519.pub)" --vcpu 1 --ram 2 --disk 40 --billing monthly   # one of the five sizes in `krova pricing`
+```
+
+`krova pool set` takes `--request-id <id>` (8 to 64 characters; an increase is never charged twice for the same id) and `--idempotency-key <key>`. An increase is charged now, prorated to the day, from plan credit, then the balance, then the saved card; a decrease takes effect at the end of the period and is refused while the space uses more than the new size. `--billing monthly` charges the flat monthly price at once, so it needs `billing.manage` as well as the create permission, and its size must be one of the five in `krova pricing`; with `--billing` left out the space decides (an hourly space keeps making hourly Cubes, a space with a pool makes Sandbox Cubes, a paid plan with no pool is refused with `no_pool`, and no paid plan with `no_plan`).
+
+A monthly Cube cannot be deleted: `krova cubes cancel <cube>` runs it to the end of the month it already paid for, then deletes it, with nothing charged or refunded (`--keep-backup` keeps a backup of its disk, refused if the plan keeps none), and `krova cubes undo-cancel` takes that back until then. `promote`, `demote`, `convert` and `migrate` move a Cube between the rails and need both `cube.manage` and `billing.manage`; `cancel`, `promote`, `convert` and `migrate` ask `[y/N]` in a terminal (`-y` skips it, scripts and pipes run without a prompt), and every one takes `--idempotency-key <key>`.
+
+A refusal of the billing rails is a `409` with a `code`, and the CLI prints the API's message and a hint for the code instead of the generic "try again": `no_plan`, `no_pool`, `pool_full` (the message names the short resource and the price of adding it), `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. A key limited to one Cube gets `403` `forbidden_cube_scoped_key` on the pool and billing commands.
 
 ## SSH
 
@@ -316,7 +348,7 @@ The name, vCPU, RAM, disk, image and user data default to the archive's; `--name
 ```sh
 krova regions          # regions with available capacity
 krova images           # OS images
-krova pricing           # per-resource hourly pricing
+krova pricing           # hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the five monthly Cube sizes
 ```
 
 ## Webhooks

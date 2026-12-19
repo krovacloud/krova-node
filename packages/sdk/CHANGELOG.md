@@ -7,6 +7,18 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 ## Unreleased
 
+This release is 0.9.0. The package is below 1.0, so a breaking change moves the minor number.
+
+### Breaking
+
+- The OpenAPI snapshot and the generated types now describe the API as it is after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `Cube` no longer has `costPerHour`, and `PricingPlan.limits` no longer has `maxConcurrentCubes`: the API drops both from every response at launch, with no deprecation period. Before the launch it still sends them, as extra fields the types do not declare; read them off a cast if you need them until then. `Cube` always has `billing` (`"pool"`, `"monthly"` or `"legacy"`), `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`, which the API already sends. `Space.tier` is `string | null`: it is `null` for a space with no plan once the pools have launched.
+
+### Added
+
+- Sandbox Pool: `pool.get`, `pool.set`, `pool.menu`, `pool.preview` and `pool.usage` (`/spaces/{spaceId}/pool` and its `/menu`, `/preview` and `/usage`), with the types `PoolState`, `SetPoolInput`, `SetPoolResult`, `PoolMenu`, `PoolPreview` and `PoolUsage`. `Space.pool` (type `Pool`) is the space's pool, `null` with none. `catalog.pricing()` now returns `pool` (`null` until launch) and `cubeSizes` (empty until launch) beside the plans.
+- Monthly and pool billing of a Cube: `cubes.cancel`, `cubes.undoCancel`, `cubes.promote`, `cubes.demote`, `cubes.undoDemote`, `cubes.convert` and `cubes.migrate`, each taking `{ idempotencyKey }`, and `billing: "pool" | "monthly"` on `cubes.create`.
+- `BillingRefusedError` (a `KrovaError`) for a `409` with one of `BILLING_REFUSAL_CODES`: `no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. `err.code` is typed as `BillingRefusalCode` and `err.details` holds the flat fields the API sends beside `code`. `CubeScopedKeyError` (a `KrovaError`) for a `403` `forbidden_cube_scoped_key`. Both are exported with `isBillingRefusalCode` and `CUBE_SCOPED_KEY_CODE`; `krovaErrorFrom` builds them, so every helper throws them. Not run against the live API: the product flag is not switched on yet, so the shapes are checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock.
+
 ### Changed
 
 - `region` is optional: omitting it, or passing `auto`, lets Krova choose any region with capacity.

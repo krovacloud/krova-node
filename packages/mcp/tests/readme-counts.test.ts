@@ -11,7 +11,7 @@ import { TOOLS } from "../src/tools.js";
 // went stale once ("those eight tools" after a ninth needed the SSH key), so they are checked here.
 
 const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
-const WORDS: Record<number, string> = { 8: "eight", 9: "nine", 10: "ten", 20: "twenty", 26: "twenty-six" };
+const WORDS: Record<number, string> = { 8: "eight", 9: "nine", 10: "ten", 20: "twenty", 25: "twenty-five", 26: "twenty-six", 30: "thirty" };
 const isSshGated = (name: string) => SSH_KEY_TOOL_NAMES.has(name) || SANDBOX_SSH_TOOL_NAMES.has(name);
 
 describe("README tool counts", () => {
