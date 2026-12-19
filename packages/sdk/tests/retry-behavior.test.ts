@@ -145,3 +145,86 @@ test("a network error is not retried and surfaces to the caller", async () => {
   await assert.rejects(() => client.cubes.list("space_1"), /fetch failed/);
   assert.equal(calls, 1);
 });
+
+// A 503 is not proof that a call did nothing. For the calls that create a Cube or move money, a repeat could charge twice, so a 503 is repeated only when the server can recognize the repeat. A 429 is answered before the call runs and is always repeated.
+const createBody = {
+  name: "ci",
+  image: "ubuntu-24.04",
+  resources: { vcpu: 2, ramGb: 4, diskGb: 40 },
+  sshPublicKey: "ssh-ed25519 AAAA... you@host",
+  billing: "monthly",
+} as const;
+
+const money: { name: string; call: (c: KrovaClient, opts?: { idempotencyKey: string }) => Promise<unknown> }[] = [
+  { name: "cubes.create", call: (c, o) => c.cubes.create("space_1", { ...createBody }, o) },
+  { name: "pool.set", call: (c, o) => c.pool.set("space_1", { vcpu: 4, diskGb: 80 }, o) },
+  { name: "cubes.promote", call: (c, o) => c.cubes.promote("space_1", "cube_1", o) },
+  { name: "cubes.convert", call: (c, o) => c.cubes.convert("space_1", "cube_1", o) },
+  { name: "cubes.migrate", call: (c, o) => c.cubes.migrate("space_1", "cube_1", o) },
+  { name: "cubes.resize", call: (c, o) => c.cubes.resize("space_1", "cube_1", { vcpu: 4 }, o) },
+];
+
+for (const m of money) {
+  test(`${m.name} is not repeated after a 503 without an idempotency key, so it cannot charge twice`, async () => {
+    let calls = 0;
+    handler = (_req, res) => {
+      calls += 1;
+      reply(res, 503, { error: "busy" }, { "retry-after": "0" });
+    };
+    const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
+    await assert.rejects(() => m.call(client), (err: unknown) => err instanceof KrovaError && err.status === 503);
+    assert.equal(calls, 1);
+  });
+
+  test(`${m.name} is repeated after a 503 when it carries an idempotency key`, async () => {
+    const keys: (string | string[] | undefined)[] = [];
+    handler = (req, res) => {
+      keys.push(req.headers["idempotency-key"]);
+      if (keys.length === 1) return reply(res, 503, { error: "busy" }, { "retry-after": "0" });
+      reply(res, 500, { error: "stop here" });
+    };
+    const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
+    await assert.rejects(() => m.call(client, { idempotencyKey: "once-1" }), (err: unknown) => err instanceof KrovaError && err.status === 500);
+    assert.deepEqual(keys, ["once-1", "once-1"]);
+  });
+
+  test(`${m.name} is repeated after a 429 even without a key`, async () => {
+    let calls = 0;
+    handler = (_req, res) => {
+      calls += 1;
+      if (calls === 1) return reply(res, 429, { error: "slow" }, { "retry-after": "0" });
+      reply(res, 500, { error: "stop here" });
+    };
+    const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
+    await assert.rejects(() => m.call(client), (err: unknown) => err instanceof KrovaError && err.status === 500);
+    assert.equal(calls, 2);
+  });
+}
+
+test("pool.set with a requestId is repeated after a 503: the server dedupes an increase by it", async () => {
+  const bodies: string[] = [];
+  handler = (_req, res, body) => {
+    bodies.push(body);
+    if (bodies.length === 1) return reply(res, 503, { error: "busy" }, { "retry-after": "0" });
+    reply(res, 500, { error: "stop here" });
+  };
+  const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
+  await assert.rejects(
+    () => client.pool.set("space_1", { vcpu: 4, diskGb: 80, requestId: "pool-change-0001" }),
+    (err: unknown) => err instanceof KrovaError && err.status === 500,
+  );
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1], bodies[0], "the same body, so the same requestId");
+});
+
+test("a 503 on a call that is not about money is still repeated (pause says it is retryable)", async () => {
+  let calls = 0;
+  handler = (_req, res) => {
+    calls += 1;
+    if (calls === 1) return reply(res, 503, { error: "no room", code: "pause_host_full" }, { "retry-after": "0" });
+    reply(res, 200, { success: true, cube: null });
+  };
+  const client = new KrovaClient({ apiKey: "kro_x", baseUrl, maxRetries: 2 });
+  await client.cubes.pause("space_1", "cube_1");
+  assert.equal(calls, 2);
+});

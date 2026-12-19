@@ -5,19 +5,32 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
-## Unreleased
+## 0.9.1
 
-This release is 0.9.0. The package is below 1.0, so a breaking change moves the minor number.
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.9.
+
+### Fixed
+
+- A `503` on a call that creates a Cube or moves money (`cubes.create`, `pool.set`, `cubes.promote`, `cubes.convert`, `cubes.migrate` and `cubes.resize`) is no longer retried unless the call carries an `idempotencyKey` (or, for `pool.set`, a `requestId` in the body). A `503` does not prove the call did nothing, and a repeat could have created a second Cube or charged a monthly price or a pool increase twice. A `429` is still always retried, and a `503` on every other call is retried as before.
+- `runJob` (and so `krova run` and `krovaRunJobTool`) sends an `Idempotency-Key` of its own with the one Cube it creates, so a repeat of that create after a `503` returns the first Cube and cannot make a second.
+- The OpenAPI snapshot and the generated types follow the live spec again (the comments, the examples and `PricingPlan.limits.maxVcpus` and `maxRamMb` at 16 and 32768 on every plan). The type shapes are unchanged.
+- The docs no longer say the pools are about to launch. `catalog.pricing()` returns `pool` and `cubeSizes` filled in, a `billing` value on create and the pool routes work, and a paused or powered-off Sandbox Cube gives its vCPU and RAM back to the pool while its disk still counts against it.
+- The rate limit text in the README follows the API: changes are limited to 600 a minute per space (a space that already ran hourly Cubes keeps its Running Cubes limit, never fewer than 10), reads are not limited, and a plan no longer sets a start and stop limit.
+- The docs name the refusals that were missing: `stopped_limit` on a stop, a pause or a start, `monthly_cube_unpaid` on a start or a resume, the billing codes on a start and a resume, `cycle_ended` and a charge on a resize of a `monthly` Cube, and `403` `forbidden_cube_scoped_key` on every call that moves money.
+
+## 0.9.0 (2026-12-19)
+
+The package is below 1.0, so a breaking change moves the minor number.
 
 ### Breaking
 
-- The OpenAPI snapshot and the generated types now describe the API as it is after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `Cube` no longer has `costPerHour`, and `PricingPlan.limits` no longer has `maxConcurrentCubes`: the API drops both from every response at launch, with no deprecation period. Before the launch it still sends them, as extra fields the types do not declare; read them off a cast if you need them until then. `Cube` always has `billing` (`"pool"`, `"monthly"` or `"legacy"`), `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`, which the API already sends. `Space.tier` is `string | null`: it is `null` for a space with no plan once the pools have launched.
+- The OpenAPI snapshot and the generated types now describe the API as it is after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `Cube` no longer has `costPerHour`, and `PricingPlan.limits` no longer has `maxConcurrentCubes`: the API dropped both from every response at launch, with no deprecation period. `Cube` always has `billing` (`"pool"`, `"monthly"` or `"legacy"`), `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`, which the API already sends. `Space.tier` is `string | null`: it is `null` for a space with no plan once the pools have launched.
 
 ### Added
 
-- Sandbox Pool: `pool.get`, `pool.set`, `pool.menu`, `pool.preview` and `pool.usage` (`/spaces/{spaceId}/pool` and its `/menu`, `/preview` and `/usage`), with the types `PoolState`, `SetPoolInput`, `SetPoolResult`, `PoolMenu`, `PoolPreview` and `PoolUsage`. `Space.pool` (type `Pool`) is the space's pool, `null` with none. `catalog.pricing()` now returns `pool` (`null` until launch) and `cubeSizes` (empty until launch) beside the plans.
+- Sandbox Pool: `pool.get`, `pool.set`, `pool.menu`, `pool.preview` and `pool.usage` (`/spaces/{spaceId}/pool` and its `/menu`, `/preview` and `/usage`), with the types `PoolState`, `SetPoolInput`, `SetPoolResult`, `PoolMenu`, `PoolPreview` and `PoolUsage`. `Space.pool` (type `Pool`) is the space's pool, `null` with none. `catalog.pricing()` now returns `pool` and `cubeSizes` beside the plans.
 - Monthly and pool billing of a Cube: `cubes.cancel`, `cubes.undoCancel`, `cubes.promote`, `cubes.demote`, `cubes.undoDemote`, `cubes.convert` and `cubes.migrate`, each taking `{ idempotencyKey }`, and `billing: "pool" | "monthly"` on `cubes.create`.
-- `BillingRefusedError` (a `KrovaError`) for a `409` with one of `BILLING_REFUSAL_CODES`: `no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. `err.code` is typed as `BillingRefusalCode` and `err.details` holds the flat fields the API sends beside `code`. `CubeScopedKeyError` (a `KrovaError`) for a `403` `forbidden_cube_scoped_key`. Both are exported with `isBillingRefusalCode` and `CUBE_SCOPED_KEY_CODE`; `krovaErrorFrom` builds them, so every helper throws them. Not run against the live API: the product flag is not switched on yet, so the shapes are checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock.
+- `BillingRefusedError` (a `KrovaError`) for a `409` with one of `BILLING_REFUSAL_CODES`: `no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. `err.code` is typed as `BillingRefusalCode` and `err.details` holds the flat fields the API sends beside `code`. `CubeScopedKeyError` (a `KrovaError`) for a `403` `forbidden_cube_scoped_key`. Both are exported with `isBillingRefusalCode` and `CUBE_SCOPED_KEY_CODE`; `krovaErrorFrom` builds them, so every helper throws them. The shapes were checked against the OpenAPI document and a local mock.
 
 ### Changed
 

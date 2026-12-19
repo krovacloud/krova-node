@@ -4,7 +4,16 @@ All notable changes to `n8n-nodes-krova` are documented here. The format is base
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.4.1
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.4.
+
+### Fixed
+
+- Operation and field descriptions and the README follow the live model. Nothing says the pools are about to launch (Cube **Create** → **Billing** and the **Pool** resource did), **Power Off** and **Pause** no longer say that powering off stops billing or that a paused Cube is billed for storage only (a Sandbox Cube gives its vCPU and RAM back to the pool and its disk still counts against it; a monthly Cube keeps its monthly price), **Resize** no longer says a larger Cube costs more per hour (a bigger monthly size charges the price difference now and needs `billing.manage`), and "the Free plan" is "a space with no plan".
+- The README gives the real Cube size bounds (a Sandbox Cube is at most 16 vCPU, 32 GB RAM and 60 GB disk and must fit in the pool; a monthly Cube is one of five sizes) in place of "16 vCPU / 32 GB RAM / 100 GB disk for every Space", and the real rate limits (600 changes a minute per Space, none on reads, a create limit to stop abuse) in place of a plan create limit and 600 requests a minute per API key. It says that Retry On Fail repeats a money call unless an **Idempotency Key** is set, names **stopped_limit** on a stop, and says a key limited to one Cube gets `403` on the Pool operations. It no longer says Create has no Termination Protection field (it has one).
+
+## 0.4.0 (2026-12-19)
 
 This release is 0.4.0.
 

@@ -157,9 +157,9 @@ type IdleAction = (typeof IDLE_ACTIONS)[number];
 const REQUESTABLE_BILLING = ["pool", "monthly"] as const;
 
 const BILLING_HELP =
-  "which rail pays for the Cube: pool (a Sandbox Cube drawn from the space's Sandbox Pool, see `krova pool show`) or monthly (a flat monthly price at one of the five sizes in `krova pricing`, charged now; needs billing.manage). Left out, the space decides. Before the pools launch, the API refuses any value";
+  "which rail pays for the Cube: pool (a Sandbox Cube drawn from the space's Sandbox Pool, see `krova pool show`) or monthly (a flat monthly price at one of the five sizes in `krova pricing`, charged now; needs billing.manage). Left out, the space decides";
 
-/** `Billing`, price and cycle rows for `cubes get`. An API from before the launch also sends `costPerHour`; it is shown when present. */
+/** `Billing`, price and cycle rows for `cubes get`. */
 export function billingRows(cube: Cube): [string, string][] {
   const rows: [string, string][] = [["Billing", describeBilling(cube.billing)]];
   if (cube.billing === "monthly") {
@@ -169,8 +169,6 @@ export function billingRows(cube: Cube): [string, string][] {
       ["Cancels at cycle end", cube.cancelAtCycleEnd ? "yes" : "no"],
     );
   }
-  const hourly = (cube as { costPerHour?: unknown }).costPerHour;
-  if (typeof hourly === "number") rows.push(["Cost/hour", `$${hourly}`]);
   return rows;
 }
 
@@ -545,7 +543,7 @@ function restartCmd(): Command {
 }
 
 const PAUSE_DESCRIPTION =
-  "pause a running Cube with its memory: CPU and RAM are freed, the Cube is billed for storage only, and `krova cubes resume` carries on where it left off (open connections reset). Not on the Free plan, not above 32 GB of RAM, and a pause lasts at most 7 days. `krova cubes get` shows the state";
+  "pause a running Cube with its memory: CPU and RAM are freed (a Sandbox Cube gives them back to the pool; its disk and the memory file still count against it, and a monthly Cube keeps its monthly price), and `krova cubes resume` carries on where it left off (open connections reset). Not in a space with no plan, not above 32 GB of RAM, and a pause lasts at most 7 days. `krova cubes get` shows the state";
 
 const RESUME_DESCRIPTION =
   "resume a paused Cube where it left off. If the server has no room the API answers 503 and the Cube stays paused; if the memory cannot be loaded the Cube ends stopped, and `krova cubes wake` boots it fresh";
@@ -692,7 +690,7 @@ const DELETE_AFTER_HELP =
   "delete the Cube this long from now: 5m to 30d, written like 90m, 24h or 7d (not with termination protection)";
 
 const IDLE_ACTION_HELP =
-  'what happens at the idle timeout: "stop" powers the Cube off (the default), "delete" deletes it, "pause" pauses it with its memory so it can resume where it left off (both need --idle-timeout; pause is not on the Free plan)';
+  'what happens at the idle timeout: "stop" powers the Cube off (the default), "delete" deletes it, "pause" pauses it with its memory so it can resume where it left off (both need --idle-timeout; pause is not available in a space with no plan)';
 
 const LABEL_FILTER_HELP =
   "only Cubes with this label, as key=value; repeat to add terms (up to 10, all must match exactly)";
@@ -979,7 +977,7 @@ function resizeCmd(): Command {
     .option("-y, --yes", "skip the confirmation prompt")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description(
-      "change a Cube's vCPU, RAM and/or disk; the API says whether it is applied live or restarts the Cube",
+      "change a Cube's vCPU, RAM and/or disk; the API says whether it is applied live or restarts the Cube. A Sandbox Cube must fit in the pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage)",
     )
     .action(async (cubeRef: string, opts, cmd: Command) => {
       const resources: { vcpu?: number; ramGb?: number; diskGb?: number } = {};

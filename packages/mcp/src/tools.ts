@@ -303,7 +303,7 @@ const idleActionField = z
   .enum(["stop", "delete", "pause"])
   .optional()
   .describe(
-    "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it, \"pause\" pauses it with its memory so it can carry on where it left off (see pause_cube for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. \"pause\" needs idleTimeoutMinutes too, and is not available on the Free plan.",
+    "What happens when the Cube has been idle for idleTimeoutMinutes: \"stop\" (the default) powers it off, \"delete\" deletes it, \"pause\" pauses it with its memory so it can carry on where it left off (see pause_cube for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). \"delete\" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. \"pause\" needs idleTimeoutMinutes too, and is not available in a space with no plan.",
   );
 
 const autoSnapshotsField = z
@@ -428,7 +428,7 @@ export const TOOLS: ToolDef[] = [
     name: "create_cube",
     title: "Create Cube",
     description:
-      "Create (provision) a new Cube in a Space, from an OS image or, with snapshotId, from a snapshot or template. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: a Cube is billed by the space's billing rail (see billing): a Sandbox Cube draws on the space's Sandbox Pool, a monthly Cube is charged its flat price at once, and a Cube in a space that already bills by the hour starts hourly billing. A refused create is a 409 whose `code` says why: no_plan, no_pool, pool_full (the answer names the short resource and what adding it costs), capacity_full, stopped_limit or insufficient_funds; relay it, do not retry blindly. A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline later.",
+      "Create (provision) a new Cube in a Space, from an OS image or, with snapshotId, from a snapshot or template. Provisioning is asynchronous — the returned Cube begins in a pending state. Destructive/billable: a Cube is billed by the space's billing rail (see billing): a Sandbox Cube draws on the space's Sandbox Pool, a monthly Cube is charged its flat price at once, and a Cube in a space that already bills by the hour starts hourly billing. A refused create is a 409 whose `code` says why: no_plan, no_pool, pool_full (the answer names the short resource and what adding it costs), capacity_full or insufficient_funds; relay it, do not retry blindly. A create is never repeated on its own after a 503 unless idempotencyKey is set, so send one when you retry. An API key limited to one Cube cannot create a Cube (403 forbidden_cube_scoped_key). A sandbox deletes itself: with sandbox true, deleteAfter, deleteWhenStopped true or idleAction \"delete\", Krova deletes the Cube and its disk on its own, so set these only when the user wants a disposable Cube. Use extend_cube to move a deadline later.",
     // Not read-only (mutates + starts billing). `destructiveHint` tells the
     // client to gate this behind human confirmation. Not idempotent: each call
     // provisions a distinct Cube.
@@ -470,7 +470,7 @@ export const TOOLS: ToolDef[] = [
         .positive()
         .max(256)
         .describe(
-          "Number of virtual CPUs. Default per-space cap is 16 (can be raised for your space).",
+          "Number of virtual CPUs. A Sandbox Cube is at most 16 and must fit in the space's pool (see get_pool_usage); a monthly Cube is one of the five sizes in get_pricing.",
         ),
       ramGb: z
         .number()
@@ -478,7 +478,7 @@ export const TOOLS: ToolDef[] = [
         .positive()
         .max(4096)
         .describe(
-          "RAM in whole GiB. Default per-space cap is 32 GB (can be raised for your space).",
+          "RAM in whole GiB. A Sandbox Cube is at most 32 GB and must fit in the space's pool; a monthly Cube is one of the five sizes in get_pricing.",
         ),
       diskGb: z
         .number()
@@ -488,7 +488,7 @@ export const TOOLS: ToolDef[] = [
         .multipleOf(5)
         .optional()
         .describe(
-          "Disk in GiB — minimum 5, in steps of 5. Default per-space cap is 100 GB (can be raised for your space). Required when creating from an image. With snapshotId it is optional: it defaults to the source Cube's disk and cannot be smaller.",
+          "Disk in GiB — minimum 5, in steps of 5. A Sandbox Cube is at most 60 GB and must fit in the space's pool; a monthly Cube is one of the five sizes in get_pricing (up to 100 GB). Required when creating from an image. With snapshotId it is optional: it defaults to the source Cube's disk and cannot be smaller.",
         ),
       sshPublicKey: z
         .string()
@@ -522,7 +522,7 @@ export const TOOLS: ToolDef[] = [
         .enum(["pool", "monthly"])
         .optional()
         .describe(
-          "Which rail pays for the Cube. \"pool\" creates a Sandbox Cube drawn from the space's Sandbox Pool (see get_pool); it has no price of its own. \"monthly\" creates a Cube with a flat monthly price that is charged NOW: vcpu, ramGb and diskGb must be exactly one of the five sizes in get_pricing's cubeSizes (any other size is a 422 that lists them), and it needs the billing.manage permission too. Leave it out to let the space decide: a space that already bills by the hour keeps creating hourly Cubes, a space with a pool creates Sandbox Cubes, a paid plan with no pool is refused with 409 no_pool, and no paid plan is 409 no_plan. Before the Sandbox Pool launches, sending billing at all is a 400. Only send it when the user chose a rail.",
+          "Which rail pays for the Cube. \"pool\" creates a Sandbox Cube drawn from the space's Sandbox Pool (see get_pool); it has no price of its own. \"monthly\" creates a Cube with a flat monthly price that is charged NOW: vcpu, ramGb and diskGb must be exactly one of the five sizes in get_pricing's cubeSizes (any other size is a 422 that lists them), and it needs the billing.manage permission too. Leave it out to let the space decide: a space that already bills by the hour keeps creating hourly Cubes, a space with a pool creates Sandbox Cubes, a paid plan with no pool is refused with 409 no_pool, and no paid plan is 409 no_plan. Only send it when the user chose a rail.",
         ),
       ...idempotencyKeyField,
     },
@@ -613,12 +613,12 @@ export const TOOLS: ToolDef[] = [
     name: "power_off_cube",
     title: "Power Off Cube",
     description:
-      "Power off a running Cube (asynchronous). Compute + host RAM are released while disk is preserved; the Cube becomes stopped. If the Cube has deleteWhenStopped true, powering it off deletes it and its disk: call get_cube first and check deleteWhenStopped.",
+      "Power off a running Cube (asynchronous). Compute + host RAM are released while disk is preserved; the Cube becomes stopped. A powered-off Sandbox Cube gives its vCPU and RAM back to the Sandbox Pool but its disk still counts against the pool, and a monthly Cube keeps its monthly price, so powering off does not change the bill. A Sandbox Cube stop is refused with 409 stopped_limit when the space already holds the most stopped or paused Sandbox Cubes it may (see get_pool_usage). If the Cube has deleteWhenStopped true, powering it off deletes it and its disk: call get_cube first and check deleteWhenStopped.",
     // Preserves data on an ordinary Cube, but NOT on one created with
     // deleteWhenStopped: a stop the customer chose deletes that Cube and its
     // disk (owner answer Q4). So the description says to check first. The hint
     // stays false because the hint is per tool, not per Cube, and power-off is
-    // the routine way to save money; the description is where the risk is named.
+    // the routine way to free CPU and RAM; the description is where the risk is named.
     // Idempotent (a power-off on an already-stopped Cube is a no-op on the API side).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
@@ -642,8 +642,8 @@ export const TOOLS: ToolDef[] = [
     name: "wake_cube",
     title: "Start Cube",
     description:
-      "Start a stopped Cube (asynchronous). A paused Cube is refused with 409 (cube_paused): use resume_cube.",
-    // Mutates state, restores compute (resumes billing) but preserves data —
+      "Start a stopped Cube (asynchronous). A paused Cube is refused with 409 (cube_paused): use resume_cube. A start the Sandbox Pool or the fleet cannot take is a 409 with a code: pool_full, capacity_full, no_pool, no_plan or stopped_limit, as on create. A monthly Cube stopped for an unpaid renewal is refused with 409 monthly_cube_unpaid: it starts again when the missed month is paid.",
+    // Mutates state, takes vCPU and RAM back from the pool but preserves data —
     // not destructive; idempotent (starting a running Cube is a no-op).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
@@ -654,7 +654,7 @@ export const TOOLS: ToolDef[] = [
     name: "pause_cube",
     title: "Pause Cube",
     description:
-      "Pause a running Cube with its memory (asynchronous: the pause is queued). The memory and device state are written to the server's disk and the process ends, so CPU and RAM are freed and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). resume_cube loads the memory again and the Cube carries on with its processes and in-memory state intact; open network connections do not survive. While paused, wake_cube, restart_cube, resize_cube, restore_cube and set_cube_ssh_port are refused with 409 (cube_paused); power-off, delete, snapshots, rename and labels still work. A Cube with more than 32 GB of RAM cannot pause (422), the Free plan cannot (403), and a pause lasts at most 7 days, then the Cube is powered off. Errors: 404 when the Cube or Space is not found, 409 when the Cube is not running, is already pausing or paused, or its server cannot pause (pause_not_available), 503 (retry later) when the server has no room for the memory file. The response shows the Cube with state stopping and operation \"pausing\" (it is claimed before the answer): read get_cube until its state is paused. A failed pause puts the Cube back to running, or ends it stopped when it keeps failing.",
+      "Pause a running Cube with its memory (asynchronous: the pause is queued). The memory and device state are written to the server's disk and the process ends, so CPU and RAM are freed. A paused Sandbox Cube gives its vCPU and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded up to a whole GB) still count against the pool; a monthly Cube keeps its monthly price. resume_cube loads the memory again and the Cube carries on with its processes and in-memory state intact; open network connections do not survive. While paused, wake_cube, restart_cube, resize_cube, restore_cube and set_cube_ssh_port are refused with 409 (cube_paused); power-off, delete, snapshots, rename and labels still work. A Cube with more than 32 GB of RAM cannot pause (422), a space with no plan cannot (403 pause_free_plan), and a pause lasts at most 7 days, then the Cube is powered off. Errors: 404 when the Cube or Space is not found, 409 when the Cube is not running, is already pausing or paused, its server cannot pause (pause_not_available), or the space already holds the most stopped or paused Sandbox Cubes it may (stopped_limit, see get_pool_usage), 503 (retry later) when the server has no room for the memory file. The response shows the Cube with state stopping and operation \"pausing\" (it is claimed before the answer): read get_cube until its state is paused. A failed pause puts the Cube back to running, or ends it stopped when it keeps failing.",
     // Keeps the disk and the memory: nothing is lost, and resume undoes it. A repeat
     // while pausing or paused is refused with 409, so it is not a free no-op.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -666,7 +666,7 @@ export const TOOLS: ToolDef[] = [
     name: "resume_cube",
     title: "Resume Cube",
     description:
-      "Resume a paused Cube (asynchronous: the resume is queued). The memory is loaded back on the server that paused it and the Cube carries on where it left off; operation reads \"resuming\" until it is running again. Resuming bills the 60-second start minimum and checks the plan's Running Cubes limit and the credit balance as a start does. If the memory cannot be loaded, the Cube ends stopped with its disk intact: start it with wake_cube. Errors: 403 at the plan's Running Cubes limit, 409 when the Cube is not paused or is already resuming, 422 without enough credits, 503 (retry later) when the server has no room for it, and the Cube stays paused.",
+      "Resume a paused Cube (asynchronous: the resume is queued). The memory is loaded back on the server that paused it and the Cube carries on where it left off; operation reads \"resuming\" until it is running again. A resume is checked as a start is: a Sandbox Cube needs room in the Sandbox Pool, and a space with no plan or no pool is refused with 409 and a code (no_plan, no_pool, pool_full, capacity_full or stopped_limit); a space that already ran hourly Cubes is also held to its plan's Running Cubes limit and its credit balance. If the memory cannot be loaded, the Cube ends stopped with its disk intact: start it with wake_cube. Errors: 403 for a suspended Cube (or at the Running Cubes limit of a space that already ran hourly Cubes), 409 when the Cube is not paused, is already resuming, is a monthly Cube stopped for an unpaid renewal (monthly_cube_unpaid) or is refused by the billing rails, 422 without enough credits, 503 (retry later) when the server has no room for it, and the Cube stays paused.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -804,7 +804,7 @@ export const TOOLS: ToolDef[] = [
     name: "resize_cube",
     title: "Resize Cube",
     description:
-      "Change a Cube's vCPU, RAM and/or disk (asynchronous: the resize is queued). Send only the dimensions to change; the others keep their size. Disk can only grow, never shrink. The answer says whether the change is applied live (isLive) or power-cycles the Cube (requiresRestart, which restarts it), and echoes the previous and requested sizes; the Cube keeps its size until the worker applies it, so read get_cube afterwards. Billable: a larger Cube costs more per hour. Needs the cube.manage permission. Errors: 400 for a value out of range or above the plan limit, a disk shrink, no change, a Cube that is not running or stopped, or a server without room; 409 while a resize is already queued, a transfer is under way, or the Cube is paused.",
+      "Change a Cube's vCPU, RAM and/or disk (asynchronous: the resize is queued). Send only the dimensions to change; the others keep their size. Disk can only grow, never shrink. The answer says whether the change is applied live (isLive) or power-cycles the Cube (requiresRestart, which restarts it), and echoes the previous and requested sizes; the Cube keeps its size until the worker applies it, so read get_cube afterwards. Billable for a monthly Cube: a bigger size charges the price difference at once, so it also needs billing.manage, a key limited to one Cube is refused with 403 forbidden_cube_scoped_key, and only resize a monthly Cube when the user agreed to the price. A Sandbox Cube must fit in the Sandbox Pool and stay within the largest Sandbox Cube (16 vCPU, 32 GB RAM, 60 GB disk); a monthly Cube moves between its five sizes (get_pricing). Needs the cube.manage permission. Errors: 400 for a value out of range or above the size limit that applies to the Cube, a disk shrink, no change, a Cube that is not running or stopped, or a server without room; 409 while a resize is already queued, a transfer is under way, or the Cube is paused, or with a code (cycle_ended while a monthly Cube's paid month waits to renew, capacity_full, pool_full, no_pool or no_plan). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -831,7 +831,7 @@ export const TOOLS: ToolDef[] = [
     name: "cancel_cube",
     title: "Cancel Monthly Cube",
     description:
-      "Cancel a Cube with billing monthly at the end of the month it already paid for: it keeps running until paidThrough, is then DELETED with its disk, and is not renewed. Nothing is charged or refunded. DESTRUCTIVE: a monthly Cube cannot be deleted any other way (delete_cube is refused with 409 monthly_cube_no_delete). Only call this when the user explicitly asked to cancel this Cube. Reversible until the cycle ends with undo_cancel_cube. keepBackup true keeps a backup of the Cube's disk at deletion (422 backup_not_available when the plan keeps no backups of deleted Cubes). Needs billing.manage. Errors: 409 already_cancelled, already_deleting or termination_protected; 422 not_monthly. The answer carries cancelAt (the cycle end).",
+      "Cancel a Cube with billing monthly at the end of the month it already paid for: it keeps running until paidThrough, is then DELETED with its disk, and is not renewed. Nothing is charged or refunded. DESTRUCTIVE: a monthly Cube cannot be deleted any other way (delete_cube is refused with 409 monthly_cube_no_delete). Only call this when the user explicitly asked to cancel this Cube. Reversible until the cycle ends with undo_cancel_cube. keepBackup true keeps a backup of the Cube's disk at deletion (422 backup_not_available when the plan keeps no backups of deleted Cubes). Needs billing.manage, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key. Errors: 409 already_cancelled, already_deleting or termination_protected; 422 not_monthly. The answer carries cancelAt (the cycle end).",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -852,7 +852,7 @@ export const TOOLS: ToolDef[] = [
     name: "undo_cancel_cube",
     title: "Undo Monthly Cube Cancel",
     description:
-      "Take back a scheduled cancel of a monthly Cube, so it renews at its cycle end (the answer carries renewsAt). Possible until the Cube is claimed for deletion at the cycle end. Needs billing.manage. Errors: 409 not_cancelled, already_deleting, cycle_ended (the month ended and is waiting to renew) or cube_in_error; 422 not_monthly.",
+      "Take back a scheduled cancel of a monthly Cube, so it renews at its cycle end (the answer carries renewsAt). Possible until the Cube is claimed for deletion at the cycle end. Needs billing.manage, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key. Errors: 409 not_cancelled, already_deleting, cycle_ended (the month ended and is waiting to renew) or cube_in_error; 422 not_monthly.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -862,7 +862,7 @@ export const TOOLS: ToolDef[] = [
     name: "promote_cube",
     title: "Promote Sandbox Cube To Monthly",
     description:
-      "Move a Sandbox Cube (billing pool) out of the pool to billing monthly. It leaves the pool at once and the FULL monthly price of its size is charged now (plan credit first, then the balance, then the saved card for a shortfall), starting a new monthly cycle. Billable and not undoable by a call: only call it when the user asked for it. Refused while the Cube has an auto-delete option set (deleteAfter, deleteWhenStopped or idleAction delete). Needs cube.manage and billing.manage. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending, insufficient_funds, not_available).",
+      "Move a Sandbox Cube (billing pool) out of the pool to billing monthly. It leaves the pool at once and the FULL monthly price of its size is charged now (plan credit first, then the balance, then the saved card for a shortfall), starting a new monthly cycle. Billable and not undoable by a call: only call it when the user asked for it. Refused while the Cube has an auto-delete option set (deleteAfter, deleteWhenStopped or idleAction delete). Needs cube.manage and billing.manage. A key limited to one Cube is refused with 403 forbidden_cube_scoped_key. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full, stopped_limit, insufficient_funds) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -872,7 +872,7 @@ export const TOOLS: ToolDef[] = [
     name: "demote_cube",
     title: "Demote Monthly Cube To Sandbox",
     description:
-      "Ask for a monthly Cube to move into the Sandbox Pool when its paid cycle ends, with no refund (the answer carries demoteAt). Refused now when the Cube is over the largest Sandbox Cube or the pool has no room, and checked again at the cycle end: if the pool has no room then, the Cube stays monthly and renews. Reversible with undo_demote_cube until then. Needs cube.manage and billing.manage. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending, insufficient_funds, not_available).",
+      "Ask for a monthly Cube to move into the Sandbox Pool when its paid cycle ends, with no refund (the answer carries demoteAt). Refused now when the Cube is over the largest Sandbox Cube or the pool has no room, and checked again at the cycle end: if the pool has no room then, the Cube stays monthly and renews. Reversible with undo_demote_cube until then. Needs cube.manage and billing.manage. A key limited to one Cube is refused with 403 forbidden_cube_scoped_key. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full, stopped_limit, insufficient_funds) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -882,7 +882,7 @@ export const TOOLS: ToolDef[] = [
     name: "undo_demote_cube",
     title: "Undo Monthly Cube Demote",
     description:
-      "Clear a demote asked for earlier, any time before the cycle ends. Asking when none is pending is a no-op: the answer says cleared false. Needs cube.manage and billing.manage.",
+      "Clear a demote asked for earlier, any time before the cycle ends. Asking when none is pending is a no-op: the answer says cleared false. Needs cube.manage and billing.manage, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -892,7 +892,7 @@ export const TOOLS: ToolDef[] = [
     name: "convert_cube",
     title: "Convert Legacy Cube To Sandbox",
     description:
-      "Move a Cube with billing legacy (the per-second hourly Cube) into the Sandbox Pool: one final hourly charge to the second, then no further charge for the Cube. It cannot go back. Only call it when the user asked for it. Refused when the Cube is over the largest Sandbox Cube or the pool has no room (the message names the dimension). Needs cube.manage and billing.manage. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending, insufficient_funds, not_available).",
+      "Move a Cube with billing legacy (the per-second hourly Cube) into the Sandbox Pool: one final hourly charge to the second, then no further charge for the Cube. It cannot go back. Only call it when the user asked for it. Refused when the Cube is over the largest Sandbox Cube or the pool has no room (the message names the dimension). Needs cube.manage and billing.manage. A key limited to one Cube is refused with 403 forbidden_cube_scoped_key. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full, stopped_limit, insufficient_funds) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -902,7 +902,7 @@ export const TOOLS: ToolDef[] = [
     name: "migrate_cube",
     title: "Migrate Legacy Cube To Monthly",
     description:
-      "Move a Cube with billing legacy to billing monthly at its exact size: one final hourly charge to the second, then a flat monthly price of floor(hourly x 730 x multiplier) charged now, so an always-on Cube costs the same or less. A Cube over 100 GB of disk keeps its disk. Billable; only call it when the user asked for it. Needs cube.manage and billing.manage. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending, insufficient_funds, not_available).",
+      "Move a Cube with billing legacy to billing monthly at its exact size: one final hourly charge to the second, then a flat monthly price of floor(hourly x 730 x multiplier) charged now, so an always-on Cube costs the same or less. A Cube over 100 GB of disk keeps its disk. Billable; only call it when the user asked for it. Needs cube.manage and billing.manage. A key limited to one Cube is refused with 403 forbidden_cube_scoped_key. A refusal is a 409 with a code: a billing code (no_plan, no_pool, pool_full, capacity_full, stopped_limit, insufficient_funds) or a conversion code (not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set, over_sandbox_cube_max, cancel_pending). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField, ...idempotencyKeyField },
     handler: (client, args, ctx) =>
@@ -912,7 +912,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_pool",
     title: "Get Sandbox Pool",
     description:
-      "The space's billing state (exempt, no_plan, no_pool or active) and its Sandbox Pool: vcpu, ramGb (always 2 GB per vCPU), diskGb, the monthly price in US dollars, the period it renews in, any change scheduled for the end of the period (vcpu 0 and diskGb 0 is a cancel), and perCubeMax (the largest single Sandbox Cube it allows). pool is null when the space has none. A plan gives credit and features, never a pool. Needs billing.view. Before the pools launch this is a 404 pool_not_available.",
+      "The space's billing state (exempt, no_plan, no_pool or active) and its Sandbox Pool: vcpu, ramGb (always 2 GB per vCPU), diskGb, the monthly price in US dollars, the period it renews in, any change scheduled for the end of the period (vcpu 0 and diskGb 0 is a cancel), and perCubeMax (the largest single Sandbox Cube it allows). pool is null when the space has none. A plan gives credit and features, never a pool. Needs billing.view, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField },
     handler: (client, args, ctx) => client.pool.get(resolveSpaceId(args.spaceId, ctx)),
@@ -953,7 +953,7 @@ export const TOOLS: ToolDef[] = [
     name: "set_pool",
     title: "Set Sandbox Pool",
     description:
-      "Buy the first Sandbox Pool, or resize it, by whole vCPU and whole GB of disk (RAM follows at 2 GB per vCPU). MOVES MONEY: the first purchase is charged in full and starts the pool's anniversary, and an increase is charged at once for the difference prorated to the day (plan credit first, then the balance, then the saved card). A decrease takes effect at the end of the period and is refused while the space uses more than the new size. vcpu 0 with diskGb 0 cancels the pool at the end of the period; nothing is deleted. Call preview_pool first and only apply a size the user agreed to. requestId makes an increase idempotent: the same id never charges twice. Needs billing.manage, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key. Errors: 402 no_card, card_declined or requires_action (nothing changed); 409 with a code: pool_in_use (a decrease below what is used; over, cubes and backupDiskGb beside code say what to stop or delete), capacity_full, no_plan, period_ended, already_processing or changed_during_charge; 422 invalid_size.",
+      "Buy the first Sandbox Pool, or resize it, by whole vCPU and whole GB of disk (RAM follows at 2 GB per vCPU). MOVES MONEY: the first purchase is charged in full and starts the pool's anniversary, and an increase is charged at once for the difference prorated to the day (plan credit first, then the balance, then the saved card). A decrease takes effect at the end of the period and is refused while the space uses more than the new size. vcpu 0 with diskGb 0 cancels the pool at the end of the period; nothing is deleted. Call preview_pool first and only apply a size the user agreed to. requestId makes an increase idempotent: the same id never charges twice, and a 503 is not repeated on its own unless requestId or idempotencyKey is set. Needs billing.manage, and a key limited to one Cube is refused with 403 forbidden_cube_scoped_key. Errors: 402 no_card, card_declined or requires_action (nothing changed); 409 with a code: pool_in_use (a decrease below what is used; over, cubes and backupDiskGb beside code say what to stop or delete), capacity_full, no_plan, period_ended, already_processing or changed_during_charge; 422 invalid_size.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -1012,7 +1012,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_pricing",
     title: "Get Pricing",
     description:
-      "Get the hourly rates and volume tiers (the prices of legacy hourly Cubes), the paid plans, the Sandbox Pool prices and bounds (pool, null until the pools launch) and the five monthly Cube sizes with their flat price (cubeSizes, empty until then). A plan gives credit and features, never a pool.",
+      "Get the paid plans (Lite, Hobby, Scale and Fleet, each with its monthly price and included credit), the Sandbox Pool prices and bounds (pool: the rate per vCPU, per GB of RAM and per GB of disk a month, the size bounds and a menu of fixed sizes) and the five monthly Cube sizes with their flat price (cubeSizes). The hourly rates and volume tiers in the same answer are the prices of legacy Cubes, which exist only in spaces that already billed by the hour: do not quote them to a new customer. A plan gives credit and features, never a pool.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: {},
     handler: (client) => client.catalog.pricing(),
@@ -1021,7 +1021,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_space",
     title: "Get Space",
     description:
-      "Resolve the Space this API key is scoped to: its id, name, tier (the plan slug, null for a space with no plan once the Sandbox Pool has launched), plan, and pool (its Sandbox Pool, null with none). Use it to learn the spaceId to pass to the other tools when KROVA_SPACE_ID is not set.",
+      "Resolve the Space this API key is scoped to: its id, name, tier (the plan slug, null for a space with no plan), plan, and pool (its Sandbox Pool, null with none; left out for a key limited to one Cube). Use it to learn the spaceId to pass to the other tools when KROVA_SPACE_ID is not set.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: {},
     handler: (client) => client.getSpace(),
@@ -1378,7 +1378,7 @@ export const TOOLS: ToolDef[] = [
     name: "accept_backup_share",
     title: "Accept Backup Share",
     description:
-      "Accept a backup another space shared with this one. The space gets its own copy and pays backup storage for it from now, and the copy counts against its backup limit, so confirm with the user first. Only the space's owner, or a member with Manage Backups, may accept. Refused with 422 when the space cannot take it (no card or credit, owner not verified, an open abuse notice, or no backup allowance left on its plan). Returns the share and the new backup.",
+      "Accept a backup another space shared with this one. The space gets its own copy and pays backup storage for it from now, and the copy counts against its backup limit, so confirm with the user first. Only the space's owner, or a member with Manage Backups, may accept. Refused with 422 and a code when the space cannot take it: destination_unactivated, destination_unverified (owner not verified), destination_abuse_hold (an open abuse notice), destination_backups_not_included (the plan keeps no backups), destination_unfunded (no card or credit) or destination_pool_full (the copy would not fit in the space's Sandbox Pool disk). Returns the share and the new backup.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...shareIdField },
     handler: (client, args, ctx) =>

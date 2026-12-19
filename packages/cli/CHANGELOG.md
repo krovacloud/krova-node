@@ -2,13 +2,28 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
-## Unreleased
+## 0.11.1
 
-This release is 0.11.0. The package is below 1.0, so a breaking change moves the minor number.
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.11. It also moves the CLI to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.
+
+### Changed
+
+- `krova pricing` lists the plans, the Sandbox Pool and the five monthly Cube sizes first, and the hourly rates and volume tiers last under "Legacy hourly rates", with the API's note that they are the prices of Cubes in spaces that already billed by the hour. They used to be the first thing printed, with no label.
+- `krova cubes get` no longer has code for a `Cost/hour` row: the API stopped sending `costPerHour` at the launch.
+
+### Fixed
+
+- A `409` that is not a billing refusal but where "try again in a moment" is wrong now has its own hint: `pool_in_use` (what to stop or delete, and `krova pool usage`), `monthly_cube_no_delete` (use `krova cubes cancel`) and `monthly_cube_unpaid` (the missed month has to be paid).
+- The hint for a key limited to one Cube reads as a sentence.
+- Help text and the README no longer say a paused Cube is billed for storage only, that a plan sets the create or start and stop limit, that the pools are about to launch, or "the Free plan" (it is a space with no plan). `cubes pause`, `cubes power-off` and `cubes resize` say what the pool and a monthly Cube do (a bigger monthly size charges the price difference now and needs `billing.manage`), and the README lists the commands a key limited to one Cube cannot run and the 600 changes a minute limit.
+
+## 0.11.0 (2026-12-19)
+
+The package is below 1.0, so a breaking change moves the minor number.
 
 ### Breaking
 
-- Output follows the API after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `krova cubes get` prints a `Billing` row (and, for a monthly Cube, `Monthly price`, `Paid through` and `Cancels at cycle end`) and prints `Cost/hour` only while the API still sends `costPerHour`; the API drops it from every Cube at launch. `krova list` has a new `BILLING` column after `STATE`, so a script that cuts columns by position moves. `--json` output carries `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd` on every Cube and, after the launch, no `costPerHour`.
+- Output follows the API after the Sandbox Pool and monthly Cube pricing launch (krovacloud/krova#995). `krova cubes get` prints a `Billing` row (and, for a monthly Cube, `Monthly price`, `Paid through` and `Cancels at cycle end`). `krova list` has a new `BILLING` column after `STATE`, so a script that cuts columns by position moves. `--json` output carries `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd` on every Cube and no `costPerHour`.
 
 ### Added
 
@@ -17,7 +32,7 @@ This release is 0.11.0. The package is below 1.0, so a breaking change moves the
 - `--billing pool|monthly` on `krova cubes create`.
 - A refusal of the billing rails (a `409` with `no_plan`, `no_pool`, `pool_full`, `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` or `cube_in_error`) now prints a hint for its own code instead of "The resource is busy or in a conflicting state. Try again in a moment.", and a `403` `forbidden_cube_scoped_key` says the key is limited to one Cube.
 - `krova pricing` prints the plans, the Sandbox Pool prices and the five monthly Cube sizes as tables instead of a JSON blob.
-- Not run against the live API: the product flag is not switched on yet, so all of this is checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock.
+- This was checked against the OpenAPI document and a local mock.
 
 ### Other changes
 

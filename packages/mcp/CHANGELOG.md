@@ -4,7 +4,17 @@ All notable changes to `@krovacloud/mcp` are documented here. The format is base
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.7.1
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7. It also moves the server to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.
+
+### Fixed
+
+- Tool descriptions and the README follow the live model. Nothing says the pools are about to launch (`get_pricing`, `get_space`, `get_pool` and `create_cube` did), `power_off_cube` and `pause_cube` say that a Sandbox Cube gives its vCPU and RAM back to the pool while its disk still counts against it and a monthly Cube keeps its monthly price (they said a paused Cube was billed for storage only, and that powering off saves money), "the Free plan" is "a space with no plan", and `create_cube` no longer lists `stopped_limit` as a create refusal (it comes from a stop, a pause or a start).
+- `wake_cube`, `resume_cube`, `power_off_cube` and `pause_cube` name the refusals the billing rails give them (`pool_full`, `capacity_full`, `no_pool`, `no_plan`, `stopped_limit`, and `monthly_cube_unpaid` for a monthly Cube stopped for an unpaid renewal). `resize_cube` says a bigger monthly Cube is charged the price difference at once, needs `billing.manage` and is refused for a key limited to one Cube. Every tool that moves money says a key limited to one Cube gets `403` `forbidden_cube_scoped_key`, and the README says which tools those are. `create_cube` gives the real size bounds of a Sandbox Cube (16 vCPU, 32 GB RAM, 60 GB disk) in place of "16 vCPU, 32 GB, 100 GB, raisable for your space".
+- `get_pricing` says the hourly rates in its answer are the prices of legacy Cubes, so a model does not quote them to a new customer. `accept_backup_share` lists the `destination_*` codes, including `destination_pool_full`.
+
+## 0.7.0 (2026-12-19)
 
 This release is 0.7.0 (the SDK it depends on is 0.9.0, a breaking change).
 
@@ -12,7 +22,7 @@ This release is 0.7.0 (the SDK it depends on is 0.9.0, a breaking change).
 
 - The Sandbox Pool and monthly Cube pricing (krovacloud/krova#995), 12 tools. Pool: `get_pool`, `get_pool_menu`, `get_pool_usage` and `preview_pool` (read-only; `preview_pool` is a POST that changes nothing) and `set_pool` (`vcpu`, `diskGb`, `requestId?`, `idempotencyKey?`; moves money, so destructive). Cube billing: `cancel_cube` (`keepBackup?`; deletes the Cube when its paid month ends, so destructive), `undo_cancel_cube`, `promote_cube`, `convert_cube` and `migrate_cube` (charge money or cannot be undone, so destructive), and `demote_cube` and `undo_demote_cube` (reversible, not destructive). `create_cube` takes `billing` (`pool` or `monthly`). `get_pricing` and `get_space` describe the new `pool`, `cubeSizes` and null `tier`.
 - A failed call now reaches the model with its machine-readable code, and for a billing refusal the fields the API sent beside it: `Krova Cloud API error (409): <message> — code: pool_full — details: {...}`. Before, only the sentence was passed on, so a model could not tell `no_pool` from `pool_full` without parsing prose. An error with no code reads as before.
-- Not run against the live API: the product flag is not switched on yet, so the tools are checked against the OpenAPI document built from krovacloud/krova#995 and against a local mock. No tool is removed; `get_cube` and `list_cubes` return what the API returns, which after the launch has no `costPerHour`, and no `maxConcurrentCubes` on a plan.
+- The tools were checked against the OpenAPI document and a local mock. No tool is removed; `get_cube` and `list_cubes` return what the API returns, which has no `costPerHour`, and no `maxConcurrentCubes` on a plan.
 
 - Pause and previews. `pause_cube` and `resume_cube` (`cubeId`, `idempotencyKey?`) pause a running Cube with its memory and resume it. `list_previews`, `create_preview` (`cubeId`, `port`, `ttlSeconds?`, `mode?`, `idempotencyKey?`), `get_preview` and `delete_preview` (revoke) make and manage private links to a Cube port. The link is returned once and is a credential, so the description tells the model to give it to the user only. `idleAction` on `create_cube` takes `pause` as well as `stop` and `delete`, and `wake_cube` says that a paused Cube needs `resume_cube`.
 

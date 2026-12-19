@@ -235,7 +235,7 @@ export class Krova implements INodeType {
 						value: 'pause',
 						action: 'Pause a cube',
 						description:
-							'Pause a running Cube with its memory (asynchronous). CPU and RAM are freed and the Cube is billed for storage only; Resume carries on where it left off, with processes and in-memory state intact (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with 409. A Cube with more than 32 GB of RAM, or on the Free plan, cannot pause, and a pause lasts at most 7 days, then the Cube is powered off.',
+							'Pause a running Cube with its memory (asynchronous). CPU and RAM are freed (a paused Sandbox Cube gives its vCPU and RAM back to the pool, and its disk plus the memory file still count against it; a monthly Cube keeps its monthly price); Resume carries on where it left off, with processes and in-memory state intact (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with 409. A Cube with more than 32 GB of RAM, or in a space with no plan, cannot pause, and a pause lasts at most 7 days, then the Cube is powered off.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -248,7 +248,7 @@ export class Krova implements INodeType {
 						value: 'power-off',
 						action: 'Power off a cube',
 						description:
-							'Power off a running Cube (preserves data, stops compute billing, frees host RAM). If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
+							'Power off a running Cube (preserves data, frees host RAM). A powered-off Sandbox Cube gives its vCPU and RAM back to the pool but its disk still counts against it, and a monthly Cube keeps its monthly price, so powering off does not change the bill. A Sandbox Cube stop is refused with 409 stopped_limit when the space already holds the most stopped or paused Sandbox Cubes it may. If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -261,7 +261,7 @@ export class Krova implements INodeType {
 						value: 'resize',
 						action: 'Resize a cube',
 						description:
-							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. Billable: a larger Cube costs more per hour. Refused with 409 while the Cube is paused.',
+							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. A Sandbox Cube must fit in the Sandbox Pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage). Refused with 409 while the Cube is paused.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -742,7 +742,7 @@ export class Krova implements INodeType {
 						],
 						default: 'pool',
 						description:
-							'Which rail pays for the Cube. Leave it out to let the space decide. Before the Sandbox Pool launches the API refuses any value.',
+							'Which rail pays for the Cube. Leave it out to let the space decide.',
 						routing: { send: { type: 'body', property: 'billing' } },
 					},
 					{
@@ -785,7 +785,7 @@ export class Krova implements INodeType {
 						type: 'options',
 						default: 'stop',
 						description:
-							'What happens when the Cube has been idle for the idle timeout. "Delete" needs an Idle Timeout and is not allowed on a Cube with termination protection. "Pause" needs an Idle Timeout too and is not available on the Free plan.',
+							'What happens when the Cube has been idle for the idle timeout. "Delete" needs an Idle Timeout and is not allowed on a Cube with termination protection. "Pause" needs an Idle Timeout too and is not available in a space with no plan.',
 						options: [
 							{ name: 'Delete', value: 'delete', description: 'Delete the Cube' },
 							{
@@ -1081,7 +1081,7 @@ export class Krova implements INodeType {
 						type: 'options',
 						default: 'stop',
 						description:
-							'What happens when the Cube has been idle for the idle timeout. "Delete" and "Pause" need an Idle Timeout on the Cube; "Delete" is not allowed on a Cube with termination protection, and "Pause" is not available on the Free plan.',
+							'What happens when the Cube has been idle for the idle timeout. "Delete" and "Pause" need an Idle Timeout on the Cube; "Delete" is not allowed on a Cube with termination protection, and "Pause" is not available in a space with no plan.',
 						options: [
 							{ name: 'Delete', value: 'delete', description: 'Delete the Cube' },
 							{ name: 'Pause', value: 'pause', description: 'Pause the Cube with its memory' },
@@ -1224,7 +1224,7 @@ export class Krova implements INodeType {
 						value: 'getPricing',
 						action: 'Get pricing',
 						description:
-							'Get the hourly rates and volume tiers, the paid plans, the Sandbox Pool prices and the five monthly Cube sizes',
+							'Get the paid plans, the Sandbox Pool prices, the five monthly Cube sizes and the hourly rates of legacy Cubes',
 						routing: {
 							request: {
 								method: 'GET',

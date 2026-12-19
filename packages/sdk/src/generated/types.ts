@@ -229,13 +229,13 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description The five sizes a Cube with `billing: monthly` comes in, with the flat monthly price of each. Empty until Cubes are sold this way. */
+                            /** @description The five sizes a Cube with `billing: monthly` comes in, with the flat monthly price of each. */
                             cubeSizes: components["schemas"]["CubeSizeClass"][];
                             currency: string;
                             note: string;
-                            /** @description The paid plans: Lite, Hobby, Scale and Fleet. A plan gives credit and features (snapshots and kept backups of deleted Cubes), never a pool and never a disk, and a space needs one to create or buy anything. The credit resets each month and unused credit is lost. Maximum disk is 100 GB per Cube on every plan; ask support to raise it for a space. Empty until the plans are available. The `tiers` above are the hourly volume tiers of `legacy` Cubes. */
+                            /** @description The paid plans: Lite, Hobby, Scale and Fleet. A plan gives credit and features (snapshots and kept backups of deleted Cubes), never a pool and never a disk, and a space needs one to create or buy anything. The credit resets each month and unused credit is lost. A plan has no Cube size of its own: a Sandbox Cube is limited by the Sandbox Pool (see `pool.perCubeMaxCap`) and a Cube with a monthly price is one of `cubeSizes`. `limits.maxVcpus` and `limits.maxRamMb` are the largest Cube any plan can run and are the same on every plan; no plan caps lower. The `tiers` above are the hourly volume tiers of `legacy` Cubes. */
                             plans: components["schemas"]["PricingPlan"][];
-                            /** @description What a Sandbox Pool costs and how big it can be. Null until the pool is available. */
+                            /** @description What a Sandbox Pool costs and how big it can be. */
                             pool: components["schemas"]["PricingPool"] | null;
                             rates: {
                                 diskGbPerHour: number;
@@ -844,7 +844,7 @@ export interface paths {
                         /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
-                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too, and is not available on the Free plan.
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too.
                          * @default stop
                          * @enum {string}
                          */
@@ -896,7 +896,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube; with `billing: "monthly"`: `billing.manage` as well, because the create charges the space), a plan limit or a safety check refused it, or, with `snapshotId`, the source Cube is suspended. */
+                /** @description You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube; with `billing: "monthly"`: `billing.manage` as well, because the create charges the space), a safety check refused it (or, on a space that already ran hourly Cubes, a plan limit), or, with `snapshotId`, the source Cube is suspended. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -914,7 +914,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The space's billing state refuses the create. Match on `code`, never on the status or the message. no_plan: the space has no paid plan, so nothing can be created or bought. no_pool: the space has a paid plan and no pool, so a Sandbox Cube can't be created (create it with `billing: monthly`, or set a pool first). pool_full: the pool has no room for this Cube, and fields beside `code` name the short resource and what adding it costs. capacity_full: the fleet has no room to sell. All five codes: pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds. */
+                /** @description The space's billing state refuses the create. Match on `code`, never on the status or the message. no_plan: the space has no paid plan, so nothing can be created or bought. no_pool: the space has a paid plan and no pool, so a Sandbox Cube can't be created (create it with `billing: monthly`, or set a pool first). pool_full: the pool has no room for this Cube, and fields beside `code` name the short resource and what adding it costs. capacity_full: the fleet has no room to sell. insufficient_funds: a Cube with `billing: monthly` was refused its first charge after the funds check passed (another charge took the money in between), so nothing was created and nothing was charged. stopped_limit comes from stopping or pausing a Sandbox Cube, not from a create: the space already holds the most stopped or paused Sandbox Cubes it may. Every code of the billing rails: pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -932,7 +932,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"] | components["schemas"]["CubeSizeError"];
                     };
                 };
-                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
+                /** @description The create rate limit was reached. It limits how many Cubes a Space can create per minute and per month to stop abuse, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -1032,7 +1032,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
+                /** @description The create rate limit was reached. It limits how many Cubes a Space can create per minute and per month to stop abuse, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -1228,7 +1228,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description The create rate limit was reached. It is set per minute and per month by the space's plan, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
+                /** @description The create rate limit was reached. It limits how many Cubes a Space can create per minute and per month to stop abuse, and deleted Cubes count. `Retry-After` gives the seconds until you can create again. */
                 429: {
                     headers: {
                         /** @description Seconds to wait before retrying. */
@@ -1384,7 +1384,7 @@ export interface paths {
                         /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
-                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too, and is not available on the Free plan.
+                         * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too.
                          * @enum {string}
                          */
                         idleAction?: "stop" | "delete" | "pause";
@@ -1559,7 +1559,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1632,7 +1632,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1687,7 +1687,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2134,7 +2134,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2171,7 +2171,7 @@ export interface paths {
         put?: never;
         /**
          * Pause a running Cube with its memory
-         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free and the Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate, rounded up to a whole GB). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and the Free plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
+         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free. A paused Sandbox Cube gives its vCPU and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded up to a whole GB) still count against the pool. A Cube with a monthly price keeps its monthly price. On a Space that already ran hourly Cubes, a paused Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and a Space with no plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
          */
         post: {
             parameters: {
@@ -2201,7 +2201,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plan cannot pause (`code: "pause_free_plan"`), or the Cube is suspended. */
+                /** @description The Space has no plan, so it cannot pause (`code: "pause_free_plan"`), or the Cube is suspended. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2579,7 +2579,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (no_plan, no_pool, pool_full, capacity_full). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (the pools have not launched). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2616,7 +2616,7 @@ export interface paths {
         put?: never;
         /**
          * Resize a Cube (asynchronous)
-         * @description Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, your plan's per-Cube size limit (including any override on your space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: "insufficient_host_capacity"` and the `dimension` that ran out. A resize of a monthly Cube to a bigger size charges the price difference at once, so it also needs `billing.manage` and is refused with 403 for a key limited to one Cube; it is refused with 409 `capacity_full` when the fleet has no room to sell the growth, and nothing is charged.
+         * @description Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, the size limit that applies to the Cube (a Sandbox Cube must fit in your Sandbox Pool and stay within the largest Sandbox Cube; a Cube with a monthly price moves between its five sizes; a Space that already ran hourly Cubes keeps its plan's per-Cube size limit, including any override on the space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: "insufficient_host_capacity"` and the `dimension` that ran out. A resize of a monthly Cube to a bigger size charges the price difference at once, so it also needs `billing.manage` and is refused with 403 for a key limited to one Cube; it is refused with 409 `capacity_full` when the fleet has no room to sell the growth, and nothing is charged.
          */
         post: {
             parameters: {
@@ -2673,7 +2673,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Invalid body, a value out of range or above your plan's limit, a disk shrink, no change, the Cube is not `running` or `stopped`, or the host has no capacity (then `code` is `insufficient_host_capacity` and `dimension` is `cpu`, `ram` or `disk`). */
+                /** @description Invalid body, a value out of range or above the size limit that applies to the Cube, a disk shrink, no change, the Cube is not `running` or `stopped`, or the host has no capacity (then `code` is `insufficient_host_capacity` and `dimension` is `cpu`, `ram` or `disk`). */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -2861,7 +2861,7 @@ export interface paths {
         put?: never;
         /**
          * Resume a paused Cube
-         * @description Queues a resume: the Cube's memory is loaded back on the server that paused it and the Cube carries on where it left off. The plan's Running Cubes limit and the credit balance are checked as for a start, and the server must have room for the Cube's CPU and RAM: if it has none, the answer is a retryable 503 `host_full` with a `Retry-After` header, and the Cube stays paused with its memory kept. Resuming bills the 60-second start minimum. If the memory cannot be loaded (its files are gone, or the server's hardware or the disk changed), the Cube ends `stopped` with its disk intact and an Activity line saying so; start it to boot it fresh. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. `operation` reads `resuming` until the Cube is running again; the `cube.resumed` and `cube.running` webhooks follow.
+         * @description Queues a resume: the Cube's memory is loaded back on the server that paused it and the Cube carries on where it left off. A resume is checked as a start is: a Sandbox Cube needs room in the Sandbox Pool and a Space with no plan or no pool is refused with 409 and a billing `code`, and a Space that already ran hourly Cubes is also held to its plan's Running Cubes limit and its credit balance. The server must have room for the Cube's CPU and RAM: if it has none, the answer is a retryable 503 `host_full` with a `Retry-After` header, and the Cube stays paused with its memory kept. Resuming bills the 60-second start minimum. If the memory cannot be loaded (its files are gone, or the server's hardware or the disk changed), the Cube ends `stopped` with its disk intact and an Activity line saying so; start it to boot it fresh. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. `operation` reads `resuming` until the Cube is running again; the `cube.resumed` and `cube.running` webhooks follow.
          */
         post: {
             parameters: {
@@ -2891,7 +2891,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plan's Running Cubes limit is reached, or the Cube is suspended. */
+                /** @description The Cube is suspended, or, for a Space that already ran hourly Cubes, its plan's Running Cubes limit is reached. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3425,7 +3425,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
-                /** @description The Cube is not set to cancel (`code: "not_cancelled"`), or is already being deleted (`code: "already_deleting"`). */
+                /** @description The Cube is not set to cancel (`code: "not_cancelled"`), is already being deleted (`code: "already_deleting"`), is in an error state (`code: "cube_in_error"`), or its paid month has ended (`code: "cycle_ended"`). In the last two cases the cancel can no longer be undone. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4942,13 +4942,15 @@ export interface components {
         PricingPlan: {
             /** @description The monthly credit the plan includes, in USD. It resets each month, unused credit is lost, and it is spent before the balance. A plan gives credit and features, never a Sandbox Pool and never a disk. */
             includedUsageUsdPerMonth: number;
-            /** @description What the plan allows a space. `maxVcpus`, `maxRamMb` and `maxDiskGb` are the max size per Cube. A null limit has no cap. */
+            /** @description What the plan gives a space: the snapshot features. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox Cube is sized by the Sandbox Pool (see `pool.perCubeMaxCap`) and a Cube with a monthly price is one of `cubeSizes`. `maxVcpus` and `maxRamMb` are the largest Cube any plan can run, the same on every plan. A null limit has no cap. */
             limits: {
                 autoSnapshotCadenceHours: number | null;
-                /** @description Maximum disk per Cube, in GB. 100 on every plan. Support can raise it for a space. */
+                /** @description The most disk a Cube can have, in GB: the same on every plan. A Sandbox Cube is capped lower, see `pool.perCubeMaxCap`. Support can raise it for a space. */
                 maxDiskGb: number;
                 maxManualSnapshotsPerCube: number | null;
+                /** @description The largest Cube any plan can run, in MB of RAM (32768); no plan caps lower. It is the platform ceiling, not a per-plan limit. */
                 maxRamMb: number;
+                /** @description The largest Cube any plan can run, in vCPUs (16); no plan caps lower. It is the platform ceiling, not a per-plan limit. */
                 maxVcpus: number;
             };
             name: string;
@@ -5071,7 +5073,7 @@ export interface components {
             plan?: {
                 /**
                  * Format: date-time
-                 * @description When the paid period ends. Null on Free, which has none.
+                 * @description When the paid period ends. Null when the plan has no paid period running.
                  */
                 currentPeriodEnd: string | null;
                 /** @description USD of included usage left to use now. Usage draws on it before the balance. Null unless the caller is an owner or holds billing.view, the same as the balance. */
@@ -5257,7 +5259,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Rate limit exceeded for the Space (its Running Cubes limit of mutations a minute, never fewer than 10; start and stop are counted apart from the other mutations). `Retry-After` gives the seconds to wait. */
+        /** @description Rate limit exceeded for the Space (600 mutations per 60 seconds, or its Running Cubes limit a minute, never fewer than 10, for a Space that already ran hourly Cubes; start and stop are counted apart from the other mutations). `Retry-After` gives the seconds to wait. */
         RateLimited: {
             headers: {
                 [name: string]: unknown;

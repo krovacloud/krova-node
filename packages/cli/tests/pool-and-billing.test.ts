@@ -142,7 +142,7 @@ test("poolRows, previewRows and setResultLines read the pool", () => {
   assert.match(setResultLines({ status: "scheduled", kind: "cancel", effectiveAt: "2027-01-01", pool: POOL })[0] ?? "", /pool ends at 2027-01-01; nothing is deleted/);
 });
 
-test("billingRows describes each billing kind and shows costPerHour only when the server sends it", () => {
+test("billingRows describes each billing kind and never prints an hourly cost", () => {
   const base = cube("c", "n", { costPerHour: undefined });
   const pool = Object.fromEntries(billingRows({ ...base, billing: "pool" } as never));
   assert.equal(pool.Billing, describeBilling("pool"));
@@ -156,8 +156,9 @@ test("billingRows describes each billing kind and shows costPerHour only when th
   assert.equal(monthly["Paid through"], "2027-01-01T00:00:00.000Z");
   assert.equal(monthly["Cancels at cycle end"], "yes");
 
-  const before = Object.fromEntries(billingRows({ ...base, billing: "legacy", costPerHour: 0.05 } as never));
-  assert.equal(before["Cost/hour"], "$0.05");
+  const legacy = Object.fromEntries(billingRows({ ...base, billing: "legacy" } as never));
+  assert.equal(legacy.Billing, describeBilling("legacy"));
+  assert.equal("Cost/hour" in legacy, false);
   assert.equal(describeBilling(undefined), "-");
 });
 
@@ -171,7 +172,11 @@ test("every billing refusal code has its own hint, and the hint replaces the gen
   const scoped = new CubeScopedKeyError("limited", { status: 403, code: "forbidden_cube_scoped_key" });
   assert.match(errorHint(scoped, "x") ?? "", /limited to one Cube/);
   // Another 409 keeps the generic hint.
-  assert.match(errorHint(new KrovaError("busy", { status: 409, code: "pool_in_use" }), "x") ?? "", /conflicting state/);
+  assert.match(errorHint(new KrovaError("busy", { status: 409, code: "cube_busy" }), "x") ?? "", /conflicting state/);
+  // A 409 where waiting changes nothing says what to do instead.
+  assert.match(errorHint(new KrovaError("in use", { status: 409, code: "pool_in_use" }), "x") ?? "", /krova pool usage/);
+  assert.match(errorHint(new KrovaError("no", { status: 409, code: "monthly_cube_no_delete" }), "x") ?? "", /krova cubes cancel/);
+  assert.match(errorHint(new KrovaError("unpaid", { status: 409, code: "monthly_cube_unpaid" }), "x") ?? "", /missed month is paid/);
 });
 
 // ── the CLI against a mock API ───────────────────────────────────────────────
@@ -402,9 +407,13 @@ test("`krova pricing` prints the plans, the pool and the monthly sizes", async (
   assert.match(run.stdout, /Sandbox Pool \(RAM is 2 GB per vCPU\)/);
   assert.match(run.stdout, /Monthly Cube sizes/);
   assert.doesNotMatch(run.stdout, /\{"slug"/);
+  // The hourly rates are last and say they are for legacy Cubes only.
+  assert.match(run.stdout, /Legacy hourly rates \(only for Cubes in spaces that already billed by the hour\)/);
+  assert.match(run.stdout, /rates\.vcpuPerHour\s+0\.01/);
+  assert.ok(run.stdout.indexOf("Plans (credit") < run.stdout.indexOf("Legacy hourly rates"), "plans come before the legacy rates");
 });
 
-test("`krova pricing` before the launch (pool null, no sizes) still prints", async () => {
+test("`krova pricing` with no pool and no sizes still prints", async () => {
   reply(200, {
     currency: "USD",
     rates: { vcpuPerHour: 0.01, ramGbPerHour: 0.005, diskGbPerHour: 0.0001 },
