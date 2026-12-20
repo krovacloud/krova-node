@@ -9,6 +9,10 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.9.
 
+### Changed
+
+- The `ssh2` dependency moves from `^1.17.0` to `^2.0.0`. The `@krovacloud/sdk/ssh` entry (`connectCube`, `run()`, files, processes) behaves the same; it was checked against real OpenSSH servers. `ssh2` 2.0.0 needs Node 16 or newer (this package already needs 22), drops Pageant (Windows agent) support and no longer generates an ed25519 key whose public half cannot be read back. The `ssh2` 1.x line is no longer in this package's range, so an app that pins its own `ssh2` next to the SDK should move to 2.x too.
+
 ### Fixed
 
 - A `503` on a call that creates a Cube or moves money (`cubes.create`, `pool.set`, `cubes.promote`, `cubes.convert`, `cubes.migrate` and `cubes.resize`) is no longer retried unless the call carries an `idempotencyKey` (or, for `pool.set`, a `requestId` in the body). A `503` does not prove the call did nothing, and a repeat could have created a second Cube or charged a monthly price or a pool increase twice. A `429` is still always retried, and a `503` on every other call is retried as before.
