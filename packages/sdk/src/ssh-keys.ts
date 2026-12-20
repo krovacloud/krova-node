@@ -1,10 +1,11 @@
 /**
  * Make an ed25519 key pair for SSH that ssh2 can read back.
  *
- * ssh2's own `utils.generateKeyPairSync("ed25519")` sometimes (about 6 times in 1000, 12 of 2000
- * measured) writes a public key one byte short, and ssh2's parser then rejects it with "Malformed
- * OpenSSH public key". Such a key can never log in. This makes another pair until the public half
- * parses, so a Cube is never created with a key that cannot be used.
+ * ssh2 1.x's `utils.generateKeyPairSync("ed25519")` sometimes (about 6 times in 1000, 12 of 2000
+ * measured) wrote a public key one byte short, and ssh2's parser then rejected it with "Malformed
+ * OpenSSH public key". Such a key can never log in. ssh2 2.0.0 fixed the generator (no bad pair in
+ * 20,000 tries). This still makes another pair until the public half parses, as a cheap guard, so a
+ * Cube is never created with a key that cannot be used.
  */
 import ssh2 from "ssh2";
 
