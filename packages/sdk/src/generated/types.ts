@@ -5076,9 +5076,9 @@ export interface components {
                  * @description When the paid period ends. Null when the plan has no paid period running.
                  */
                 currentPeriodEnd: string | null;
-                /** @description USD of included usage left to use now. Usage draws on it before the balance. Null unless the caller is an owner or holds billing.view, the same as the balance. */
+                /** @description USD of plan credit left to use now. A Sandbox Pool, a Cube or a backup charge draws on it before the balance (the plan fee does not). Null unless the caller is an owner or holds billing.view, the same as the balance. */
                 includedUsageRemainingUsd: number | null;
-                /** @description USD of Cube usage the plan includes each month. It resets each month and does not roll over. */
+                /** @description USD of plan credit the plan includes each month (the field keeps its older name). It resets each month, unused credit is lost, and it does not roll over. */
                 includedUsageUsd: number;
                 /** @description The plan's slug. */
                 slug: string;
