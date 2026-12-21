@@ -1,5 +1,5 @@
 /**
- * `@krovacloud/sdk/sandbox` — bring a sandbox Cube up from a krova.yaml spec.
+ * `@krovacloud/sdk/sandbox` — bring a sandbox up from a krova.yaml spec.
  *
  * Node only. The functions `sandboxUp`, `sandboxDown` and `sandboxStatus` do the work; the CLI
  * (`krova sandbox up|down|status|validate`) and the MCP tools are thin wrappers over them, and

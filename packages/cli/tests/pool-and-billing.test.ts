@@ -110,7 +110,7 @@ test("poolRows, previewRows and setResultLines read the pool", () => {
   const rows = Object.fromEntries(poolRows({ state: "active", pool: { ...POOL, pendingChange: { vcpu: 0, ramGb: 0, diskGb: 0 } } }));
   assert.equal(rows["Price per month"], "$26.00");
   assert.equal(rows["Pending change"], "the pool ends at the end of the period");
-  assert.equal(rows["Largest Sandbox Cube"], "4 vCPU, 8 GB RAM, 60 GB disk");
+  assert.equal(rows["Largest Sandbox"], "4 vCPU, 8 GB RAM, 60 GB disk");
 
   const preview = Object.fromEntries(
     previewRows({
@@ -188,7 +188,7 @@ test("`krova pool show` prints the pool, and `--json` prints the API body", asyn
   assert.equal(seen.url, "/api/v1/spaces/space_1/pool");
   assert.match(text.stdout, /State\s+active/);
   assert.match(text.stdout, /Price per month\s+\$26\.00/);
-  assert.match(text.stdout, /Largest Sandbox Cube\s+4 vCPU, 8 GB RAM, 60 GB disk/);
+  assert.match(text.stdout, /Largest Sandbox\s+4 vCPU, 8 GB RAM, 60 GB disk/);
 
   const asJson = await runCli(api.baseUrl, ["pool", "show", "--json"]);
   assert.deepEqual(JSON.parse(asJson.stdout), { state: "active", pool: POOL });
@@ -323,7 +323,7 @@ test("`krova cubes undo-cancel`, `promote`, `demote`, `undo-demote`, `convert` a
     { args: ["promote", "web", "-y"], method: "POST", url: "promote", payload: { billing: "monthly", cubeId: "cube_1", cycleStartedAt: "a", cycleEndsAt: "b", monthlyPriceUsd: "12.0000" }, out: /now billed monthly at \$12\.00 a month/ },
     { args: ["demote", "web"], method: "POST", url: "demote", payload: { cubeId: "cube_1", demoteAt: "2027-01-01T00:00:00.000Z" }, out: /moves into the pool at 2027-01-01/ },
     { args: ["undo-demote", "web"], method: "DELETE", url: "demote", payload: { cubeId: "cube_1", cleared: false }, out: /No demote was scheduled/ },
-    { args: ["convert", "web", "-y"], method: "POST", url: "convert", payload: { billing: "pool", cubeId: "cube_1" }, out: /now a Sandbox Cube, billed from the pool/ },
+    { args: ["convert", "web", "-y"], method: "POST", url: "convert", payload: { billing: "pool", cubeId: "cube_1" }, out: /now a Sandbox, billed from the pool/ },
     { args: ["migrate", "web", "-y"], method: "POST", url: "migrate", payload: { billing: "monthly", cubeId: "cube_1", cycleStartedAt: "a", cycleEndsAt: "b", monthlyPriceUsd: "21.0000" }, out: /now billed monthly at \$21\.00 a month/ },
   ];
   for (const c of cases) {

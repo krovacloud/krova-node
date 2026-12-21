@@ -24,7 +24,7 @@ import { SpecError } from "./types.js";
 
 const { utils } = ssh2;
 
-/** The label every sandbox Cube carries; its value is the sandbox name. */
+/** The label every sandbox carries; its value is the sandbox name. */
 export const SANDBOX_LABEL = "sandbox";
 
 /** The steps `up` goes through, in order. */
@@ -79,7 +79,7 @@ export interface SandboxUpOptions {
    * baked file) is built once on a builder Cube whose disk is kept as a template, and the next run
    * with the same setup forks it. `false` turns the cache off. `fresh` builds a new template even
    * when one exists, and `maxAgeMs` (default 14 days) is how old a template may be. A cache that
-   * cannot be used never stops `up`: the setup runs on the sandbox Cube and a warning says why.
+   * cannot be used never stops `up`: the setup runs on the sandbox and a warning says why.
    */
   templateCache?: false | TemplateCacheOptions;
   /**
@@ -106,7 +106,7 @@ export interface SandboxUpResult {
   /**
    * What the template cache did, when this call made a Cube from a spec with a setup: `hit` (forked a
    * template, so setup was skipped), `built` (built one, then forked it) or `uncached` (the cache was
-   * not used; `reason` says why, and setup ran on the sandbox Cube). Absent when the spec has no
+   * not used; `reason` says why, and setup ran on the sandbox). Absent when the spec has no
    * setup, the Cube already existed, or `templateCache` is false.
    */
   template?: TemplateOutcome;
@@ -153,7 +153,7 @@ export function publicKeyFromPrivate(privateKey: string | Uint8Array, passphrase
   return `${key.type} ${key.getPublicSSH().toString("base64")}`;
 }
 
-/** The second label of a sandbox Cube: an id only the owner of the SSH key can work out. */
+/** The second label of a sandbox: an id only the owner of the SSH key can work out. */
 export const SANDBOX_ID_LABEL = "sandbox-id";
 
 /**
@@ -479,7 +479,7 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     cube = await adopt(existing);
   } else {
     if (cacheApplies && cacheOptions !== undefined && hash !== undefined) {
-      // Find a template for this setup, or build one. It never makes the sandbox Cube: it only says what to make it from.
+      // Find a template for this setup, or build one. It never makes the sandbox: it only says what to make it from.
       try {
         template = await prepareTemplate({
           krova,

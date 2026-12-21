@@ -210,7 +210,7 @@ export type ResizeCubeResult =
   paths["/spaces/{spaceId}/cubes/{cubeId}/resize"]["post"]["responses"][200]["content"]["application/json"];
 
 /**
- * Which rail pays for a Cube: `pool` is a Sandbox Cube drawn from the space's Sandbox Pool,
+ * Which rail pays for a Cube: `pool` is a Sandbox drawn from the space's Sandbox Pool,
  * `monthly` a Cube with a flat monthly price, `legacy` the per-second hourly Cube that only
  * spaces already billing by the hour still have. It is not the `sandbox` field (the Cube
  * deletes itself) and has nothing to do with the warm-Cube pool.
@@ -282,7 +282,7 @@ export type PoolMenu =
 export type PoolPreview =
   paths["/spaces/{spaceId}/pool/preview"]["post"]["responses"][200]["content"]["application/json"];
 
-/** The 200 response of `pool.usage`: used against bought for vCPU, RAM and disk, and the Sandbox Cube counts. */
+/** The 200 response of `pool.usage`: used against bought for vCPU, RAM and disk, and the Sandbox counts. */
 export type PoolUsage =
   paths["/spaces/{spaceId}/pool/usage"]["get"]["responses"][200]["content"]["application/json"];
 
@@ -741,7 +741,7 @@ export class KrovaClient {
      * and so is `resources.diskGb`: it defaults to the source Cube's disk and
      * cannot be smaller.
      *
-     * `billing` picks the rail: `"pool"` makes a Sandbox Cube drawn from the space's pool,
+     * `billing` picks the rail: `"pool"` makes a Sandbox drawn from the space's pool,
      * `"monthly"` a Cube with a flat monthly price at one of the five sizes in
      * `catalog.pricing().cubeSizes` (it needs `billing.manage` too, because the create
      * charges the space). Left out, the space decides. A refused create throws a
@@ -1001,8 +1001,8 @@ export class KrovaClient {
      * echoes the `previous` and `requested` sizes. The Cube keeps its current
      * size until the worker applies the change. Disk can only grow. Throws a
      * {@link KrovaError} with status `400` for a value out of range, above the
-     * size limit that applies to the Cube (a Sandbox Cube must fit in the Sandbox
-     * Pool and stay within the largest Sandbox Cube, a `monthly` Cube moves
+     * size limit that applies to the Cube (a Sandbox must fit in the Sandbox
+     * Pool and stay within the largest Sandbox, a `monthly` Cube moves
      * between its five sizes), a disk shrink, no change, a Cube that is not
      * `running` or `stopped`, or a host without room, and `409` while a resize is
      * already queued or a transfer is in flight. Needs the `cube.manage`
@@ -1135,7 +1135,7 @@ export class KrovaClient {
     },
 
     /**
-     * Move a Sandbox Cube (`billing: pool`) out of the pool to `monthly`. It leaves the pool at
+     * Move a Sandbox (`billing: pool`) out of the pool to `monthly`. It leaves the pool at
      * once and the full monthly price of its size is charged now (plan credit, then the
      * balance, then the saved card), starting a new cycle. Refused while the Cube has an
      * auto-delete option set. Needs both `cube.manage` and `billing.manage`.
@@ -1164,7 +1164,7 @@ export class KrovaClient {
 
     /**
      * Ask for a `monthly` Cube to move into the pool when its paid cycle ends, with no refund.
-     * Refused now when the Cube is over the largest Sandbox Cube or the pool has no room, and
+     * Refused now when the Cube is over the largest Sandbox or the pool has no room, and
      * checked again at the cycle end: if the pool has no room then, the Cube renews as it was.
      * Undo it with {@link KrovaClient.cubes.undoDemote}. Needs both `cube.manage` and `billing.manage`.
      *
@@ -1218,7 +1218,7 @@ export class KrovaClient {
 
     /**
      * Move a `legacy` (hourly) Cube into the pool: one final hourly charge to the second, then
-     * no further charge. Refused when the Cube is over the largest Sandbox Cube or the pool has
+     * no further charge. Refused when the Cube is over the largest Sandbox or the pool has
      * no room. Needs both `cube.manage` and `billing.manage`.
      *
      * @param opts Optional `idempotencyKey` (max 255 chars, scoped per space).
@@ -1273,10 +1273,10 @@ export class KrovaClient {
     /**
      * Power off a running Cube (asynchronous — power-off is enqueued). The Cube
      * becomes `stopped` (its host RAM is freed); start it again with `wake`. A
-     * powered-off Sandbox Cube gives its vCPU and RAM back to the Sandbox Pool, but
+     * powered-off Sandbox gives its vCPU and RAM back to the Sandbox Pool, but
      * its disk still counts against the pool; a `monthly` Cube keeps its flat
      * monthly price, so powering it off does not change the bill. A stop of a
-     * Sandbox Cube while the Space already holds the most stopped or paused ones it
+     * Sandbox while the Space already holds the most stopped or paused ones it
      * may is a {@link BillingRefusedError} (`stopped_limit`).
      *
      * By default the guest is asked to shut down and given about 30 seconds to
@@ -1377,7 +1377,7 @@ export class KrovaClient {
      * Pause a running Cube with its memory (asynchronous: the pause is queued).
      *
      * The Cube's memory and device state are written to its server's disk and its
-     * process ends, so CPU and RAM are freed. A paused Sandbox Cube gives its vCPU
+     * process ends, so CPU and RAM are freed. A paused Sandbox gives its vCPU
      * and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded
      * up to a whole GB) still count against the pool. A `monthly` Cube keeps its
      * monthly price. `resume` loads the memory again and the Cube
@@ -1385,7 +1385,7 @@ export class KrovaClient {
      * connections do not survive. While paused, `wake`, `restart`, `resize`,
      * `restore` and a move are refused with `409`. A Cube with more than 32 GB of
      * RAM, or in a Space with no plan, cannot pause; a pause lasts at most 7 days,
-     * then the Cube is powered off. A pause that would put a Sandbox Cube over the
+     * then the Cube is powered off. A pause that would put a Sandbox over the
      * most stopped or paused ones a Space may hold is a {@link BillingRefusedError}
      * (`stopped_limit`).
      *
@@ -1427,7 +1427,7 @@ export class KrovaClient {
      * loaded back on the server that paused it and the Cube carries on where it
      * left off; `operation` reads `"resuming"` until it is `running` again, and
      * the `cube.resumed` and `cube.running` webhooks follow. A resume is checked
-     * as a start is: a Sandbox Cube needs room in the Sandbox Pool, and a Space
+     * as a start is: a Sandbox needs room in the Sandbox Pool, and a Space
      * with no plan or no pool is refused with a {@link BillingRefusedError}
      * (`no_plan`, `no_pool`, `pool_full`). If the memory cannot be loaded the Cube
      * ends `stopped` with its disk intact: start it with `wake`.
@@ -1609,7 +1609,7 @@ export class KrovaClient {
       return data;
     },
 
-    /** What the space's Sandbox Cubes use against what is bought, the Cube counts, the stopped-Cube limit and the largest single Sandbox Cube. Needs `billing.view`. */
+    /** What the space's Sandboxes use against what is bought, the Cube counts, the stopped-Cube limit and the largest single Sandbox. Needs `billing.view`. */
     usage: async (spaceId: string): Promise<PoolUsage> => {
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/pool/usage", {
         params: { path: { spaceId } },

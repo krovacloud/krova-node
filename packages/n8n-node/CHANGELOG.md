@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.4.
 
+### Changed
+
+- Operation and field descriptions and the README say "Sandbox" and "Sandboxes" where they said "Sandbox Cube" and "Sandbox Cubes". Resource, operation and field names are unchanged.
+
 ### Fixed
 
 - Operation and field descriptions and the README follow the live model. Nothing says the pools are about to launch (Cube **Create** → **Billing** and the **Pool** resource did), **Power Off** and **Pause** no longer say that powering off stops billing or that a paused Cube is billed for storage only (a Sandbox Cube gives its vCPU and RAM back to the pool and its disk still counts against it; a monthly Cube keeps its monthly price), **Resize** no longer says a larger Cube costs more per hour (a bigger monthly size charges the price difference now and needs `billing.manage`), and "the Free plan" is "a space with no plan".
