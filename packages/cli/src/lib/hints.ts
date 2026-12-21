@@ -40,10 +40,10 @@ export const BILLING_HINTS: Record<BillingRefusalCode, string> = {
   no_pool:
     "This space has a paid plan and no Sandbox Pool. Buy one with `krova pool set --vcpu <n> --disk <gb>` (sizes: `krova pool menu`), or create a monthly Cube with `--billing monthly`.",
   pool_full:
-    "The Sandbox Pool has no room for this. Stop or delete a Sandbox Cube, or raise the pool with `krova pool set`. `krova pool usage` shows what is used.",
+    "The Sandbox Pool has no room for this. Stop or delete a Sandbox, or raise the pool with `krova pool set`. `krova pool usage` shows what is used.",
   capacity_full: "Krova has no room to sell that right now. Try a smaller size, or try again later.",
   stopped_limit:
-    "The space already holds the most stopped Sandbox Cubes it may. Delete or start one before stopping another. `krova pool usage` shows the count.",
+    "The space already holds the most stopped Sandboxes it may. Delete or start one before stopping another. `krova pool usage` shows the count.",
   insufficient_funds: "The charge was refused and nothing was charged. Add credit or update the saved card, then try again.",
   period_ended:
     "The pool's paid period has ended and is waiting to renew. Wait for the renewal, then try again; if the last renewal payment failed, add credit or update the saved card first.",
@@ -62,7 +62,7 @@ export const CONFLICT_HINTS: Record<string, string> = {
   monthly_cube_unpaid:
     "This monthly Cube was stopped because its renewal was not paid. It starts again when the missed month is paid: add credit or update the saved card.",
   pool_in_use:
-    "The space's Sandbox Cubes and kept backups use more than that size. Stop or delete some, then try again. `krova pool usage` shows what is used.",
+    "The space's Sandboxes and kept backups use more than that size. Stop or delete some, then try again. `krova pool usage` shows what is used.",
 };
 
 /** True when `err` (or anything in its cause chain) is a connection failure. */

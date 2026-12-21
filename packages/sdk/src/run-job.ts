@@ -1,7 +1,7 @@
 /**
  * `runJob`: run one command, such as a test suite, on a throwaway Cube and get the result.
  *
- * It creates a sandbox Cube (it deletes itself after `deleteAfterMinutes`, 2 hours by
+ * It creates a sandbox (it deletes itself after `deleteAfterMinutes`, 2 hours by
  * default, even if this process dies), waits for it to run, copies the local folder over
  * with `files.sync`, runs the command in that folder with its output streamed, copies the
  * `pull` paths back, and deletes the Cube, also on a failure and on an abort. The command's

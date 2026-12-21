@@ -119,7 +119,7 @@ describe("krova sandbox up: the template cache", () => {
     const r = await run(["sandbox", "up", spec(SETUP)]);
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /Template\s+not used/);
-    assert.match(r.stderr, /warning: The template cache was not used: .*Setup runs on the sandbox Cube instead/);
+    assert.match(r.stderr, /warning: The template cache was not used: .*Setup runs on the sandbox instead/);
     assert.equal(builds(), 1);
   });
 

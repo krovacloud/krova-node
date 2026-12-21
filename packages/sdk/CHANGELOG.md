@@ -11,6 +11,7 @@ Every merge to `main` publishes a patch, so this entry ships in the next patch o
 
 ### Changed
 
+- The README, the doc comments and the sandbox spec schema say "Sandbox" and "Sandboxes" where they said "Sandbox Cube" and "Sandbox Cubes". Names, types, error codes and field names are unchanged.
 - The `ssh2` dependency moves from `^1.17.0` to `^2.0.0`. The `@krovacloud/sdk/ssh` entry (`connectCube`, `run()`, files, processes) behaves the same; it was checked against real OpenSSH servers. `ssh2` 2.0.0 needs Node 16 or newer (this package already needs 22), drops Pageant (Windows agent) support and no longer generates an ed25519 key whose public half cannot be read back. The `ssh2` 1.x line is no longer in this package's range, so an app that pins its own `ssh2` next to the SDK should move to 2.x too.
 
 ### Fixed

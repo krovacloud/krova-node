@@ -87,9 +87,9 @@ const ACTIONS: BillingAction[] = [
   {
     name: "promote",
     description:
-      "turn a Sandbox Cube into a monthly Cube: it leaves the pool at once and the full monthly price of its size is charged now (plan credit, then the balance, then the saved card). Refused while the Cube has an auto-delete option set. Needs cube.manage and billing.manage",
+      "turn a Sandbox into a monthly Cube: it leaves the pool at once and the full monthly price of its size is charged now (plan credit, then the balance, then the saved card). Refused while the Cube has an auto-delete option set. Needs cube.manage and billing.manage",
     question: (cube) =>
-      `Move sandbox cube ${cube} out of the pool to a monthly Cube? The full monthly price is charged now.`,
+      `Move sandbox ${cube} out of the pool to a monthly Cube? The full monthly price is charged now.`,
     run: ({ client, space, id, idem }) => client.cubes.promote(space, id, idem),
     lines: (r, id) => [
       `Cube ${id} is now billed monthly at ${usdText(r.monthlyPriceUsd)} a month`,
@@ -99,7 +99,7 @@ const ACTIONS: BillingAction[] = [
   {
     name: "demote",
     description:
-      "move a monthly Cube into the pool when its paid month ends, with no refund. Refused now if the Cube is over the largest Sandbox Cube or the pool has no room, and checked again at the end of the month. Undo it with `krova cubes undo-demote`. Needs cube.manage and billing.manage",
+      "move a monthly Cube into the pool when its paid month ends, with no refund. Refused now if the Cube is over the largest Sandbox or the pool has no room, and checked again at the end of the month. Undo it with `krova cubes undo-demote`. Needs cube.manage and billing.manage",
     run: ({ client, space, id, idem }) => client.cubes.demote(space, id, idem),
     lines: (r, id) => [
       `Cube ${id} moves into the pool at ${r.demoteAt}`,
@@ -118,10 +118,10 @@ const ACTIONS: BillingAction[] = [
   {
     name: "convert",
     description:
-      "move a legacy (hourly) Cube into the pool: one final hourly charge to the second, then no further charge. Refused if the Cube is over the largest Sandbox Cube or the pool has no room. Needs cube.manage and billing.manage",
+      "move a legacy (hourly) Cube into the pool: one final hourly charge to the second, then no further charge. Refused if the Cube is over the largest Sandbox or the pool has no room. Needs cube.manage and billing.manage",
     question: (cube) => `Move legacy cube ${cube} into the pool? It is charged by the hour one last time.`,
     run: ({ client, space, id, idem }) => client.cubes.convert(space, id, idem),
-    lines: (_r, id) => [`Cube ${id} is now a Sandbox Cube, billed from the pool`],
+    lines: (_r, id) => [`Cube ${id} is now a Sandbox, billed from the pool`],
   },
   {
     name: "migrate",

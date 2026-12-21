@@ -235,7 +235,7 @@ export class Krova implements INodeType {
 						value: 'pause',
 						action: 'Pause a cube',
 						description:
-							'Pause a running Cube with its memory (asynchronous). CPU and RAM are freed (a paused Sandbox Cube gives its vCPU and RAM back to the pool, and its disk plus the memory file still count against it; a monthly Cube keeps its monthly price); Resume carries on where it left off, with processes and in-memory state intact (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with 409. A Cube with more than 32 GB of RAM, or in a space with no plan, cannot pause, and a pause lasts at most 7 days, then the Cube is powered off.',
+							'Pause a running Cube with its memory (asynchronous). CPU and RAM are freed (a paused Sandbox gives its vCPU and RAM back to the pool, and its disk plus the memory file still count against it; a monthly Cube keeps its monthly price); Resume carries on where it left off, with processes and in-memory state intact (open network connections reset). While paused, Start, Restart, Resize, Restore and Set SSH Port are refused with 409. A Cube with more than 32 GB of RAM, or in a space with no plan, cannot pause, and a pause lasts at most 7 days, then the Cube is powered off.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -248,7 +248,7 @@ export class Krova implements INodeType {
 						value: 'power-off',
 						action: 'Power off a cube',
 						description:
-							'Power off a running Cube (preserves data, frees host RAM). A powered-off Sandbox Cube gives its vCPU and RAM back to the pool but its disk still counts against it, and a monthly Cube keeps its monthly price, so powering off does not change the bill. A Sandbox Cube stop is refused with 409 stopped_limit when the space already holds the most stopped or paused Sandbox Cubes it may. If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
+							'Power off a running Cube (preserves data, frees host RAM). A powered-off Sandbox gives its vCPU and RAM back to the pool but its disk still counts against it, and a monthly Cube keeps its monthly price, so powering off does not change the bill. A Sandbox stop is refused with 409 stopped_limit when the space already holds the most stopped or paused Sandboxes it may. If the Cube has deleteWhenStopped on, powering it off deletes it and its disk, so run Get on the Cube first and check Delete When Stopped.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -261,7 +261,7 @@ export class Krova implements INodeType {
 						value: 'resize',
 						action: 'Resize a cube',
 						description:
-							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. A Sandbox Cube must fit in the Sandbox Pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage). Refused with 409 while the Cube is paused.',
+							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. A Sandbox must fit in the Sandbox Pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage). Refused with 409 while the Cube is paused.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -367,9 +367,9 @@ export class Krova implements INodeType {
 					{
 						name: 'Convert Legacy to Sandbox',
 						value: 'convert',
-						action: 'Convert a legacy cube to a sandbox cube',
+						action: 'Convert a legacy cube to a sandbox',
 						description:
-							'Move a legacy (hourly) Cube into the Sandbox Pool: one final hourly charge, then none. Refused when the Cube is over the largest Sandbox Cube or the pool has no room. It cannot be undone.',
+							'Move a legacy (hourly) Cube into the Sandbox Pool: one final hourly charge, then none. Refused when the Cube is over the largest Sandbox or the pool has no room. It cannot be undone.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -380,7 +380,7 @@ export class Krova implements INodeType {
 					{
 						name: 'Demote Monthly to Sandbox',
 						value: 'demote',
-						action: 'Demote a monthly cube to a sandbox cube',
+						action: 'Demote a monthly cube to a sandbox',
 						description:
 							'Move a monthly Cube into the Sandbox Pool when its paid month ends, with no refund. Checked again then: with no room in the pool the Cube stays monthly. Undo it with Undo Demote before then.',
 						routing: {
@@ -405,8 +405,8 @@ export class Krova implements INodeType {
 					{
 						name: 'Promote Sandbox to Monthly',
 						value: 'promote',
-						action: 'Promote a sandbox cube to a monthly cube',
-						description: 'Move a Sandbox Cube out of the pool to a monthly Cube: the full monthly price of its size is charged now (plan credit, then the balance, then the saved card)',
+						action: 'Promote a sandbox to a monthly cube',
+						description: 'Move a Sandbox out of the pool to a monthly Cube: the full monthly price of its size is charged now (plan credit, then the balance, then the saved card)',
 						routing: {
 							request: {
 								method: 'POST',
@@ -737,7 +737,7 @@ export class Krova implements INodeType {
 							{
 								name: 'Sandbox Pool',
 								value: 'pool',
-								description: "A Sandbox Cube drawn from the space's Sandbox Pool. It has no price of its own.",
+								description: "A Sandbox drawn from the space's Sandbox Pool. It has no price of its own.",
 							},
 						],
 						default: 'pool',

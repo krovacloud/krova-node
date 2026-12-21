@@ -339,7 +339,7 @@ export async function prepareTemplate(ctx: TemplateContext): Promise<TemplateOut
   const emit = ctx.onEvent ?? (() => {});
   emit("template", "start", `setup hash ${hash}`);
   const uncached = (reason: string): TemplateOutcome => {
-    ctx.warnings.push(`The template cache was not used: ${reason}. Setup runs on the sandbox Cube instead.`);
+    ctx.warnings.push(`The template cache was not used: ${reason}. Setup runs on the sandbox instead.`);
     emit("template", "skipped", reason);
     return { hash, outcome: "uncached", reason };
   };
@@ -386,14 +386,14 @@ function commandStrings(command: Command): string[] {
  * Refuse a spec whose setup holds a secret. A template keeps everything setup wrote, and anyone who
  * can fork it can read the disk, so a secret in a setup command, a `setupEnv` value or a baked
  * file would be handed to them. A `setupEnv` name that looks like a secret is refused too. Secrets
- * belong in `secrets`, which reach only the sandbox Cube and never a template. Throws a
+ * belong in `secrets`, which reach only the sandbox and never a template. Throws a
  * {@link SpecError}; the message names the place and never the value.
  */
 export function assertNoSecretsInSetup(spec: SandboxSpec, secretValues: Readonly<Record<string, string>>, readFile: (file: SpecFile) => Uint8Array): void {
   const issues: { path: string; message: string }[] = [];
   for (const name of Object.keys(spec.setupEnv)) {
     if (looksLikeSecretName(name)) {
-      issues.push({ path: `/setupEnv/${name}`, message: "the name looks like a secret. setupEnv is baked into a template that anyone who can fork it can read. Pass it as a secret instead, which reaches the sandbox Cube only." });
+      issues.push({ path: `/setupEnv/${name}`, message: "the name looks like a secret. setupEnv is baked into a template that anyone who can fork it can read. Pass it as a secret instead, which reaches the sandbox only." });
     }
   }
   const places: { path: string; text: string }[] = [];
@@ -405,7 +405,7 @@ export function assertNoSecretsInSetup(spec: SandboxSpec, secretValues: Readonly
   for (const [name, value] of Object.entries(secretValues)) {
     for (const place of places) {
       if (value !== "" && (place.text.includes(value) || place.text.includes(Buffer.from(value, "utf8").toString("latin1")))) {
-        issues.push({ path: place.path, message: `holds the value of the secret ${name}. A secret in setup would be baked into the template. Remove it; the secret is written to the sandbox Cube after setup.` });
+        issues.push({ path: place.path, message: `holds the value of the secret ${name}. A secret in setup would be baked into the template. Remove it; the secret is written to the sandbox after setup.` });
         break;
       }
     }

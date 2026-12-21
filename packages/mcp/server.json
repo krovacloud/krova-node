@@ -69,7 +69,7 @@
         },
         {
           "name": "KROVA_SANDBOX_SECRET_ENV",
-          "description": "Optional. Comma-separated names of the environment variables that sandbox_up may read as secrets and send over SSH to a sandbox Cube. A spec cannot name any other, and names starting with KROVA_ are never allowed.",
+          "description": "Optional. Comma-separated names of the environment variables that sandbox_up may read as secrets and send over SSH to a sandbox. A spec cannot name any other, and names starting with KROVA_ are never allowed.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"
