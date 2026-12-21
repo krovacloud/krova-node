@@ -173,17 +173,23 @@ if (stale) {
 // packages that changed, so most runs leave the MCP package untouched and npm's
 // latest is already in the registry. Without this the step would try to publish
 // a version the registry already holds and fail the release for no reason.
+//
+// ⛔ Ask for THIS version directly. Do not list and scan.
+//
+// This check used to read `GET /v0.1/servers?search=cloud.krova` and look for the version in the result. That list is paginated (30 per page by default), one record per version, ordered by version STRING ascending ("0.10.0" sorts before "0.3.5"), and the registry's own docs say "the first result for a server is not necessarily its latest version". Once cloud.krova/mcp had more than 30 versions, the newest one (0.7.4) sat on page 2 behind `metadata.nextCursor`, the scan never saw it, the script went on to publish, and the registry answered `version_already_exists`. That failed the release run 50753929340 on 2026-12-21 although nothing needed publishing.
+//
+// `GET /v0.1/servers/{serverName}/versions/{version}` returns one exact version, or 404 when the registry does not have it. It does not depend on how many versions exist. Source: https://registry.modelcontextprotocol.io/openapi.yaml, path `/v0.1/servers/{serverName}/versions/{version}`.
+//
+// Presence is the test, not `isLatest`: the registry refuses to publish any version it already holds, latest or not.
+const REGISTRY_URL = (process.env.MCP_REGISTRY_URL || "https://registry.modelcontextprotocol.io").replace(/\/+$/, "");
 let alreadyLive = false;
 try {
-  const url = `https://registry.modelcontextprotocol.io/v0.1/servers?search=${encodeURIComponent(server.name.split("/")[0])}`;
+  const url = `${REGISTRY_URL}/v0.1/servers/${encodeURIComponent(server.name)}/versions/${encodeURIComponent(latest)}`;
   const res = await fetch(url);
   if (res.ok) {
     const body = await res.json();
-    alreadyLive = (body.servers ?? []).some((entry) => {
-      const detail = entry.server ?? entry;
-      const meta = entry._meta?.["io.modelcontextprotocol.registry/official"];
-      return detail.name === server.name && detail.version === latest && meta?.isLatest;
-    });
+    const detail = body.server ?? body;
+    alreadyLive = detail.name === server.name && detail.version === latest;
   }
 } catch {
   // A registry read failure is not a reason to skip — fall through and let
@@ -191,7 +197,7 @@ try {
 }
 
 if (alreadyLive) {
-  console.log(`▸ registry already serves ${latest} as latest — nothing to do`);
+  console.log(`▸ ${server.name} ${latest} is already published to the registry — nothing to do`);
   process.exit(0);
 }
 
