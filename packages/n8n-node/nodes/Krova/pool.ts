@@ -59,7 +59,7 @@ const poolSize = (operations: string[]): INodeProperties[] => [
 ];
 
 /**
- * The Sandbox Pool resource: the space's pool, what its Sandbox Cubes use of it, the fixed sizes
+ * The Sandbox Pool resource: the space's pool, what its Sandboxes use of it, the fixed sizes
  * and a price preview, and buying or resizing it. Each operation maps to one operation of the
  * published OpenAPI spec under /spaces/{spaceId}/pool.
  */
@@ -92,7 +92,7 @@ export const poolProperties: INodeProperties[] = [
 				value: 'usage',
 				action: 'Get the sandbox pool usage',
 				description:
-					'What the space Sandbox Cubes use of the pool against what is bought, the Cube counts and the stopped-Cube limit. Needs billing.view.',
+					"What the space's Sandboxes use of the pool against what is bought, the Cube counts and the stopped-Cube limit. Needs billing.view.",
 				routing: { request: { method: 'GET', url: `=/spaces/${SPACE}/pool/usage` } },
 			},
 			{

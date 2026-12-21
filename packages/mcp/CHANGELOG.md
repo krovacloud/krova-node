@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7. It also moves the server to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.
 
+### Changed
+
+- Tool descriptions, the tool title "Promote Sandbox To Monthly", the README, `server.json` and the skill say "Sandbox" and "Sandboxes" where they said "Sandbox Cube" and "Sandbox Cubes". Tool names, arguments, error codes and field names are unchanged.
+
 ### Fixed
 
 - Tool descriptions and the README follow the live model. Nothing says the pools are about to launch (`get_pricing`, `get_space`, `get_pool` and `create_cube` did), `power_off_cube` and `pause_cube` say that a Sandbox Cube gives its vCPU and RAM back to the pool while its disk still counts against it and a monthly Cube keeps its monthly price (they said a paused Cube was billed for storage only, and that powering off saves money), "the Free plan" is "a space with no plan", and `create_cube` no longer lists `stopped_limit` as a create refusal (it comes from a stop, a pause or a start).

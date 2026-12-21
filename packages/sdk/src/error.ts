@@ -146,10 +146,10 @@ export function krovaErrorFrom(response: Response, body: unknown): KrovaError {
  * Match on `code`, never on the message.
  *
  * - `no_plan`: the space has no paid plan, so nothing can be created, started or bought.
- * - `no_pool`: a paid plan and no Sandbox Pool, so a Sandbox Cube cannot be created or started.
+ * - `no_pool`: a paid plan and no Sandbox Pool, so a Sandbox cannot be created or started.
  * - `pool_full`: the pool has no room. Fields beside `code` name the short resource and what adding it costs.
  * - `capacity_full`: the fleet has no room to sell a pool or Cube this size.
- * - `stopped_limit`: a stop of a Sandbox Cube while the space already holds the most stopped ones it may (`limit` and `current`).
+ * - `stopped_limit`: a stop of a Sandbox while the space already holds the most stopped ones it may (`limit` and `current`).
  * - `insufficient_funds`: the first charge was refused after the balance check passed (`priceUsd` and `shortfallUsd`). Nothing was charged.
  * - `period_ended`: the pool's paid period has ended and is waiting to renew; an increase is refused until it does.
  * - `cycle_ended`: a monthly Cube's paid cycle has ended and is waiting to renew; a resize up, or an undo of a cancel, is refused until it does.

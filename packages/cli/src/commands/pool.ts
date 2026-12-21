@@ -47,7 +47,7 @@ export function poolRows(state: PoolState): [string, string][] {
           : `${describePoolSize(pool.pendingChange)} at the end of the period`
         : "none",
     ],
-    ["Largest Sandbox Cube", describePoolSize(pool.perCubeMax)],
+    ["Largest Sandbox", describePoolSize(pool.perCubeMax)],
   );
   return rows;
 }
@@ -125,7 +125,7 @@ function showCmd(): Command {
 
 function usageCmd(): Command {
   return new Command("usage")
-    .description("show what the space's Sandbox Cubes use of the pool, and the largest single Sandbox Cube (needs billing.view)")
+    .description("show what the space's Sandboxes use of the pool, and the largest single Sandbox (needs billing.view)")
     .action(async (_opts, cmd: Command) => {
       const rt = getRuntime(cmd);
       const client = makeClient(rt.res);
@@ -136,9 +136,9 @@ function usageCmd(): Command {
         ["vCPU", `${usage.vcpu.used} of ${usage.vcpu.total} in use`],
         ["RAM (GB)", `${usage.ramGb.used} of ${usage.ramGb.total} in use`],
         ["Disk (GB)", `${usage.diskGb.used} of ${usage.diskGb.total} reserved (kept backups: ${usage.backupDiskGb} GB)`],
-        ["Sandbox Cubes", `${usage.runningCubes} running, ${usage.aliveCubes} alive`],
+        ["Sandboxes", `${usage.runningCubes} running, ${usage.aliveCubes} alive`],
         ["Stopped or paused", `${usage.stoppedOrPausedCubes.current} of ${usage.stoppedOrPausedCubes.limit} allowed`],
-        ["Largest Sandbox Cube", usage.perCubeMax ? describePoolSize(usage.perCubeMax) : "-"],
+        ["Largest Sandbox", usage.perCubeMax ? describePoolSize(usage.perCubeMax) : "-"],
       ]);
     });
 }
@@ -232,7 +232,7 @@ function setCmd(): Command {
 
 export function poolCommand(): Command {
   const pool = new Command("pool").description(
-    "manage the space's Sandbox Pool: vCPU and disk bought for the whole space and shared by its Sandbox Cubes (billing pool). A plan gives credit and features, never a pool",
+    "manage the space's Sandbox Pool: vCPU and disk bought for the whole space and shared by its Sandboxes (billing pool). A plan gives credit and features, never a pool",
   );
   pool.addCommand(showCmd());
   pool.addCommand(setCmd());

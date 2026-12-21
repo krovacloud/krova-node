@@ -212,7 +212,7 @@ function nameAndSpec(file: string | undefined, name: string | undefined, lenient
 /** `krova sandbox` — a Cube that comes up ready from a krova.yaml spec. */
 export function sandboxCommand(): Command {
   const cmd = new Command("sandbox").description(
-    "bring up, check and delete a sandbox Cube described by a krova.yaml spec (env vars and secrets are written over SSH, never to the API)",
+    "bring up, check and delete a sandbox described by a krova.yaml spec (env vars and secrets are written over SSH, never to the API)",
   );
 
   cmd

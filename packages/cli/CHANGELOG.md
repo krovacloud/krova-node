@@ -8,6 +8,7 @@ Every merge to `main` publishes a patch, so this entry ships in the next patch o
 
 ### Changed
 
+- The help text, the hints, the README and the `krova pool` table rows say "Sandbox" and "Sandboxes" where they said "Sandbox Cube" and "Sandbox Cubes" (the row `Largest Sandbox Cube` is now `Largest Sandbox`, and `Sandbox Cubes` is now `Sandboxes`). Commands, flags, `--json` keys and error codes are unchanged.
 - `krova pricing` lists the plans, the Sandbox Pool and the five monthly Cube sizes first, and the hourly rates and volume tiers last under "Legacy hourly rates", with the API's note that they are the prices of Cubes in spaces that already billed by the hour. They used to be the first thing printed, with no label.
 - `krova cubes get` no longer has code for a `Cost/hour` row: the API stopped sending `costPerHour` at the launch.
 

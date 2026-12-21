@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://krova.cloud/schemas/krova-spec/v1.json",
   "title": "Krova sandbox spec, version 1",
-  "description": "A krova.yaml (or JSON) file that describes one sandbox Cube. Version 1 is add-only: keys are only ever added, optional, with defaults that keep old behavior. A key that is not listed here and does not start with x- is an error. Rules the schema cannot express (ranges of durations, an image with a template, a secret that is also an env name, size totals, the label key sandbox) are checked by the readers and listed in vectors.json.",
+  "description": "A krova.yaml (or JSON) file that describes one sandbox. Version 1 is add-only: keys are only ever added, optional, with defaults that keep old behavior. A key that is not listed here and does not start with x- is an error. Rules the schema cannot express (ranges of durations, an image with a template, a secret that is also an env name, size totals, the label key sandbox) are checked by the readers and listed in vectors.json.",
   "type": "object",
   "required": ["version"],
   "properties": {
