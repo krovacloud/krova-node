@@ -80,7 +80,7 @@ Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
 - **vCPU / RAM (GB) / Disk (GB)** — sent as nested `resources.{vcpu,ramGb,diskGb}`. A Sandbox (the default once the Space has a pool) is at most 16 vCPU, 32 GB RAM and 60 GB disk and must fit in the pool; a **Monthly** Cube must be exactly one of the five sizes in **Catalog → Get Pricing** (`cubeSizes`). A plan sets no Cube size of its own.
 - **Region** (optional) — a region slug from **Catalog → Get Regions**. Leave empty, or enter `auto`, to let Krova pick any region with capacity.
 - **User Data** (optional) — a cloud-init script run at first boot (max 16 KB).
-- **Create limit** — the API limits how many Cubes a Space can create, per minute and per month, to stop abuse, and deleted Cubes count toward it. Over a limit the API answers `429` and the node fails; the response's `Retry-After` header says how long to wait before trying again. Changes (POST, PATCH and DELETE) are also limited to 600 a minute per Space, and a Space that already ran hourly Cubes keeps its Running Cubes limit a minute instead (never fewer than 10); reads are not limited.
+- **Create limit** — the API limits how many Cubes a Space can create, per minute and per month, to stop abuse, and deleted Cubes count toward it. Over a limit the API answers `429` and the node fails; the response's `Retry-After` header says how long to wait before trying again. Every authenticated call, reads included, counts toward 600 requests per 60 seconds per API key. Changes are also limited per space, to 600 per 60 seconds, and starting, stopping, pausing and resuming have no per-space limit of their own. A space that already ran hourly Cubes is instead limited to its Running Cubes limit a minute (never fewer than 10), with starts and stops counted apart from other changes. Setting the Sandbox Pool, promote, migrate, convert, and a monthly create or monthly resize that may charge the saved card also share a budget of 20 an hour per space.
 - **Money and retries** — Create, Resize, Pool → Set, Promote, Convert and Migrate can charge money or make a Cube. The node does not repeat a call by itself, but n8n's **Retry On Fail** setting does, after any error. Add an **Idempotency Key** (and a **Request ID** on Pool → Set) before you turn it on, so the API recognizes the repeat and does not charge twice.
 - **Sandbox options** (optional, each sent only when added) — they make a Cube that deletes itself, so use them only for a Cube you can lose. **Sandbox** is the shortcut: the Cube deletes itself after 24 hours, with automatic snapshots and the backup kept on delete off. **Delete After (Minutes)** sets the deadline (5 to 43200), **Delete When Stopped** deletes the Cube when it stops, and **Idle Action** set to Delete, with an **Idle Timeout (Minutes)** (10 to 10080), deletes it after an idle stretch instead of powering it off. **Labels** are key/value pairs, up to 32 per Cube. A Cube with termination protection can't have an auto-delete. Krova sends a `cube.expiring` webhook when a deadline is less than 10 minutes away; **Extend** moves the deadline, and sends it again for the new one.
 - **Termination protection** — add **Termination Protection** to Create to opt the Cube out of deletion from the start, or run **Set Termination Protection** on it later.
@@ -252,18 +252,18 @@ Each operation returns the raw Krova Cloud API response, ready to reference down
 
 ## Example workflow
 
-**Provision a Cube every morning, power it off every night — pay only for the hours you use.**
+**Start a Sandbox every morning and delete it every night.**
 
-1. **Schedule Trigger** (`0 8 * * *`) → **Krova Cloud** — Resource *Catalog*, Operation *Get Images* — to resolve the image slug you want to boot.
-2. **Krova Cloud** — Resource *Cube*, Operation *Create*. Set the Space ID, a Name, the Image slug from step 1, your SSH Public Key, and `vCPU` / `RAM (GB)` / `Disk (GB)`. The response contains the new Cube's ID.
-3. A second **Schedule Trigger** (`0 20 * * *`) → **Krova Cloud** — Resource *Cube*, Operation *List* → **Filter** for the Cubes you want idle → **Krova Cloud** — Operation *Power Off* on each Cube ID.
+1. **Schedule Trigger** (`0 8 * * *`) → **Krova Cloud**, Resource *Catalog*, Operation *Get Images*, to resolve the image slug you want to boot.
+2. **Krova Cloud**, Resource *Cube*, Operation *Create*. Set the Space ID, a Name, the Image slug from step 1, your SSH Public Key and `vCPU` / `RAM (GB)` / `Disk (GB)`. The response contains the new Cube's ID.
+3. A second **Schedule Trigger** (`0 20 * * *`) → **Krova Cloud**, Resource *Cube*, Operation *List* → **Filter** for the Cubes you are done with → **Krova Cloud**, Operation *Delete* on each Cube ID.
 
-Because a stopped Cube keeps its disk but stops compute billing, this pattern gives you an ephemeral-by-day, zero-compute-by-night box driven entirely from n8n. Swap *Power Off* for *Delete* if you want it torn down instead of parked.
+Deleting a Sandbox gives its vCPU, RAM and disk back to the Sandbox Pool; the pool itself keeps its monthly price. *Power Off* instead of *Delete* keeps the disk, which still counts against the pool, and lowers no bill (only a legacy hourly Cube is billed for less while stopped).
 
 ## Compatibility
 
 - Requires an n8n instance with the community-nodes feature enabled.
-- Built and tested against `n8n-workflow` 2.x and Node.js **22 or later**.
+- Built and tested against `n8n-workflow` 3.x and Node.js **22 or later**.
 
 ## Related packages
 
