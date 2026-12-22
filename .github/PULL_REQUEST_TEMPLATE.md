@@ -18,6 +18,7 @@
 - [ ] `@krovacloud/cli`
 - [ ] `@krovacloud/mcp`
 - [ ] `@krovacloud/webhook`
+- [ ] `@krovacloud/ai-sdk`
 - [ ] `n8n-nodes-krova`
 - [ ] None (workspace tooling / CI / docs only)
 

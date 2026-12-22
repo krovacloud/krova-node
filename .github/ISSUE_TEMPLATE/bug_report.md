@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with a Krova Cloud package (SDK, CLI, MCP, webhook, n8n)
+about: Report a problem with a Krova Cloud package (SDK, CLI, MCP, webhook, AI SDK, n8n)
 title: "[Bug]: "
 labels: bug
 assignees: ""
@@ -14,6 +14,7 @@ assignees: ""
 - [ ] `@krovacloud/cli`
 - [ ] `@krovacloud/mcp`
 - [ ] `@krovacloud/webhook`
+- [ ] `@krovacloud/ai-sdk`
 - [ ] `n8n-nodes-krova`
 
 ## Describe the bug

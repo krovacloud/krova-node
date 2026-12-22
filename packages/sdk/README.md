@@ -13,7 +13,7 @@ The official TypeScript SDK for the [Krova Cloud](https://krova.cloud) API — a
 - **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
 - **Full escape hatch** — `client.raw` exposes the underlying typed client for every operation in the bundled OpenAPI spec (Domains, TCP mappings, Snapshots, Backups, Imports, Webhooks, and more).
 - **Zero-config resilience** — automatic retries on `429` / `503`, honoring `Retry-After`.
-- **ESM + CJS** — ships both, with bundled `.d.ts` declarations. No runtime dependencies beyond `openapi-fetch`.
+- **ESM + CJS** — ships both, with bundled `.d.ts` declarations. Runtime dependencies: `openapi-fetch`, `ssh2` (the SSH entry), and `ajv` and `yaml` (the sandbox entry).
 
 ## Install
 
