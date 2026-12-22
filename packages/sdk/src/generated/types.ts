@@ -2250,7 +2250,7 @@ export interface paths {
         put?: never;
         /**
          * Power off a running Cube
-         * @description Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: "power_off_in_progress"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off.
+         * @description Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: "power_off_in_progress"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off. While a backup of the Cube is running (a snapshot being created), the Cube is busy for a few minutes: a power-off, forced or not, is refused at once with 409 and `code: "snapshot_in_progress"`, nothing is changed, so try again when the backup is done.
          */
         post: {
             parameters: {
@@ -2300,7 +2300,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
-                /** @description The Cube is not running, it is being moved to another server, or `force` was sent while a power-off is already queued or running for it (`code: "power_off_in_progress"`). */
+                /** @description The Cube is not running, it is being moved to another server, `force` was sent while a power-off is already queued or running for it (`code: "power_off_in_progress"`), or a backup of the Cube is running (`code: "snapshot_in_progress"`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2308,10 +2308,10 @@ export interface paths {
                     content: {
                         "application/json": {
                             /**
-                             * @description Present only when `force` met a power-off that is already queued or running.
+                             * @description `power_off_in_progress` is present only when `force` met a power-off that is already queued or running. `snapshot_in_progress` is present when a backup of the Cube is running; try again in a few minutes.
                              * @enum {string}
                              */
-                            code?: "power_off_in_progress";
+                            code?: "power_off_in_progress" | "snapshot_in_progress";
                             /** @example A power-off is already queued or running for this Cube. Wait for it to finish, then force a stop if the Cube is still running. */
                             error: string;
                         };
@@ -2692,7 +2692,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description A resize is already queued for this Cube, or a transfer is in progress. For a Cube billed monthly, `code` is `cycle_ended` when its paid cycle has ended and is waiting to renew: a resize up is refused until the renewal runs, so wait for it, then resize; a Cube already stopped for a missed renewal does not renew until the renewal is paid, so add credit to pay it first (the message says which). A resize down is still accepted. The billing codes of create (no_plan, no_pool, pool_full, capacity_full) can also come back. Match on `code`. */
+                /** @description A resize is already queued for this Cube, a transfer is in progress, or a backup of the Cube is running (`code` is `snapshot_in_progress`: the Cube is busy for a few minutes, nothing is changed or charged, so try again when the backup is done; a resize down of a Cube billed monthly is still accepted during a backup, because it is only scheduled for the end of the paid cycle). For a Cube billed monthly, `code` is `cycle_ended` when its paid cycle has ended and is waiting to renew: a resize up is refused until the renewal runs, so wait for it, then resize; a Cube already stopped for a missed renewal does not renew until the renewal is paid, so add credit to pay it first (the message says which). A resize down is still accepted. The billing codes of create (no_plan, no_pool, pool_full, capacity_full) can also come back. Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5259,7 +5259,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Rate limit exceeded for the Space (600 mutations per 60 seconds, or its Running Cubes limit a minute, never fewer than 10, for a Space that already ran hourly Cubes; start and stop are counted apart from the other mutations). `Retry-After` gives the seconds to wait. */
+        /** @description Rate limit exceeded for the Space (600 mutations per 60 seconds, or its Running Cubes limit a minute, never fewer than 10, for a Space that already ran hourly Cubes). The per-key limit and the hourly budget for actions that move money answer the same way. `Retry-After` gives the seconds to wait. */
         RateLimited: {
             headers: {
                 [name: string]: unknown;

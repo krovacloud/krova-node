@@ -1005,7 +1005,9 @@ export class KrovaClient {
      * Pool and stay within the largest Sandbox, a `monthly` Cube moves
      * between its five sizes), a disk shrink, no change, a Cube that is not
      * `running` or `stopped`, or a host without room, and `409` while a resize is
-     * already queued or a transfer is in flight. Needs the `cube.manage`
+     * already queued or a transfer is in flight, or while a backup of the Cube is
+     * running (`code` `snapshot_in_progress`: try again in a few minutes; a size
+     * decrease of a `monthly` Cube is still accepted). Needs the `cube.manage`
      * permission.
      *
      * A resize of a `monthly` Cube to a bigger size charges the price difference at once, so it also needs `billing.manage`, a key limited to one Cube gets a {@link CubeScopedKeyError}, and a refusal is a {@link BillingRefusedError} (`capacity_full`, or `cycle_ended` while the paid month waits to renew; a resize down is still accepted). A `503` is not retried unless the call carries an `idempotencyKey`.
@@ -1284,6 +1286,9 @@ export class KrovaClient {
      * no chance to unmount, so the next start may run a filesystem check. A
      * `force` request while a power-off is already queued or running is refused
      * with `409`; a request without `force` is accepted and covered by it.
+     *
+     * While a backup of the Cube is running, the power-off (forced or not) is refused
+     * with `409` and `code` `snapshot_in_progress`: try again in a few minutes.
      *
      * @param opts Optional `force` and `idempotencyKey` (max 255 chars, scoped per space).
      */
