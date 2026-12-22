@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Scalar } from "yaml";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
 import {
   findSandboxCubes,
   maskSecrets,
@@ -46,6 +46,16 @@ const upOptions = (extra: Partial<SandboxUpOptions> & { spec: ReturnType<typeof 
 });
 /** Every request that could change something. */
 const changes = () => fx.requests.filter((r) => r.method !== "GET");
+
+// sandboxUp puts the 10-minute window of the clock into its derived Idempotency-Key, so two runs
+// that straddle a boundary send different keys. A test about two runs inside one window moves
+// Date.now to the start of a window. The clock keeps running, so deadlines still expire.
+function holdOneIdempotencyWindow(t: TestContext): void {
+  const real = Date.now.bind(Date);
+  const started = real();
+  const windowStart = started - (started % (10 * 60 * 1000));
+  t.mock.method(Date, "now", () => windowStart + (real() - started));
+}
 
 describe("a Cube that only carries the label sandbox=<name>", () => {
   it("down refuses a protected Cube, for delete and for stop, and changes nothing", async () => {
@@ -195,7 +205,8 @@ describe("the SSH host keys of a Cube that has only just started", () => {
 });
 
 describe("two runs for one sandbox", () => {
-  it("send one Idempotency-Key, so the API makes one Cube", async () => {
+  it("send one Idempotency-Key, so the API makes one Cube", async (t) => {
+    holdOneIdempotencyWindow(t);
     const spec = specOf();
     const both = await Promise.all([sandboxUp(fx.client, upOptions({ spec })), sandboxUp(fx.client, upOptions({ spec }))]);
     const keys = fx.requests.filter((r) => r.method === "POST" && r.url.endsWith("/cubes")).map((r) => String(r.headers["idempotency-key"]));
@@ -296,7 +307,8 @@ describe("two runs for one sandbox", () => {
     }
   });
 
-  it("a run whose create is answered with another run's Cube never deletes it when it fails", async () => {
+  it("a run whose create is answered with another run's Cube never deletes it when it fails", async (t) => {
+    holdOneIdempotencyWindow(t);
     const spec = specOf({ ready: "false", timeouts: { ready: "2s" }, create: "exit 7" });
     const both = await Promise.allSettled([sandboxUp(fx.client, upOptions({ spec })), sandboxUp(fx.client, upOptions({ spec }))]);
     const deleted = both.map((r) => (r.status === "rejected" && r.reason instanceof SandboxUpError ? r.reason.deleted : null));
@@ -334,7 +346,8 @@ describe("two runs for one sandbox", () => {
     assert.notEqual(keys[0], keys[1]);
   });
 
-  it("up after down gets a new Cube, though the API would replay the old one for the same key", async () => {
+  it("up after down gets a new Cube, though the API would replay the old one for the same key", async (t) => {
+    holdOneIdempotencyWindow(t);
     await sandboxUp(fx.client, upOptions({ spec: specOf() }));
     await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() });
     const again = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
