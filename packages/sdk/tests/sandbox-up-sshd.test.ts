@@ -41,7 +41,7 @@ describe("sandbox up against a real sshd", { skip: process.platform === "win32" 
     let polling = true;
     const poll = (async () => {
       while (polling) {
-        seen.push(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }));
+        seen.push(execFileSync("ps", ["-eo", "args"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
         await new Promise((r) => setTimeout(r, 100));
       }
     })();
