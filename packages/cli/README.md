@@ -16,7 +16,7 @@ Requires Node.js ≥ 22.
 ## Log in
 
 ```sh
-krova login            # browser device-authorization flow
+krova login            # browser device-authorization flow (--no-browser only prints the URL)
 # or paste an API key:
 krova auth login       # prompts (hidden) for a kro_… key
 krova whoami           # confirm the active context + space
@@ -112,7 +112,7 @@ Sandbox options on `krova cubes create` make a Cube that deletes itself, so use 
 
 `--termination-protection` on `krova cubes create` (or `krova cubes protect` later) makes the API refuse to delete the Cube, with a `409`, until `krova cubes unprotect` turns it off. `--ram` takes whole GB only.
 
-The API limits how many Cubes a space can create, per minute and per month, to stop abuse, and deleted Cubes count toward it. `krova cubes create` (and any other way of creating a Cube) fails with a `429` once the space is over the limit. The API's `Retry-After` header says how long to wait before trying again. Changes (POST, PATCH and DELETE) are limited to 600 a minute per space, and a space that already ran hourly Cubes keeps its Running Cubes limit a minute instead (never fewer than 10); reads are not limited.
+The API limits how many Cubes a space can create, per minute and per month, to stop abuse, and deleted Cubes count toward it. `krova cubes create` (and any other way of creating a Cube) fails with a `429` once the space is over the limit. The API's `Retry-After` header says how long to wait before trying again. Every authenticated call, reads included, counts toward 600 requests per 60 seconds per API key. Changes are also limited per space, to 600 per 60 seconds, and starting, stopping, pausing and resuming have no per-space limit of their own. A space that already ran hourly Cubes is instead limited to its Running Cubes limit a minute (never fewer than 10), with starts and stops counted apart from other changes. Setting the Sandbox Pool, promote, migrate, convert, and a monthly create or monthly resize that may charge the saved card also share a budget of 20 an hour per space.
 
 `<cube>` is a Cube **name or ID** — a unique name resolves automatically.
 
@@ -154,14 +154,14 @@ krova cubes create --name db --image ubuntu-24.04 --ssh-key "$(cat ~/.ssh/id_ed2
 
 A monthly Cube cannot be deleted: `krova cubes cancel <cube>` runs it to the end of the month it already paid for, then deletes it, with nothing charged or refunded (`--keep-backup` keeps a backup of its disk, refused if the plan keeps none), and `krova cubes undo-cancel` takes that back until then. `promote`, `demote`, `convert` and `migrate` move a Cube between the rails and need both `cube.manage` and `billing.manage`; `cancel`, `promote`, `convert` and `migrate` ask `[y/N]` in a terminal (`-y` skips it, scripts and pipes run without a prompt), and every one takes `--idempotency-key <key>`.
 
-A refusal of the billing rails is a `409` with a `code`, and the CLI prints the API's message and a hint for the code instead of the generic "try again": `no_plan`, `no_pool`, `pool_full` (the message names the short resource and the price of adding it), `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. A key limited to one Cube gets `403` `forbidden_cube_scoped_key` on the pool commands, on `cubes create`, and on `cancel`, `undo-cancel`, `promote`, `demote`, `convert` and `migrate`, which move money. The CLI repeats a call after a `429`, but after a `503` only when it is a create, `pool set`, `promote`, `convert`, `migrate` or `resize` that carries `--idempotency-key` (or `--request-id` for `pool set`), so a repeat can never charge twice.
+A refusal of the billing rails is a `409` with a `code`, and the CLI prints the API's message and a hint for the code instead of the generic "try again": `no_plan`, `no_pool`, `pool_full` (the message names the short resource and the price of adding it), `capacity_full`, `stopped_limit`, `insufficient_funds`, `period_ended`, `cycle_ended`, `cancel_pending` and `cube_in_error`. A key limited to one Cube gets `403` `forbidden_cube_scoped_key` on the pool commands, on `cubes create`, and on `cancel`, `undo-cancel`, `promote`, `demote`, `convert` and `migrate`, which move money. The CLI repeats a call after a `429` or a `503`, except that a `503` on a create, `pool set`, `promote`, `convert`, `migrate` or `resize` is repeated only when the call carries `--idempotency-key` (or `--request-id` for `pool set`), so a repeat can never charge twice.
 
 ## SSH
 
 ```sh
 krova ssh <cube>                    # interactive shell
 krova ssh <cube> -- uname -a        # run a command non-interactively
-krova ssh <cube> -i ~/.ssh/id_ed25519 -L 8080:localhost:80
+krova ssh <cube> -i ~/.ssh/id_ed25519 -L 8080:localhost:80   # -L (--local-forward) and -R (--remote-forward), repeatable
 ```
 
 The CLI fetches the Cube's SSH endpoint — including **which user to log in as**
@@ -184,7 +184,7 @@ These use the same pinned host keys and strict host-key checking as `krova ssh`.
 ```sh
 krova tunnel <cube> 5432               # localhost:5432 -> the Cube's port 5432
 krova tunnel <cube> 15432:5432         # localhost:15432 -> the Cube's port 5432
-krova connect <cube> --port 5432       # free local port, prints localhost:<port>
+krova connect <cube> --port 5432       # free local port (or --local-port <port>), prints localhost:<port>
 krova connect <cube> --port 5432 --json
 krova psql <cube> [--user postgres] [--db postgres] [--port 5432]
 krova redis <cube> [--port 6379]
@@ -341,7 +341,7 @@ krova imports get <import-id>      # status: uploading, finalizing, provisioning
 krova imports cancel <import-id>   # only while it is still uploading
 ```
 
-The name, vCPU, RAM, disk, image and user data default to the archive's; `--name`, `--vcpu`, `--ram`, `--disk`, `--image`, `--user-data` and `--region` override them, and the disk can only stay the same or grow. Omit `--region`, or pass `auto`, to let Krova choose any region with capacity. Give `--ssh-key` to write your key into the new Cube, or `--keep-ssh-keys` to leave the image's own keys alone, in which case you must already hold a key it accepts. The import needs the Create Cubes permission and counts against your plan's Cube limits and create rate, and the Space must be able to pay for an hour of the Cube. Before uploading, the CLI refuses a vCPU count, RAM or disk outside the platform's ranges and names the flag to change, and warns about an image that is not in `krova images` (the API has the final say). A failed upload or Ctrl-C cancels the import. A refused or failed finish does not: the CLI shows the error and the import id, tries the finish again (three tries in all) on a 429 or 5xx, and does not cancel the import. The CLI has no command that runs the finish step again, so after a refusal start a new `krova cubes import`. The exception is a finish step that ends in a 409 ("Import is not in uploading state"), in 429 or 5xx on all three tries, or in a connection error: an edge timeout (502 or 524) can cut off the answer to a finish step that worked, and the retry then gets the 409. So in those cases the CLI looks the import up and acts on its real status. When it is provisioning or complete, the CLI goes on as if the finish had succeeded (`--wait` included); when it failed or expired, it shows the server's reason; for any other status, or when the lookup fails, it shows the status and import id and points you to `krova imports get <import-id>`, and it never tells you to start a new import for one that may still be running. The API marks the import failed when the refusal comes after it has claimed the import (a size or disk mismatch, the plan, the create rate, the credit or the storage), and leaves it uploading when it comes before (the request body, the size or the image, verification or an abuse notice, the mutation rate limit); the server clears imports that are never completed either way. Each part gets five minutes an attempt and three attempts. `--wait` waits for the import (up to `--wait-timeout` seconds, default 2400) and then for the Cube to run. The API has no list of imports, so there is no `krova imports list`.
+The name, vCPU, RAM, disk, image and user data default to the archive's; `--name`, `--vcpu`, `--ram`, `--disk`, `--image`, `--user-data` and `--region` override them, and the disk can only stay the same or grow. Omit `--region`, or pass `auto`, to let Krova choose any region with capacity. Give `--ssh-key` to write your key into the new Cube, or `--keep-ssh-keys` to leave the image's own keys alone, in which case you must already hold a key it accepts. The import needs the Create Cubes permission and counts against the Space's create limits. The Space's billing decides the kind of Cube as for a create with no `--billing`: a Sandbox needs a pool with room (`409` `no_plan`, `no_pool` or `pool_full`), and a Space that bills by the hour must be able to pay for an hour. Before uploading, the CLI refuses a vCPU count, RAM or disk outside the platform's ranges and names the flag to change, and warns about an image that is not in `krova images` (the API has the final say). A failed upload or Ctrl-C cancels the import. A refused or failed finish does not: the CLI shows the error and the import id, tries the finish again (three tries in all) on a 429 or 5xx, and does not cancel the import. The CLI has no command that runs the finish step again, so after a refusal start a new `krova cubes import`. The exception is a finish step that ends in a 409 ("Import is not in uploading state"), in 429 or 5xx on all three tries, or in a connection error: an edge timeout (502 or 524) can cut off the answer to a finish step that worked, and the retry then gets the 409. So in those cases the CLI looks the import up and acts on its real status. When it is provisioning or complete, the CLI goes on as if the finish had succeeded (`--wait` included); when it failed or expired, it shows the server's reason; for any other status, or when the lookup fails, it shows the status and import id and points you to `krova imports get <import-id>`, and it never tells you to start a new import for one that may still be running. The API marks the import failed when the refusal comes after it has claimed the import (a size or disk mismatch, the plan, the create rate, the credit or the storage), and leaves it uploading when it comes before (the request body, the size or the image, verification or an abuse notice, the mutation rate limit); the server clears imports that are never completed either way. Each part gets five minutes an attempt and three attempts. `--wait` waits for the import (up to `--wait-timeout` seconds, default 2400) and then for the Cube to run. The API has no list of imports, so there is no `krova imports list`.
 
 ## Catalog
 
@@ -364,7 +364,8 @@ krova webhooks rm <endpoint-id>              # also drops its delivery history; 
 krova webhooks deliveries <endpoint-id> [--limit 50]   # recent delivery attempts (1 to 100)
 
 krova webhooks listen --secret "$KROVA_WEBHOOK_SECRET"
-# verifies each delivery's HMAC signature and prints the event
+# verifies each delivery's HMAC signature and prints the event; listens on 127.0.0.1:4666, path /
+# (--addr <host:port> and --path <path> change them; the secret can also come from KROVA_WEBHOOK_SECRET)
 ```
 
 ## Sandboxes from a krova.yaml spec
@@ -428,7 +429,7 @@ To use an npm mirror, set `KROVA_NPM_REGISTRY` to its base URL (default `https:/
 
 ## Global flags
 
-Available on every command (flag > env var > context):
+Available on every command (flag > env var > context), plus `-v, --version` on `krova` itself:
 
 | Flag | Env | Purpose |
 | --- | --- | --- |
