@@ -475,12 +475,19 @@ test("exclude: the worst input the caps allow costs a few milliseconds a path", 
   // the most characters allowed, against a long path that keeps every state alive.
   const manyStars = Array.from({ length: 64 }, () => `${"**/a".repeat(8)}x`);
   const longOnes = Array.from({ length: 16 }, () => `${"**/a".repeat(8)}${"*a".repeat(110)}`);
+  const shortPath = "a/".repeat(250);
   const longPath = "a/".repeat(1000);
   for (const patterns of [manyStars, longOnes]) {
     const excluded = compileExcludes(patterns);
-    const perPath = cheapestMs(20, (i) => excluded(`${longPath}${i}`));
-    // About 25 ms here for a 2000-character path with the most patterns allowed; room for a busy machine.
-    assert.ok(perPath < 100, `${perPath} ms a path`);
+    // A limit in milliseconds depends on the machine and the Node version, so compare two lengths
+    // instead (after one warm-up call): a path 4 times as long costs about 4 times as much when the matcher is linear in it,
+    // and about 16 times as much when it is quadratic.
+    excluded(longPath);
+    const short = cheapestMs(5, (i) => excluded(`${shortPath}${i}`));
+    const long = cheapestMs(5, (i) => excluded(`${longPath}${i}`));
+    assert.ok(long < short * 9, `${short} ms for 500 characters, ${long} ms for 2000`);
+    // Only a backstop against a blow-up: about 25 ms here.
+    assert.ok(long < 2000, `${long} ms a path`);
     const typical = cheapestMs(20, (i) => excluded(`src/components/deep/folder/file-${i}.tsx`));
     assert.ok(typical < 5, `an ordinary path costs well under 5 ms, not ${typical}`);
   }
