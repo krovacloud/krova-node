@@ -268,3 +268,14 @@ test("sync: an empty folder succeeds and sends nothing", async () => {
   const res = await shell.files.sync(dir, remote());
   assert.deepEqual(res.transferred, []);
 });
+
+// On Ubuntu and Debian /bin, /sbin, /lib and /lib64 are links into /usr, so `pwd -P` answers
+// with the /usr path. maxDeletes 0 keeps the test harmless if the guard ever lets one through.
+test("sync delete: a link to /bin, /sbin, /lib or /lib64 is refused where it really lands", async () => {
+  const dir = project({ "a.txt": "A" });
+  for (const target of ["/bin", "/sbin", "/lib", "/lib64"].filter((t) => existsSync(t))) {
+    const link = join(server.home, `link${target.slice(1)}`);
+    symlinkSync(target, link);
+    await assert.rejects(shell.files.sync(dir, link, { delete: true, maxDeletes: 0 }), /system folder/, target);
+  }
+});
