@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Scalar } from "yaml";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -430,9 +431,28 @@ describe("a spec file that is too big or has too many keys", () => {
   it("is refused fast, without the quadratic cost of a unique-key check", () => {
     const text = Array.from({ length: 20_000 }, (_, i) => `k${i}: 1`).join("\n");
     assert.ok(text.length < 256 * 1024);
-    const t0 = Date.now();
-    assert.throws(() => parseSpecText(text), /too many/);
-    assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+    // Count the work instead of timing it: how often a parsed scalar's value is read. The library's
+    // own unique-key check compares every key with every other one (200 million comparisons here);
+    // a linear check reads each scalar a few times.
+    const values = new WeakMap<object, unknown>();
+    let reads = 0;
+    Object.defineProperty(Scalar.prototype, "value", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return values.get(this);
+      },
+      set(value: unknown) {
+        values.set(this, value);
+      },
+    });
+    try {
+      assert.throws(() => parseSpecText(text), /too many/);
+    } finally {
+      delete (Scalar.prototype as { value?: unknown }).value;
+    }
+    assert.ok(reads >= 20_000, `the count saw ${reads} reads, so it no longer watches the parser`);
+    assert.ok(reads < 200_000, `${reads} reads of a scalar value for 20000 keys`);
   });
 
   it("is refused over 256 KB", () => {
