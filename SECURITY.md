@@ -7,6 +7,7 @@ This policy covers every package published from this repository:
 - [`@krovacloud/mcp`](https://www.npmjs.com/package/@krovacloud/mcp)
 - [`@krovacloud/webhook`](https://www.npmjs.com/package/@krovacloud/webhook)
 - [`n8n-nodes-krova`](https://www.npmjs.com/package/n8n-nodes-krova)
+- [`@krovacloud/ai-sdk`](https://www.npmjs.com/package/@krovacloud/ai-sdk)
 
 ## Supported versions
 

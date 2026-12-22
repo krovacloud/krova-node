@@ -44,7 +44,7 @@ try {
 
 Each `krova_run` call is a fresh shell, so `cd` and exported variables do not carry over. Paths are literal: `~` and `$VAR` are not expanded.
 
-Output is capped at 32 KB each for `stdout`, `stderr` and file content. When it is cut, the text ends with `[truncated: N more bytes omitted]` and the result has `truncated: true`. Change the cap with `maxOutputBytes`. Commands default to a 120 second timeout; change it with `defaultTimeoutMs`.
+Output is capped at 32 KB each for `stdout`, `stderr` and file content. When it is cut, the text ends with `[truncated: N more bytes omitted]` and the result has `truncated: true`. Change the cap with `maxOutputBytes` (the default is exported as `DEFAULT_MAX_OUTPUT_BYTES`). Commands default to a 120 second timeout; change it with `defaultTimeoutMs`.
 
 If you already hold a connection, skip `createKrovaSandbox`:
 
@@ -71,7 +71,7 @@ const krova_run_job = krovaRunJobTool({ krova, spaceId, localDir: "./my-app", im
 ```
 
 - `krova_sync` takes `delete`, `exclude` and `pull`. It sends only files whose content changed (git-tracked and untracked files that are not ignored, never `.git` or `node_modules`), and returns exact counts with the first 100 paths. `delete` never touches `.git`, `node_modules`, excluded or git-ignored files and refuses `/` and home directories. `pull` copies the named Cube paths back (only files inside them; never anything under `.git`, `node_modules`, `.husky`, `.vscode` or `.envrc`, and what it leaves out is listed under `skipped` with a reason) and cannot be combined with `delete`.
-- `krova_run_job` takes `command`, `pull`, `env` and `timeoutSeconds`, and returns `exitCode`, `stdout`, `stderr` (capped like `krova_run`), `pulled`, `cubeId` and `deleted`. Everything about the Cube (`image` or `snapshotId`, `vcpu`, `ramGb`, `diskGb`, `region`, `deleteAfterMinutes`, which is 120 by default and deletes the Cube even if your process dies) is an option you set. The Cube is deleted after every call; set `keep: true` to leave it. When `deleted` is false the Cube still bills until its deadline, so show that to the user. Each call makes and bills a new Cube.
+- `krova_run_job` takes `command`, `pull`, `env` and `timeoutSeconds`, and returns `exitCode`, `stdout`, `stderr` (capped like `krova_run`), `pulled`, `cubeId`, `deleted` and `kept`, plus `pullError`, `deleteError` or `connectionLost` when something went wrong. Everything about the Cube (`image` or `snapshotId`, `vcpu`, `ramGb`, `diskGb`, `region`, `deleteAfterMinutes`, which is 120 by default and deletes the Cube even if your process dies) is an option you set. The Cube is deleted after every call; set `keep: true` to leave it. When `deleted` is false the Cube still bills until its deadline, so show that to the user. Each call makes and bills a new Cube.
 
 ## Not covered
 
