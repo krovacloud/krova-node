@@ -360,3 +360,37 @@ test("`krova whoami` on a 401 says the key may be invalid, revoked or expired", 
   assert.equal(run.code, 1);
   assert.match(run.stdout, /invalid, revoked or expired/);
 });
+
+test("`krova cubes resize` of a monthly Cube made smaller says it is scheduled, not queued", async () => {
+  handler = (req, res) => {
+    if (req.method === "GET") return json(res, 200, LIST);
+    json(res, 200, {
+      success: true,
+      state: "scheduled",
+      scheduledFor: "2027-01-15T00:00:00.000Z",
+      jobId: null,
+      isLive: false,
+      requiresRestart: true,
+      previous: { vcpu: 4, ramGb: 8, diskGb: 40 },
+      requested: { vcpu: 2, ramGb: 4, diskGb: 40 },
+    });
+  };
+  const run = await runCli(["cubes", "resize", "web", "--vcpu", "2", "--ram", "4"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /Resize scheduled for cube cube_1: .*end of the paid cycle \(2027-01-15T00:00:00.000Z\)/);
+  assert.doesNotMatch(run.stdout, /queued|null/);
+});
+
+test("`krova domains add` of an unproven wildcard prints the TXT record to publish", async () => {
+  handler = (req, res) => {
+    if (req.method === "GET") return json(res, 200, LIST);
+    json(res, 409, {
+      error: "example.com is already claimed by another workspace.",
+      errorMeta: { needsOwnershipRecord: true, recordHost: "_krova-verify.example.com", recordValue: "abc123" },
+    });
+  };
+  const run = await runCli(["domains", "add", "web", "--domain", "*.example.com", "--port", "80"]);
+  assert.notEqual(run.code, 0);
+  assert.match(run.stderr, /TXT record named _krova-verify\.example\.com with the value abc123/);
+  assert.doesNotMatch(run.stderr, /Try again in a moment/);
+});

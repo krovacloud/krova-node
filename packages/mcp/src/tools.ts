@@ -804,7 +804,7 @@ export const TOOLS: ToolDef[] = [
     name: "resize_cube",
     title: "Resize Cube",
     description:
-      "Change a Cube's vCPU, RAM and/or disk (asynchronous: the resize is queued). Send only the dimensions to change; the others keep their size. Disk can only grow, never shrink. The answer says whether the change is applied live (isLive) or power-cycles the Cube (requiresRestart, which restarts it), and echoes the previous and requested sizes; the Cube keeps its size until the worker applies it, so read get_cube afterwards. Billable for a monthly Cube: a bigger size charges the price difference at once, so it also needs billing.manage, a key limited to one Cube is refused with 403 forbidden_cube_scoped_key, and only resize a monthly Cube when the user agreed to the price. A Sandbox must fit in the Sandbox Pool and stay within the largest Sandbox (16 vCPU, 32 GB RAM, 60 GB disk); a monthly Cube moves between its five sizes (get_pricing). Needs the cube.manage permission. Errors: 400 for a value out of range or above the size limit that applies to the Cube, a disk shrink, no change, a Cube that is not running or stopped, or a server without room; 409 while a resize is already queued, a transfer is under way, or the Cube is paused, or with a code (cycle_ended while a monthly Cube's paid month waits to renew, capacity_full, pool_full, no_pool or no_plan). A 503 is not repeated on its own unless idempotencyKey is set.",
+      "Change a Cube's vCPU, RAM and/or disk (asynchronous: the resize is queued). Send only the dimensions to change; the others keep their size. Disk can only grow, never shrink. The answer says whether the change is applied live (isLive) or power-cycles the Cube (requiresRestart, which restarts it), and echoes the previous and requested sizes. A monthly Cube made smaller queues nothing: state is scheduled, jobId is null and scheduledFor is the end of the paid cycle, when the smaller size and price take effect. The Cube keeps its size until the worker applies it, so read get_cube afterwards. Billable for a monthly Cube: a bigger size charges the price difference at once, so it also needs billing.manage, a key limited to one Cube is refused with 403 forbidden_cube_scoped_key, and only resize a monthly Cube when the user agreed to the price. A Sandbox must fit in the Sandbox Pool and stay within the largest Sandbox (16 vCPU, 32 GB RAM, 60 GB disk); a monthly Cube moves between its five sizes (get_pricing). Needs the cube.manage permission. Errors: 400 for a value out of range or above the size limit that applies to the Cube, a disk shrink, no change, a Cube that is not running or stopped, or a server without room; 409 while a resize is already queued, a transfer is under way, or the Cube is paused, or with a code (cycle_ended while a monthly Cube's paid month waits to renew, capacity_full, pool_full, no_pool or no_plan). A 503 is not repeated on its own unless idempotencyKey is set.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -1061,7 +1061,7 @@ export const TOOLS: ToolDef[] = [
     name: "create_domain",
     title: "Attach Domain",
     description:
-      "Attach a custom domain to a Cube, routing it to an in-Cube port. Returns the domain AND the DNS records the user must publish — tell them the records verbatim, host and value, because the domain does nothing until those exist. An ordinary subdomain needs one CNAME; a wildcard needs three. Any record with mustBeGrey must be DNS-only (grey cloud) on Cloudflare; a proxied one hides the record and certificate issuance fails.",
+      "Attach a custom domain to a Cube, routing it to an in-Cube port. Returns the domain AND the DNS records the user must publish — tell them the records verbatim, host and value, because the domain does nothing until those exist. An ordinary subdomain needs one CNAME; a wildcard needs three. A wildcard is refused with 409 until the space has proved it owns the parent domain: give the user the TXT record from the error, and call again once it is published. Any record with mustBeGrey must be DNS-only (grey cloud) on Cloudflare; a proxied one hides the record and certificate issuance fails.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,
@@ -1787,6 +1787,10 @@ function formatError(err: unknown): string {
     if (err.code) parts.push(`code: ${err.code}`);
     if (err instanceof BillingRefusedError && Object.keys(err.details).length > 0) {
       parts.push(`details: ${JSON.stringify(err.details)}`);
+    }
+    const meta = err.body?.errorMeta;
+    if (meta?.needsOwnershipRecord) {
+      parts.push(`publish this TXT record, then send the same call again: ${meta.recordHost} = ${meta.recordValue}`);
     }
     if (err.requestId) parts.push(`request id: ${err.requestId}`);
     return parts.join(" — ");

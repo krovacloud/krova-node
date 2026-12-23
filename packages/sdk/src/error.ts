@@ -9,6 +9,13 @@
 export interface KrovaErrorBody {
   error?: string;
   code?: string;
+  /** Extra fields some refusals send, such as a domain 409 that names a TXT record to publish. */
+  errorMeta?: {
+    needsOwnershipRecord?: boolean;
+    recordHost?: string;
+    recordValue?: string;
+    [key: string]: unknown;
+  };
 }
 
 /**

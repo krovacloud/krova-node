@@ -104,6 +104,8 @@ In a terminal, `krova cubes delete` and `krova snapshots rm` ask `[y/N]` before 
 
 While a backup of a Cube is running, `krova cubes power-off` and `krova cubes resize` are refused with `409` `snapshot_in_progress` and nothing changes (a size decrease of a monthly Cube is still accepted): try again in a few minutes.
 
+Making a monthly Cube smaller queues nothing: the CLI says the resize is scheduled and when it takes effect, the end of the paid cycle.
+
 `krova cubes resize` sends only the sizes you give it. The API queues the change and says whether it is applied live or restarts the Cube; the Cube keeps its size until then, so check it with `krova cubes get <cube>`. In a terminal it first shows the current and new size and asks `[y/N]`, because a RAM decrease, or a vCPU change on a Cube that cannot hotplug, restarts the Cube. Scripts and pipes run without a prompt, and `-y, --yes` skips it. A Sandbox must fit in the pool and stay within the largest Sandbox (`krova pool usage`); a monthly Cube moves between its five sizes, and a bigger size charges the price difference at once, so it needs `billing.manage` and a key that is not limited to one Cube (`409` `capacity_full`, or `cycle_ended` while the paid month waits to renew, are refusals; a smaller size is still accepted). `krova whoami` shows when the API key expires (`never` for a key that does not).
 
 `--idle-timeout <minutes>` (on `krova cubes create` and `krova cubes update`) powers a Cube off after that many minutes without activity, so a forgotten Cube frees its CPU and RAM (a stopped Sandbox keeps its disk in the pool, and a monthly Cube keeps its monthly price). It takes a whole number from 10 to 10080 (7 days), or `off`; anything else fails before a request is sent. `krova cubes get` shows `Idle timeout` (`off`, or `N min`) and `Last active`, and `--json` includes `idleTimeoutMinutes` and `lastActiveAt`.
@@ -250,6 +252,8 @@ krova domains add <cube> --domain app.example.com --port 8080
 krova domains records <cube> <domain-id>   # the DNS records the domain needs,
                                            # and whether each one resolves yet
 krova domains rm <cube> <domain-id>
+# A wildcard (*.example.com) is refused until the space has proved it owns the parent domain: the CLI
+# prints the TXT record to publish, then run `domains add` again.
 
 # Per-domain settings, on `domains add` and `domains update <cube> <domain-id>` (update sends only the flags you
 # type). All are applied at the edge:
