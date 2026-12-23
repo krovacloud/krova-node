@@ -83,7 +83,7 @@
             }
           }
         },
-        "description": "Rate limit exceeded for the Space (600 mutations per 60 seconds, or its Running Cubes limit a minute, never fewer than 10, for a Space that already ran hourly Cubes; start and stop are counted apart from the other mutations). `Retry-After` gives the seconds to wait."
+        "description": "Rate limit exceeded for the Space (600 mutations per 60 seconds, or its Running Cubes limit a minute, never fewer than 10, for a Space that already ran hourly Cubes). The per-key limit and the hourly budget for actions that move money answer the same way. `Retry-After` gives the seconds to wait."
       },
       "Unauthorized": {
         "content": {
@@ -2175,7 +2175,7 @@
       "name": "Krova Cloud Support",
       "url": "https://krova.cloud/contact"
     },
-    "description": "Programmatic access to Krova Cloud. Authenticate with the X-API-KEY header, the same key as an Authorization: Bearer token, or an OAuth 2.0 access token. Keys are scoped per Space and inherit the permissions of the membership that created them; an OAuth token is bound to the Space its holder chose. A key can also be limited to one Cube: it then acts as its creator on that Cube only. It can list that one Cube, use the routes under it (except promote, demote, convert, migrate, cancel and undo-cancel, which move money and answer 403 with the same code), read its own space with GET /space (without the allowance left or the pool) and use the hosted MCP endpoint, where every tool follows the same limits; any other Cube answers 404 Cube not found, and every other route (creating a Cube, imports, webhooks, backups, backup shares, templates) answers 403 with the code forbidden_cube_scoped_key. Mutating POST, PATCH and DELETE requests are rate-limited per Space (not per IP address) to 600 requests per 60 seconds. A Space that already ran hourly Cubes is limited to its Running Cubes limit a minute instead, never fewer than 10. Starting and stopping Cubes share one count and the other mutating endpoints have another, so a burst of one does not use up the other. Creating Cubes has its own rate limit per Space, which stops abuse and counts deleted Cubes too. Over any limit the response is 429 with a Retry-After header.",
+    "description": "Programmatic access to Krova Cloud. Authenticate with the X-API-KEY header, the same key as an Authorization: Bearer token, or an OAuth 2.0 access token. Keys are scoped per Space and inherit the permissions of the membership that created them; an OAuth token is bound to the Space its holder chose. A key can also be limited to one Cube: it then acts as its creator on that Cube only. It can list that one Cube, use the routes under it (except promote, demote, convert, migrate, cancel and undo-cancel, which move money and answer 403 with the same code), read its own space with GET /space (without the allowance left or the pool) and use the hosted MCP endpoint, where every tool follows the same limits; any other Cube answers 404 Cube not found, and every other route (creating a Cube, imports, webhooks, backups, backup shares, templates) answers 403 with the code forbidden_cube_scoped_key. Mutating POST, PATCH and DELETE requests are rate-limited per Space (not per IP address) to 600 requests per 60 seconds. A Space that already ran hourly Cubes is limited to its Running Cubes limit a minute instead, never fewer than 10. Every authenticated request, reads included, also counts toward a limit of 600 per 60 seconds per API key. Starting, stopping, pausing and resuming Cubes have no per-Space limit of their own, except for a Space that already ran hourly Cubes, where they share one count apart from the other mutations. Actions that can move money also share a budget of 20 an hour per Space. Creating Cubes has its own rate limit per Space, which stops abuse and counts deleted Cubes too. Over any limit the response is 429 with a Retry-After header.",
     "termsOfService": "https://krova.cloud/terms",
     "title": "Krova Cloud API",
     "version": "1.0.0",
@@ -5700,7 +5700,7 @@
     },
     "/spaces/{spaceId}/cubes/{cubeId}/power-off": {
       "post": {
-        "description": "Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: \"power_off_in_progress\"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off.",
+        "description": "Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: \"power_off_in_progress\"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off. While a backup of the Cube is running (a snapshot being created), the Cube is busy for a few minutes: a power-off, forced or not, is refused at once with 409 and `code: \"snapshot_in_progress\"`, nothing is changed, so try again when the backup is done.",
         "parameters": [
           {
             "in": "path",
@@ -5795,9 +5795,10 @@
                 "schema": {
                   "properties": {
                     "code": {
-                      "description": "Present only when `force` met a power-off that is already queued or running.",
+                      "description": "`power_off_in_progress` is present only when `force` met a power-off that is already queued or running. `snapshot_in_progress` is present when a backup of the Cube is running; try again in a few minutes.",
                       "enum": [
-                        "power_off_in_progress"
+                        "power_off_in_progress",
+                        "snapshot_in_progress"
                       ],
                       "type": "string"
                     },
@@ -5813,7 +5814,7 @@
                 }
               }
             },
-            "description": "The Cube is not running, it is being moved to another server, or `force` was sent while a power-off is already queued or running for it (`code: \"power_off_in_progress\"`)."
+            "description": "The Cube is not running, it is being moved to another server, `force` was sent while a power-off is already queued or running for it (`code: \"power_off_in_progress\"`), or a backup of the Cube is running (`code: \"snapshot_in_progress\"`)."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
@@ -6476,7 +6477,7 @@
                 }
               }
             },
-            "description": "A resize is already queued for this Cube, or a transfer is in progress. For a Cube billed monthly, `code` is `cycle_ended` when its paid cycle has ended and is waiting to renew: a resize up is refused until the renewal runs, so wait for it, then resize; a Cube already stopped for a missed renewal does not renew until the renewal is paid, so add credit to pay it first (the message says which). A resize down is still accepted. The billing codes of create (no_plan, no_pool, pool_full, capacity_full) can also come back. Match on `code`."
+            "description": "A resize is already queued for this Cube, a transfer is in progress, or a backup of the Cube is running (`code` is `snapshot_in_progress`: the Cube is busy for a few minutes, nothing is changed or charged, so try again when the backup is done; a resize down of a Cube billed monthly is still accepted during a backup, because it is only scheduled for the end of the paid cycle). For a Cube billed monthly, `code` is `cycle_ended` when its paid cycle has ended and is waiting to renew: a resize up is refused until the renewal runs, so wait for it, then resize; a Cube already stopped for a missed renewal does not renew until the renewal is paid, so add credit to pay it first (the message says which). A resize down is still accepted. The billing codes of create (no_plan, no_pool, pool_full, capacity_full) can also come back. Match on `code`."
           },
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"

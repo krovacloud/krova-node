@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { Scalar } from "yaml";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
 import {
   findSandboxCubes,
   maskSecrets,
@@ -45,6 +46,16 @@ const upOptions = (extra: Partial<SandboxUpOptions> & { spec: ReturnType<typeof 
 });
 /** Every request that could change something. */
 const changes = () => fx.requests.filter((r) => r.method !== "GET");
+
+// sandboxUp puts the 10-minute window of the clock into its derived Idempotency-Key, so two runs
+// that straddle a boundary send different keys. A test about two runs inside one window moves
+// Date.now to the start of a window. The clock keeps running, so deadlines still expire.
+function holdOneIdempotencyWindow(t: TestContext): void {
+  const real = Date.now.bind(Date);
+  const started = real();
+  const windowStart = started - (started % (10 * 60 * 1000));
+  t.mock.method(Date, "now", () => windowStart + (real() - started));
+}
 
 describe("a Cube that only carries the label sandbox=<name>", () => {
   it("down refuses a protected Cube, for delete and for stop, and changes nothing", async () => {
@@ -194,7 +205,8 @@ describe("the SSH host keys of a Cube that has only just started", () => {
 });
 
 describe("two runs for one sandbox", () => {
-  it("send one Idempotency-Key, so the API makes one Cube", async () => {
+  it("send one Idempotency-Key, so the API makes one Cube", async (t) => {
+    holdOneIdempotencyWindow(t);
     const spec = specOf();
     const both = await Promise.all([sandboxUp(fx.client, upOptions({ spec })), sandboxUp(fx.client, upOptions({ spec }))]);
     const keys = fx.requests.filter((r) => r.method === "POST" && r.url.endsWith("/cubes")).map((r) => String(r.headers["idempotency-key"]));
@@ -295,7 +307,8 @@ describe("two runs for one sandbox", () => {
     }
   });
 
-  it("a run whose create is answered with another run's Cube never deletes it when it fails", async () => {
+  it("a run whose create is answered with another run's Cube never deletes it when it fails", async (t) => {
+    holdOneIdempotencyWindow(t);
     const spec = specOf({ ready: "false", timeouts: { ready: "2s" }, create: "exit 7" });
     const both = await Promise.allSettled([sandboxUp(fx.client, upOptions({ spec })), sandboxUp(fx.client, upOptions({ spec }))]);
     const deleted = both.map((r) => (r.status === "rejected" && r.reason instanceof SandboxUpError ? r.reason.deleted : null));
@@ -333,7 +346,8 @@ describe("two runs for one sandbox", () => {
     assert.notEqual(keys[0], keys[1]);
   });
 
-  it("up after down gets a new Cube, though the API would replay the old one for the same key", async () => {
+  it("up after down gets a new Cube, though the API would replay the old one for the same key", async (t) => {
+    holdOneIdempotencyWindow(t);
     await sandboxUp(fx.client, upOptions({ spec: specOf() }));
     await sandboxDown(fx.client, { spaceId: fx.spaceId, name: "demo", ssh: key() });
     const again = await sandboxUp(fx.client, upOptions({ spec: specOf() }));
@@ -430,9 +444,28 @@ describe("a spec file that is too big or has too many keys", () => {
   it("is refused fast, without the quadratic cost of a unique-key check", () => {
     const text = Array.from({ length: 20_000 }, (_, i) => `k${i}: 1`).join("\n");
     assert.ok(text.length < 256 * 1024);
-    const t0 = Date.now();
-    assert.throws(() => parseSpecText(text), /too many/);
-    assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+    // Count the work instead of timing it: how often a parsed scalar's value is read. The library's
+    // own unique-key check compares every key with every other one (200 million comparisons here);
+    // a linear check reads each scalar a few times.
+    const values = new WeakMap<object, unknown>();
+    let reads = 0;
+    Object.defineProperty(Scalar.prototype, "value", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return values.get(this);
+      },
+      set(value: unknown) {
+        values.set(this, value);
+      },
+    });
+    try {
+      assert.throws(() => parseSpecText(text), /too many/);
+    } finally {
+      delete (Scalar.prototype as { value?: unknown }).value;
+    }
+    assert.ok(reads >= 20_000, `the count saw ${reads} reads, so it no longer watches the parser`);
+    assert.ok(reads < 200_000, `${reads} reads of a scalar value for 20000 keys`);
   });
 
   it("is refused over 256 KB", () => {

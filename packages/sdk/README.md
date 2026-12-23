@@ -10,10 +10,10 @@ The official TypeScript SDK for the [Krova Cloud](https://krova.cloud) API — a
 ## Highlights
 
 - **Fully typed** — request bodies, responses, and path params are generated from the Krova Cloud OpenAPI spec via [`openapi-typescript`](https://github.com/openapi-ts/openapi-typescript) + [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch).
-- **Ergonomic helpers** — `client.cubes`, `domains`, `previews`, `snapshots`, `tcpMappings`, `imports`, `backups`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
+- **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
 - **Full escape hatch** — `client.raw` exposes the underlying typed client for every operation in the bundled OpenAPI spec (Domains, TCP mappings, Snapshots, Backups, Imports, Webhooks, and more).
 - **Zero-config resilience** — automatic retries on `429` / `503`, honoring `Retry-After`.
-- **ESM + CJS** — ships both, with bundled `.d.ts` declarations. No runtime dependencies beyond `openapi-fetch`.
+- **ESM + CJS** — ships both, with bundled `.d.ts` declarations. Runtime dependencies: `openapi-fetch`, `ssh2` (the SSH entry), and `ajv` and `yaml` (the sandbox entry).
 
 ## Install
 
@@ -75,7 +75,7 @@ await krova.cubes.restart("space_123", cube.id); // cold restart
 
 ## Authentication
 
-Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube can list that Cube and use the routes under it, call `getSpace()` (without the allowance left or the pool) and use the hosted MCP. Everything else answers `403` with `forbidden_cube_scoped_key`: creating a Cube, imports, webhooks, backups, backup shares, templates, the Sandbox Pool, and the calls that move money (`promote`, `demote`, `convert`, `migrate`, `cancel`, `undoCancel`, and a `resize` of a `monthly` Cube to a bigger size). The SDK throws it as a `CubeScopedKeyError`.
+Get an API key at **[krova.cloud](https://krova.cloud)** → your Space settings. Keys are **scoped per Space**, inherit the permissions of the membership that created them, and look like `kro_...`. A key scoped to a single Cube can list that Cube and use the routes under it, call `getSpace()` (without the allowance left or the pool) and use the hosted MCP. Everything else answers `403` with `forbidden_cube_scoped_key`: creating a Cube, imports, webhooks, backups, backup shares, templates, changing a snapshot's template mark or labels, the Sandbox Pool, and the calls that move money (`promote`, `demote`, `convert`, `migrate`, `cancel`, `undoCancel`, and a `resize` of a `monthly` Cube to a bigger size). The SDK throws it as a `CubeScopedKeyError`.
 
 By default the client sends the key as the `X-API-KEY` header (the API's security scheme). If your gateway expects a bearer token instead, pass `authScheme: "bearer"`:
 
@@ -102,7 +102,7 @@ new KrovaClient({
 });
 ```
 
-Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.pool`, `client.domains`, `client.snapshots`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.backupShares`, `client.webhooks`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
+Throws if `apiKey` is missing. Exposes `client.baseUrl` (the resolved base URL), `client.getSpace()`, and the resource helpers `client.cubes`, `client.pool`, `client.domains`, `client.previews`, `client.snapshots`, `client.templates`, `client.tcpMappings`, `client.imports`, `client.backups`, `client.backupShares`, `client.webhooks`, `client.catalog` (each documented in its section below), plus the raw typed client `client.raw`.
 
 ### `client.getSpace()`
 
@@ -141,11 +141,11 @@ Ergonomic helpers for the Cube lifecycle. Each unwraps the response body and thr
 | `patch` | `(spaceId, cubeId, body: UpdateCubeInput)` | the updated `Cube`. Several fields in ONE `PATCH` (the API applies all of them or none) |
 | `setSandbox` | `(spaceId, cubeId, on: boolean)` | the updated `Cube`. `true` sets a 24-hour deadline from now and turns automatic snapshots and the backup kept on delete off, so sending it again moves the deadline. `false` makes the Cube permanent: the auto-delete is removed and snapshots and the delete backup are turned back on |
 | `setLabels` | `(spaceId, cubeId, labels: Record<string, string>)` | the updated `Cube`. Replaces all labels (up to 32); `{}` clears them |
-| `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. A Sandbox must fit in the pool and the largest Sandbox; a `monthly` Cube moves between its five sizes, and a bigger size charges the price difference at once (needs `billing.manage`; `409` `capacity_full` or `cycle_ended` are refusals). `opts.idempotencyKey` makes retries safe |
+| `resize` | `(spaceId, cubeId, { vcpu?, ramGb?, diskGb? }, opts?)` | enqueues a resize and returns `{ jobId, isLive, requiresRestart, previous, requested }`. `isLive` means no restart; `requiresRestart` is its inverse. Send only what changes; disk can only grow. A Sandbox must fit in the pool and the largest Sandbox; a `monthly` Cube moves between its five sizes, and a bigger size charges the price difference at once (needs `billing.manage`; `409` `capacity_full` or `cycle_ended` are refusals). `opts.idempotencyKey` makes retries safe. While a backup of the Cube is running, a resize is refused with `409` `snapshot_in_progress` and nothing changes or is charged (a size decrease of a monthly Cube is still accepted): try again in a few minutes. |
 | `delete` | `(spaceId, cubeId, opts?)` | enqueues deletion and resolves to `{ success, cube }`. `opts.idempotencyKey` makes retries safe. A `monthly` Cube cannot be deleted (`409` `monthly_cube_no_delete`): use `cancel` |
 | `cancel` / `undoCancel` | `(spaceId, cubeId, opts?: { keepBackup?, idempotencyKey? })` / `(spaceId, cubeId, opts?)` | cancel a `monthly` Cube at the end of its paid month (it is deleted then), and take that back. Resolve to `{ cancelAt, keepBackup, cube }` and `{ renewsAt, cube }` |
 | `promote` / `demote` / `undoDemote` / `convert` / `migrate` | `(spaceId, cubeId, opts?)` | move a Cube between billing rails: Sandbox to monthly (charged now), monthly to Sandbox at the cycle end, clear that, legacy to Sandbox, legacy to monthly (charged now). See "Sandbox Pool and monthly Cubes" |
-| `powerOff` | `(spaceId, cubeId, opts?: { force?, idempotencyKey? })` | enqueues a power-off and resolves to `{ success, cube }`. `force: true` kills the Cube's process at once instead of waiting about 30 seconds for the guest to unmount its disk, so the next start may run a filesystem check; it is refused with `409` while a power-off is already queued or running |
+| `powerOff` | `(spaceId, cubeId, opts?: { force?, idempotencyKey? })` | enqueues a power-off and resolves to `{ success, cube }`. `force: true` kills the Cube's process at once instead of waiting about 30 seconds for the guest to unmount its disk, so the next start may run a filesystem check; it is refused with `409` while a power-off is already queued or running. While a backup of the Cube is running, a power-off (forced or not) is refused with `409` `snapshot_in_progress` and nothing changes: try again in a few minutes. |
 | `wake` | `(spaceId, cubeId, opts?)` | enqueues a start and resolves to `{ success, cube }`; a paused Cube is refused with `409` (use `resume`). `opts.idempotencyKey` makes retries safe |
 | `restart` | `(spaceId, cubeId, opts?)` | enqueues a cold restart and resolves to `{ success, jobId, cube }`. `opts.idempotencyKey` makes retries safe |
 | `pause` | `(spaceId, cubeId, opts?)` | enqueues a pause with the Cube's memory and resolves to `{ success, cube }`. The Cube's CPU and RAM are freed: a paused Sandbox gives its vCPU and RAM back to the pool, and its disk plus the memory file still count against the pool; a `monthly` Cube keeps its monthly price. `state` becomes `"paused"` once the job ends (meanwhile it reads `"stopping"` with `operation` `"pausing"`; a failed pause puts it back to `"running"`). Refused with `403` in a space with no plan (`pause_free_plan`), `404` when the Cube or Space is not found, `409` unless the Cube is running (or `stopped_limit` when the space already holds the most stopped or paused Sandboxes it may), `422` over 32 GB of RAM, and a retryable `503` when the server has no room. `opts.idempotencyKey` makes retries safe |
@@ -245,6 +245,8 @@ import type { Cube } from "@krovacloud/sdk";
 //   labels: Record<string, string>;
 //   sandbox: boolean;                     // true when the Cube will delete itself in any of those ways
 //   serverDomain?: string | null;         // the current physical host; changes when the Cube moves
+//   operation: "creating" | "starting" | "stopping" | "resizing" | "moving" | "deleting" | "pausing" | "resuming" | null; // what it is doing between states
+//   lastError: { code: "delete_failed" | "create_failed" | "recovering" | "recovery_failed"; message: string } | null; // why it is in "error"
 //   createdAt: string; updatedAt: string;
 // }
 ```
@@ -331,7 +333,8 @@ await krova.snapshots.delete("space_123", "cube_123", snap.id);
 
 // Templates: a snapshot you create Cubes from
 await krova.snapshots.setTemplate("space_123", "cube_123", snap.id, true); // false clears it
-const templates = await krova.templates.list("space_123");
+const templates = await krova.templates.list("space_123"); // { labels: { team: "ml" } } as a second argument filters
+// setTemplate also takes { isTemplate?, labels? } instead of a boolean: labels replace the snapshot's whole set
 const fromTemplate = await krova.cubes.create("space_123", {
   name: "worker-2",
   snapshotId: snap.id, // instead of `image` (both throws a TypeError): the Cube takes the snapshot's image
@@ -417,7 +420,11 @@ type DnsRecordStatus = components["schemas"]["DnsRecordStatus"];
 Move `.cube` archives in and out. `imports.create` returns a multipart upload target; upload the archive to the presigned parts, then call `imports.complete`.
 
 ```ts
-const start = await krova.imports.create("space_123", { name: "restored", fileSizeBytes: 1_048_576 });
+const start = await krova.imports.create("space_123", {
+  name: "restored",
+  fileSizeBytes: 1_048_576,
+  sshPublicKey: "ssh-ed25519 AAAA... you@host", // or sshKeyMode: "keep" to leave the image's own keys alone
+});
 // ...upload the archive to start.parts (presigned URLs)...
 await krova.imports.complete("space_123", start.importId, { parts, config });
 const status = await krova.imports.get("space_123", start.importId);
@@ -478,7 +485,7 @@ await krova.webhooks.delete("space_123", endpoint.id);
 
 ### `client.raw` — every endpoint
 
-The helpers cover Cubes, the catalog, domains, previews, snapshots, TCP mappings, imports, backups, and webhooks. When you would rather handle the error yourself than catch an exception, use `client.raw`, the fully typed [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch) client. It returns `{ data, error, response }` and **never throws**:
+The helpers cover Cubes, the Sandbox Pool, the catalog, domains, previews, snapshots, templates, TCP mappings, imports, backups, backup shares, and webhooks. When you would rather handle the error yourself than catch an exception, use `client.raw`, the fully typed [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch) client. It returns `{ data, error, response }` and **never throws**:
 
 ```ts
 const { data, error } = await krova.raw.GET("/spaces/{spaceId}/cubes/{cubeId}", {
@@ -536,8 +543,9 @@ try {
 
 ### Rate limits
 
-- Changes (POST, PATCH and DELETE) are limited per space, not per IP address, to 600 requests per 60 seconds. A space that already ran hourly Cubes is limited to its Running Cubes limit a minute instead, never fewer than 10. Reads are not limited by this rule.
-- Starting and stopping Cubes share one count, and the other changes (snapshots, resizing, domains, backups, webhooks) have another, so a burst of one does not use up the other.
+- Every authenticated call, reads included, counts toward 600 requests per 60 seconds per API key.
+- Changes are also limited per space, to 600 per 60 seconds, and starting, stopping, pausing and resuming have no per-space limit of their own. A space that already ran hourly Cubes is instead limited to its Running Cubes limit a minute (never fewer than 10), with starts and stops counted apart from other changes.
+- Setting the Sandbox Pool, promote, migrate, convert, and a monthly create or monthly resize that may charge the saved card also share a budget of 20 an hour per space.
 - Creating a Cube (`cubes.create` and `imports.create`) has its own limit per space, per minute and per month, to stop abuse. Deleted Cubes count toward it, so deleting a Cube does not free a slot.
 - Over a limit the API answers `429` with a `Retry-After` header.
 
@@ -567,7 +575,7 @@ try {
 }
 ```
 
-- `run(command, { cwd?, env?, timeoutMs?, stdin?, onStdout?, onStderr? })` returns `{ stdout, stderr, exitCode, signal? }`. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`. `signal` is the name ssh2 reports, such as `SIGTERM`.
+- `run(command, { cwd?, env?, timeoutMs?, stdin?, onStdout?, onStderr?, maxOutputBytes? })` returns `{ stdout, stderr, exitCode, signal?, connectionLost? }`. `maxOutputBytes` stops the command once stdout or stderr has carried more than that and rejects with an `SshError`. `connectionLost: true` means the connection dropped while the command ran: `exitCode` is `null` and the command may still be running on the Cube. A string runs as written in the Cube's shell. A string array has each argument quoted for you (`shellQuote` is exported), as are `cwd` and the `env` values. A timeout closes the channel and rejects with `RunTimeoutError`. `signal` is the name ssh2 reports, such as `SIGTERM`.
 - The connection is verified against the Cube's host keys from `krova.cubes.ssh()`. A key that does not match, or a Cube with no keys captured yet, throws `HostKeyMismatchError`. If you keep your own pinned keys, pass them as `hostKeys`. There is no option to skip the check.
 - Your key is used for the connection and never logged or stored by the SDK. An encrypted key takes `passphrase`.
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
@@ -666,7 +674,7 @@ process.exitCode = result.exitCode ?? 1;
 - `spec`: `spaceId`, then either `cubeId` (an existing Cube: it needs `privateKey`, and it is never deleted) or `image` or `snapshotId` for a new one, with `name`, `vcpu` (1), `ramGb` (1), `diskGb` (10), `region`, `deleteAfterMinutes` (120, 5 to 43200), `localDir` (`.`), `remotePath` (`krova-job`, where the command runs), `exclude`, `privateKey`, `passphrase`, `sshPublicKey` and `pollIntervalMs`. With no `privateKey` a key pair is made for the job: the public half goes into the new Cube and the private half stays in the process.
 - `options`: `pull`, `keep` (leave a Cube you created running; its `deleteAfterMinutes` deadline still applies), `env`, `timeoutMs`, `waitTimeoutMs` (300000), `signal`, `onStdout`, `onStderr`, `onStatus`.
 - The new Cube is a sandbox: Krova deletes it at the `deleteAfterMinutes` deadline even if your process dies, and it keeps no snapshots or backup.
-- The result carries the command's `exitCode` (and `signal`), `stdout`, `stderr`, `sync`, `pulled`, the `cubeId`, and whether the Cube was `deleted`. A failed copy back is `pullError` and never changes `exitCode`. A failed delete is `deleteError`: the Cube is still there and still bills until its deadline.
+- The result carries the command's `exitCode` (and `signal`), `stdout`, `stderr`, `sync`, `pulled`, the `cubeId`, and whether the Cube was `deleted`. A failed copy back is `pullError` and never changes `exitCode`. A failed delete is `deleteError`: the Cube is still there and still bills until its deadline. `connectionLost: true` means the connection dropped while the command ran: `exitCode` is `null` and nothing is pulled.
 - Everything is checked before a Cube is made (the command, the image or snapshot, the local folder, the paths), because a Cube bills. After that, a failure or an abort rejects with a `RunJobError` that carries `cubeId`, `deleted`, `deleteError` and `aborted`, and `cause` is the original error.
 
 ### Background processes
@@ -725,6 +733,14 @@ The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited
 `start(command, { waitForPort: { port, host?, timeoutMs? } })` returns only once something listens on the port inside the Cube, and `processes.waitForPort(port, { host?, timeoutMs? })` does the same for a process started elsewhere. One remote script reads `/proc/net/tcp` and `/proc/net/tcp6` for a LISTEN socket every 250 ms, so a long wait is still one SSH command and needs no extra package. `port` is 1 to 65535, `host` is an IPv4 address or `"localhost"` (default `"127.0.0.1"`; a socket bound to every address, on IPv4 or IPv6, counts, and for `127.0.0.1` so does one on `::1`), and `timeoutMs` defaults to 60000 (it must be under 2147468648, about 24 days, or it throws a `TypeError`).
 
 It rejects with `PortWaitTimeoutError` when the time runs out (`reason: "timeout"`) or when the process ends first (`reason: "process-exited"`, with its `exitCode` and the last 4 KB of its `stderr`); the error also has `port`, `host`, `timeoutMs` and, from `start`, `processId`. The process is not killed: with `start` the error's `processId` is how you reach it.
+
+### Other exports
+
+The main entry also exports `DEFAULT_BASE_URL`, `CUBE_SCOPED_KEY_CODE` (`"forbidden_cube_scoped_key"`), `isBillingRefusalCode(code)`, and `krovaErrorFrom(response, body)` and `terminationProtectedFrom(...)`, which build the typed errors from a `client.raw` response. The request and result types of the helpers (`CreateCubeInput`, `ResizeCubeResult`, `PoolState` and so on) are exported by name.
+
+`@krovacloud/sdk/ssh` also exports the classes behind a connection (`CubeShell`, `CubeFiles`, `CubeProcesses`) and, for code that does not go through `connectCube`: `connectSsh(options)` (host, user, key and pinned `hostKeys` you supply), `buildCommand`, `assertEnvName`, `assertProcessId`, `hostKeyMatches`, `hostKeyFingerprint`, `isValidHostKey`, `generateEd25519KeyPair`, `shellSyncTransport`, `writeLocalFile`, and the sync rules (`assertRemoteRoot`, `assertDeleteTarget`, `assertPullPath`, `pullBlockedSegment`, `isUnderPullPath`, `PULL_BLOCKED`, `DEFAULT_MAX_DELETES` and the `MAX_EXCLUDE_*` limits).
+
+`@krovacloud/sdk/sandbox` also exports the pieces `sandboxUp` is built from: the spec readers (`validateSpec`, `parseSpecText`, `loadSpecFile`, `readBakedFile`, `specHash`, `hashInputs`, `canonicalJson`, `durationMs`), the secret helpers (`resolveSecrets`, `renderEnvFile`, `maskSecrets`, `assertMaskable`, `assertNoSecretsInSetup`, `assertRemoteSafeSpec`, `looksLikeSecretName`), the ownership and label helpers (`findSandboxCubes`, `isOwnedCube`, `isProtectedCube`, `isOwnedBuilder`, `ownedBuilderHash`, `sandboxOwnerId`, `builderOwnerId`, `boundLabels`, `createBody`, `publicKeyFromPrivate`, `deleteCubeWithRetry`), the errors (`SpecError`, `SecretsError`, `DockerfileError`, `SandboxUpError`, `SandboxDownError`) and the constants (label names, defaults, limits, `SPEC_SCHEMA_V1`, `SCHEMA_URL`, `SPEC_VERSION`). Their types are in the bundled declarations.
 
 ## Configuration
 
@@ -876,7 +892,7 @@ await sbx.down(); // delete it
 
 What happens, in order:
 
-1. **Before any API call:** the spec is checked against the v1 schema (`spec/krova-spec-v1.json`, published at `https://krova.cloud/schemas/krova-spec/v1.json` once the Krova Cloud change that hosts it is deployed), the private key is read, and every required secret is looked up. A missing secret, a bad key or a bad spec stops here and nothing is created.
+1. **Before any API call:** the spec is checked against the v1 schema (`spec/krova-spec-v1.json`, published at `https://krova.cloud/schemas/krova-spec/v1.json`), the private key is read, and every required secret is looked up. A missing secret, a bad key or a bad spec stops here and nothing is created.
 2. The Cube is found by its label `sandbox=<name>`, or created (no `userData`, an `Idempotency-Key`, deleted again if a later step fails unless `keepOnFailure`). A second call finds the same Cube and makes no new one. The label alone proves nothing, because anyone who may manage Cubes can set it by hand, so a Cube made by `sandboxUp` also carries `sandbox-id`, a value worked out (`sandboxOwnerId`, an HMAC-SHA256 keyed with your SSH private key over the Space, the name and the Cube's own id, first 32 hex digits). Because the id names the Cube, copying the two labels onto another Cube does not make it match. `sandboxUp` creates the Cube with a `sandbox-run=<uuid>` label that belongs to this call, reads it back, and only when that label is its own does it treat the Cube as made by this call (`created: true`): it then reads the Cube's labels again and replaces them with those, minus `sandbox-run`, plus `sandbox` and `sandbox-id` (so a label that another tool added in between is kept; the API has no compare-and-set, so this narrows the window and does not close it), and deletes the Cube if that fails or if the read-back after the create fails. A Cube left with `sandbox-run` and no `sandbox-id` (for example after `keepOnFailure`) is removed by `sandboxDown` with the key once it is 15 minutes old. The id is made from the key text normalized as described in `ownerKeyBytes`: for a PEM key, line endings, white space at the end of lines and blank lines around the key do not matter; a key re-encrypted with `ssh-keygen -p` has other bytes and so another id, and `sandboxDown` then leaves its Cube alone (use the original key, or `labelOnly`). A Cube that comes back with another call's `sandbox-run` was made by a run started at the same time; this call waits for it to be bound (`ownershipWaitMs`, 20 s), never deletes it and reports `created: false`. `sandboxUp` refuses a Cube without the right `sandbox-id`, or with termination protection, before it logs in or sends a secret. `sandboxDown` needs `ssh` (or `labelOnly: true`, which acts on the label alone); it re-checks the label on every Cube, never touches a protected one (for delete or `stop`), refuses when more than one Cube matches unless `allMatching` is set, and leaves a Cube whose id this key does not work out for it. The `Idempotency-Key` is made from the Space, the name, the create request (without the run label) and a 10-minute window. The API binds a key to the body of its first request, and each run's body holds its own `sandbox-run` label, so a second run in the same window is answered 422 `idempotency_key_reused`. `sandboxUp` then looks for a live Cube with the label: one Cube is adopted only if its `sandbox-id` verifies (or it is another run's Cube still being bound, which it waits for), more than one is refused, and none (the first run's Cube was deleted) means one more create under `<key>-<uuid>`. A key you pass as `idempotencyKey` is never replaced, and its 422 is raised. Pass `signal` (an `AbortSignal`) to stop a run: it closes the SSH connection and deletes the Cube this call made, unless `keepOnFailure`. `sandboxStatus` logs in only to a Cube that carries the id this key works out for it. It runs a `ready` command or URL unless you pass `runReadyCommands: false` (the CLI passes it only with `--run-ready`, because that command runs with secrets loaded and `status` has no values to mask).
 3. Over SSH, with the host keys the API pins: `setup` runs once with `setupEnv` only, then `env` and the secrets are written, then `create` runs once, `start` runs on every call, and `ready` is retried until it passes or `timeouts.ready` ends. A command is a string (run by `/bin/sh -c`), a list (run with no shell) or a map of names (run in parallel). With no template cache yet, `setup` runs on the Cube itself.
 

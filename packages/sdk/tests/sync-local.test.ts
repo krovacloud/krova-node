@@ -211,3 +211,21 @@ test("list: user excludes also apply inside a git repo", async () => {
 test("list: a missing or non-directory localDir is a clear error", async () => {
   await assert.rejects(() => listLocalFiles(join(tmpdir(), "krova-sync-nope-xyz"), compileExcludes([])), /not a directory|ENOENT|exist/i);
 });
+
+test("delete target: the system folders under /usr and /var are refused, projects beside them are not", () => {
+  for (const bad of [
+    "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/lib32", "/usr/libx32", "/usr/libexec",
+    "/usr/lib/systemd", "/usr/bin/x", "//usr//bin/", "/srv/../usr/lib", "/usr/local", "/usr/local/bin",
+    "/usr/local/lib", "/usr/share", "/usr/include", "/usr/src", "/usr/games", "/var/lib", "/var/log",
+    "/var/cache", "/var/spool", "/var/run", "/var/lock", "/run/lock", "/boot/efi", "/proc/1", "/sys/kernel",
+    "/lib32", "/libx32", "/mnt", "/media", "/snap", "/lost+found",
+  ]) {
+    assert.throws(() => assertDeleteTarget(bad), /system folder/, bad);
+  }
+  for (const ok of [
+    "/opt", "/srv", "/usr/src/app", "/usr/share/nginx/html", "/usr/local/app", "/var/www/app", "/var/lib/myapp",
+    "/opt/app", "/srv/app", "/mnt/data/app", "usr/bin", "lib",
+  ]) {
+    assert.doesNotThrow(() => assertDeleteTarget(ok), `allowed: ${ok}`);
+  }
+});

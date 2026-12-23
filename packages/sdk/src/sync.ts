@@ -357,14 +357,24 @@ export function assertRemoteRoot(remotePath: string): string {
   return posix.normalize(remotePath).replace(/(.)\/+$/, "$1");
 }
 
-const SYSTEM_FOLDERS = new Set([
-  "etc", "usr", "bin", "sbin", "lib", "lib64", "var", "boot", "dev", "proc", "sys", "run", "tmp", "home", "root",
-]);
+// Refused as the folder itself: a project inside one of these (/usr/src/app, /var/www/app, /srv/app) is fine.
+const SYSTEM_FOLDERS = new Set(
+  [
+    "bin boot dev etc home lib lib32 lib64 libx32 lost+found media mnt proc root run sbin snap sys tmp usr var",
+    "usr/include usr/local usr/share usr/src usr/local/bin usr/local/etc usr/local/include usr/local/lib usr/local/sbin usr/local/share usr/local/src",
+    "run/lock var/cache var/lib var/lock var/log var/run var/spool var/tmp",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
+// Refused with everything inside them. /bin, /sbin, /lib and /lib64 are links into /usr on Ubuntu and Debian, so `pwd -P` answers with these.
+const SYSTEM_TREE = /^\/(?:boot|proc|sys|(?:usr\/)?(?:bin|sbin|lib|lib32|lib64|libx32)|usr\/(?:libexec|games))(?:\/|$)/;
 
 /**
  * `delete` removes files, so it refuses the targets where that would hurt most: `/`, the
  * login (home) directory in any spelling, a home directory such as `/home/<user>` or
- * `/root`, and the top-level system folders. The path is checked after cleaning it up.
+ * `/root`, and the system folders. The path is checked after cleaning it up.
  */
 export function assertDeleteTarget(remotePath: string): void {
   const refuse = (): never => {
@@ -379,7 +389,8 @@ export function assertDeleteTarget(remotePath: string): void {
   if (p === "/" || p === "." || p === ".." || p.startsWith("../")) refuse();
   const segments = p.split("/").filter(Boolean);
   if (p.startsWith("/")) {
-    if (segments.length === 1 && SYSTEM_FOLDERS.has(segments[0] as string)) refuse();
+    const joined = segments.join("/");
+    if (SYSTEM_FOLDERS.has(joined) || SYSTEM_TREE.test(`/${joined}`)) refuse();
     if (segments[0] === "home" && segments.length === 2) refuse();
   }
 }

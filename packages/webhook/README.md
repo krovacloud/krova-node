@@ -212,6 +212,7 @@ Non-throwing verification.
 | `signature`        | `string`           | —       | The `X-Krova-Signature` header value.             |
 | `secret`           | `string`           | —       | Your Krova Cloud webhook signing secret.          |
 | `toleranceSeconds` | `number`           | `300`   | Max allowed clock skew before replay rejection.   |
+| `now`              | `number`           | current time | Current UNIX time in seconds, for tests.     |
 
 Returns `{ valid: true, timestamp }` or
 `{ valid: false, reason, timestamp? }`.
@@ -246,7 +247,7 @@ if (result.valid) {
 Express middleware. Requires the raw body
 (`express.raw({ type: "application/json" })`). Attaches
 `req.krovaWebhook = { timestamp, event?, delivery? }` on success; responds `401`
-with `{ error: <reason> }` on failure.
+with `{ error: <reason> }` on failure. A body that a JSON parser already turned into an object is answered `401` with `error: "raw_body_required"` and a `message` that says to mount `express.raw`.
 
 ### `parseSignatureHeader(header): { timestamp, signature }`
 
@@ -262,6 +263,10 @@ Useful for tests and for signing in your own tooling.
 
 Thrown by the throwing helpers. Has a `.reason` of
 `"invalid_signature" | "timestamp_out_of_tolerance" | "malformed_header"`.
+
+### Constants and types
+
+`DEFAULT_TOLERANCE_SECONDS` (300), and the lowercase header names `SIGNATURE_HEADER`, `EVENT_HEADER` and `DELIVERY_HEADER`. The types `VerifyOptions`, `VerifyResult`, `VerifySuccess`, `VerifyFailure`, `WebhookPayload`, `ParsedSignature`, `FrameworkOptions`, `KrovaWebhookContext` and `KrovaWebhookErrorReason` are exported too.
 
 ## Security
 

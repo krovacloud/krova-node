@@ -29,6 +29,7 @@ package lives under `packages/*`:
 | `packages/mcp` | `@krovacloud/mcp` | Model Context Protocol server for Krova. |
 | `packages/webhook` | `@krovacloud/webhook` | Webhook signature verification + types. |
 | `packages/n8n-node` | `n8n-nodes-krova` | The Krova node for n8n. |
+| `packages/ai-sdk` | `@krovacloud/ai-sdk` | Vercel AI SDK tools for a Cube. |
 
 Supporting files:
 
@@ -49,10 +50,12 @@ rewrites them to the real published version at publish time.
 
    ```sh
    pnpm -r build
+   pnpm -r typecheck
+   pnpm lint
    pnpm -r test
    ```
 
-   Both must pass. New behavior needs matching tests — including failure paths,
+   All must pass, as in CI. New behavior needs matching tests — including failure paths,
    not just the happy path. You can scope work to one package with
    `pnpm --filter @krovacloud/<name> <script>`.
 5. Open a pull request. The `ci` check must be green and conversations resolved
@@ -105,7 +108,7 @@ made `TcpMapping.host` ship as a required field the API does not always send.
 
 ## Conventions
 
-- **TypeScript strict**, ESM-first, Node ≥20.
+- **TypeScript strict**, ESM-first, Node ≥22.
 - Conventional-ish commit subjects (e.g. `feat:`, `fix:`, `docs:`, `chore:`).
 - Never hardcode an internal dependency version or link to a package's old
   standalone repo — those were consolidated here. Use `workspace:*`.
