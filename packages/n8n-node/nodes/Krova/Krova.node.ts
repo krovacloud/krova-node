@@ -1,6 +1,7 @@
 import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 
 import { basicAuthPreSend } from './basic-auth';
+import { domainAddPostReceive } from './domain-add';
 import { extendPreSend } from './extend';
 import { CUBE_BILLING_OPERATION_VALUES, cubeBillingProperties, poolProperties } from './pool';
 import { extraResourceProperties } from './resources';
@@ -261,7 +262,7 @@ export class Krova implements INodeType {
 						value: 'resize',
 						action: 'Resize a cube',
 						description:
-							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. A Sandbox must fit in the Sandbox Pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage). Refused with 409 while the Cube is paused.',
+							'Change a Cube vCPU, RAM and/or disk (asynchronous). Add only the dimensions to change. Disk can only grow. The answer says whether the change is applied live or restarts the Cube. A Sandbox must fit in the Sandbox Pool; a monthly Cube moves between its five sizes, and a bigger size charges the price difference now (needs billing.manage). A monthly Cube made smaller queues nothing: state is scheduled and scheduledFor is when it takes effect. Refused with 409 while the Cube is paused.',
 						routing: {
 							request: {
 								method: 'POST',
@@ -1247,13 +1248,16 @@ export class Krova implements INodeType {
 						name: 'Create',
 						value: 'create',
 						action: 'Attach domain',
-						description: 'Attach a custom domain to a Cube',
+						description:
+							'Attach a custom domain to a Cube. A wildcard is refused until you have published the TXT record named in the error.',
 						routing: {
 							request: {
 								method: 'POST',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains',
+								ignoreHttpStatusErrors: true,
 							},
 							send: { preSend: [basicAuthPreSend] },
+							output: { postReceive: [domainAddPostReceive] },
 						},
 					},
 					{

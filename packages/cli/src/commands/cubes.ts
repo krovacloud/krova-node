@@ -1030,7 +1030,11 @@ function resizeCmd(): Command {
       }
 
       if (rt.json) return printJSON({ id, ...result });
-      process.stdout.write(`Resize queued for cube ${id} (job ${result.jobId})\n`);
+      process.stdout.write(
+        result.state === "scheduled"
+          ? `Resize scheduled for cube ${id}: it takes effect at the end of the paid cycle (${result.scheduledFor})\n`
+          : `Resize queued for cube ${id} (job ${result.jobId})\n`,
+      );
       for (const { key, label, unit } of RESIZE_DIMENSIONS) {
         const from = result.previous[key];
         const to = result.requested[key];

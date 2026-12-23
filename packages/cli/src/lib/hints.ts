@@ -124,6 +124,10 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
     return "This API key is limited to one Cube. Use a key that is not limited to a Cube for the pool, billing, creating Cubes and other Cubes.";
   }
   if (err instanceof KrovaError) {
+    const meta = err.body?.errorMeta;
+    if (meta?.needsOwnershipRecord) {
+      return `Add a TXT record named ${meta.recordHost} with the value ${meta.recordValue}, then run the command again.`;
+    }
     if (err.status === 409 && err.code && CONFLICT_HINTS[err.code]) return CONFLICT_HINTS[err.code];
     return hintForStatus(err.status);
   }

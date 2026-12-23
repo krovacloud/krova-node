@@ -1748,7 +1748,7 @@ export interface paths {
         put?: never;
         /**
          * Attach a custom domain to a Cube
-         * @description Attaches a domain and optionally configures any per-domain proxy settings at the same time. Settings can also be changed later via PATCH.
+         * @description Attaches a domain and optionally configures any per-domain proxy settings at the same time. Settings can also be changed later via PATCH. A wildcard (`*.example.com`) is created only once the space has proved it owns the parent domain: until then the request answers 409 with the TXT record to publish (in `error`, and as `errorMeta.recordHost` and `errorMeta.recordValue`), nothing is created, and the same request is sent again after publishing it.
          */
         post: {
             parameters: {
@@ -1844,7 +1844,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["BadRequest"];
-                /** @description Refused. Among other reasons (the domain is in use or is being removed; or, temporarily, the Cube is in the last stretch of a move to another server, refused with the error "This cube is being moved to another server. Try again in a minute." and accepted once the move ends): the save would leave domains on the same cube port with different proxyProtocol settings. Then `errorMeta.code` is `proxy_protocol_port_mismatch`, with `errorMeta.port` and `errorMeta.domains` naming the other domains. Change them together, or resend with confirmMixedProxyProtocol: true. */
+                /** @description Refused. Among other reasons (the domain is in use or is being removed; or, temporarily, the Cube is in the last stretch of a move to another server, refused with the error "This cube is being moved to another server. Try again in a minute." and accepted once the move ends): the save would leave domains on the same cube port with different proxyProtocol settings. Then `errorMeta.code` is `proxy_protocol_port_mismatch`, with `errorMeta.port` and `errorMeta.domains` naming the other domains. Change them together, or resend with confirmMixedProxyProtocol: true. Also the answer for a wildcard whose parent domain is not yet verified, and for a domain another space holds: `errorMeta.needsOwnershipRecord` is true and carries the TXT record. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2645,7 +2645,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Resize queued */
+                /** @description Resize queued, or (a monthly Cube made smaller) scheduled for the end of its paid cycle */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2654,7 +2654,8 @@ export interface paths {
                         "application/json": {
                             /** @description True when the resize is applied with no restart. */
                             isLive: boolean;
-                            jobId: string;
+                            /** @description Null when `state` is `scheduled`. */
+                            jobId: string | null;
                             previous: {
                                 diskGb: number;
                                 ramGb: number;
@@ -2667,8 +2668,16 @@ export interface paths {
                             };
                             /** @description The inverse of `isLive`. */
                             requiresRestart: boolean;
-                            /** @enum {string} */
-                            state: "queued";
+                            /**
+                             * Format: date-time
+                             * @description When `state` is `scheduled`: the end of the paid cycle, when the smaller size and price take effect.
+                             */
+                            scheduledFor?: string;
+                            /**
+                             * @description `scheduled` is a monthly Cube made smaller: nothing is queued until the cycle ends.
+                             * @enum {string}
+                             */
+                            state: "queued" | "scheduled";
                             success: boolean;
                         };
                     };

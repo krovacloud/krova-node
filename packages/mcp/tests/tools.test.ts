@@ -568,3 +568,26 @@ it("every tool declares readOnlyHint, destructiveHint and openWorldHint explicit
     }
   }
 });
+
+describe("create_domain: a wildcard that is not proven yet", () => {
+  it("hands the model the TXT record to publish", async () => {
+    const mock = new MockApi();
+    await mock.start();
+    mock.handle((_req, res) => {
+      res.writeHead(409, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: "example.com is already claimed by another workspace.",
+          errorMeta: { needsOwnershipRecord: true, recordHost: "_krova-verify.example.com", recordValue: "abc123" },
+        }),
+      );
+    });
+    try {
+      const result = await runTool(findTool("create_domain"), makeClient(mock.baseUrl), { spaceId: "s", cubeId: "c", domain: "*.example.com", port: 80 }, {});
+      assert.equal(result.isError, true);
+      assert.match(result.content[0]!.text, /_krova-verify\.example\.com = abc123/);
+    } finally {
+      await mock.stop();
+    }
+  });
+});

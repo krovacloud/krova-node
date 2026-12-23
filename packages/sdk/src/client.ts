@@ -998,7 +998,9 @@ export class KrovaClient {
      *
      * Resolves to a {@link ResizeCubeResult} that says whether the change is
      * applied live (`isLive`) or power-cycles the Cube (`requiresRestart`), and
-     * echoes the `previous` and `requested` sizes. The Cube keeps its current
+     * echoes the `previous` and `requested` sizes. A `monthly` Cube made smaller
+     * queues nothing: `state` is `scheduled`, `jobId` is null and `scheduledFor`
+     * is the end of its paid cycle. The Cube keeps its current
      * size until the worker applies the change. Disk can only grow. Throws a
      * {@link KrovaError} with status `400` for a value out of range, above the
      * size limit that applies to the Cube (a Sandbox must fit in the Sandbox
