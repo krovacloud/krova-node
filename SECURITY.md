@@ -24,7 +24,7 @@ discussion, or pull request.
 Preferred: use GitHub's [**private vulnerability reporting**](https://github.com/krovacloud/krova-node/security/advisories/new)
 ("Report a vulnerability" under the repository's Security tab).
 
-Alternatively, email **security@krova.cloud** with:
+Alternatively, email **support@krova.cloud** with:
 
 - The affected package(s) and version(s).
 - A description of the issue and its potential impact.
@@ -43,7 +43,7 @@ In scope: the source and published artifacts of the packages listed above.
 Out of scope: vulnerabilities in third-party dependencies (please report those
 upstream, though we appreciate a heads-up), and issues in the Krova Cloud
 platform itself unrelated to these libraries — for those, email
-**security@krova.cloud**.
+**support@krova.cloud**.
 
 ## Handling API keys and secrets
 
