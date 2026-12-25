@@ -126,7 +126,7 @@ A sandbox deletes itself, with its disk. Use one only when the user wants a thro
 
 ## A sandbox from a krova.yaml spec
 
-When the user wants one repeatable sandbox with its environment variables, secrets and start-up steps in place, describe it in a `krova.yaml` and bring it up, instead of building it by hand. `krova sandbox validate` checks the file on the user's machine with no API call. `krova sandbox up` creates the Cube, or finds the one labeled `sandbox=<name>`, so running it again makes no second Cube. `krova sandbox status` and `krova sandbox down` check and delete it (`status` runs the spec's ready command only with `--run-ready`). It needs a private key for the Cube (`--identity <file>` or `KROVA_SSH_KEY_FILE`); `down` needs it too, to prove the Cube is the one `up` made, unless you pass `--label-only` after checking which Cube it is.
+When the user wants one repeatable sandbox with its environment variables, secrets and start-up steps in place, describe it in a `krova.yaml` and bring it up, instead of building it by hand. `krova sandbox validate` checks the file on the user's machine with no API call. `krova sandbox up` creates the Cube, or finds the one labeled `sandbox=<name>`, so running it again makes no second Cube (a paused one is resumed). `krova sandbox status` and `krova sandbox down` check and delete it (`status` runs the spec's ready command only with `--run-ready`). It needs a private key for the Cube (`--identity <file>` or `KROVA_SSH_KEY_FILE`); `down` needs it too, to prove the Cube is the one `up` made, unless you pass `--label-only` after checking which Cube it is.
 
 ```yaml
 # yaml-language-server: $schema=https://krova.cloud/schemas/krova-spec/v1.json

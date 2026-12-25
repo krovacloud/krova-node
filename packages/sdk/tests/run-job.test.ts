@@ -261,3 +261,30 @@ test("runJob: bad input is refused before anything is created", async () => {
   assert.deepEqual(api.created, []);
   assert.equal(existsSync(join(dir, "x")), false);
 });
+
+test("runJob: resumes a paused Cube it was given", async () => {
+  const api = fakeApi({ states: ["paused", "booting", "running"] });
+  let resumes = 0;
+  api.client.cubes.resume = async () => {
+    resumes++;
+    return {} as never;
+  };
+  const res = await runJob(api.client, { spaceId: "space_1", cubeId: "cube_job", privateKey: server.privateKey, localDir: project({ "a.txt": "x" }), remotePath: remoteDir(), pollIntervalMs: 5 }, "true", { waitTimeoutMs: 3000 });
+  assert.equal(res.exitCode, 0);
+  assert.equal(resumes, 1);
+  assert.deepEqual(api.deleted, []);
+});
+
+for (const [name, states, text] of [
+  ["paused again", ["paused", "booting", "paused"], /resume did not happen.*cube_job is paused again/],
+  ["stopped", ["paused", "booting", "stopped"], /memory could not be loaded/],
+] as const) {
+  test(`runJob: a resume that ends ${name} fails at once`, async () => {
+    const api = fakeApi({ states: [...states] });
+    api.client.cubes.resume = async () => ({}) as never;
+    await assert.rejects(
+      runJob(api.client, { spaceId: "space_1", cubeId: "cube_job", privateKey: server.privateKey, localDir: project({ "a.txt": "x" }), remotePath: remoteDir(), pollIntervalMs: 5 }, "true", { waitTimeoutMs: 3000 }),
+      (err: RunJobError) => text.test(err.message),
+    );
+  });
+}

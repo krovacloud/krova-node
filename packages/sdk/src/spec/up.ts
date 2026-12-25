@@ -311,7 +311,8 @@ async function confirmOwned(krova: KrovaClient, spaceId: string, start: Cube, na
  * 4. start, every time.
  * 5. ready, retried until it passes or `timeouts.ready` ends.
  *
- * A second call finds the same Cube and makes no new one. A failure after this call made the
+ * A second call finds the same Cube and makes no new one: a stopped Cube is started and a paused
+ * one is resumed with its memory. A failure after this call made the
  * Cube deletes it, unless `keepOnFailure`. A required secret with no value, a key that cannot be
  * read, or a spec this version cannot run stops it before any API call.
  */
@@ -535,10 +536,6 @@ export async function sandboxUp(krova: KrovaClient, options: SandboxUpOptions): 
     }
     // ---- Boot ----
     emit({ phase: "boot", status: "start" });
-    if (cube.state === "stopped") {
-      await krova.cubes.wake(spaceId, cube.id);
-      cube = { ...cube, state: "booting" };
-    }
     cube = await waitRunning(krova, spaceId, cube, options);
     emit({ phase: "boot", status: "done" });
 

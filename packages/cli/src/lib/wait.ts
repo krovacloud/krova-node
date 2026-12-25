@@ -143,7 +143,9 @@ export async function waitForCubeState<T extends WaitCube>(
       }
       if (DEAD_ENDS.has(last) || o.deadEnds?.includes(last)) {
         throw new Error(
-          `cube ${o.cubeRef} is in the "${last}" state, so it will not become ${o.target}`
+          `cube ${o.cubeRef} is in the "${last}" state, so it will not become ${o.target}${
+            last === "paused" ? ` (resume it with: krova cubes resume ${o.cubeRef})` : ""
+          }`
         );
       }
     }

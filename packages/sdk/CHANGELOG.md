@@ -5,6 +5,15 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.9.7
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.9.
+
+### Fixed
+
+- `sandboxUp` (and `Sandbox.create`) resumes a paused sandbox instead of waiting for the boot timeout, and waits out a pause that is under way. It never cold starts a paused Cube. A resume the API refuses (`host_full`, `pool_full` and the other billing codes) fails at once with the code and leaves the Cube paused.
+- `runJob` resumes a paused Cube given as `cubeId`. A custom `RunJobClient` needs the optional `cubes.resume` for this; without it the job fails at once.
+
 ## 0.9.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.9.

@@ -82,6 +82,10 @@ export interface SandboxFixture {
   wrongHostKey: boolean;
   /** Answer a delete with a server error. */
   failDelete: boolean;
+  /** What `POST .../resume` answers instead of resuming. */
+  resumeRefusal: { status: number; body: Record<string, unknown> } | undefined;
+  /** The state a resume ends in. */
+  resumeEnds: "running" | "paused" | "stopped";
   /** Answer a label update with a server error. */
   failRelabel: boolean;
   /** The createdAt a new Cube reports, instead of the current time: a clock that is not the client's. */
@@ -164,6 +168,8 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
     ignoreLabelFilter: false,
     wrongHostKey: false,
     failDelete: false,
+    resumeRefusal: undefined,
+    resumeEnds: "running",
     failRelabel: false,
     failGet: 0,
     snapshotPolls: 1,
@@ -461,6 +467,12 @@ export async function startSandboxFixture(options: { sshd?: RealSshd } = {}): Pr
         }
         cube.operation = "deleting";
         return send(res, 200, { success: true, cube: wire(cube) });
+      }
+      if (req.method === "POST" && sub === "/resume") {
+        if (fixture.resumeRefusal) return send(res, fixture.resumeRefusal.status, fixture.resumeRefusal.body);
+        // The API claims the Cube before it answers; the worker then ends it as `resumeEnds`.
+        cube.state = fixture.resumeEnds;
+        return send(res, 200, { success: true });
       }
       if (req.method === "POST" && sub === "/wake") {
         cube.state = "running";

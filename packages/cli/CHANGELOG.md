@@ -2,6 +2,15 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
+## 0.11.7
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.11.
+
+### Fixed
+
+- `krova sandbox up` and `krova run --cube` resume a paused Cube instead of waiting until they time out. A refused resume (`host_full`, `pool_full` and the like) is reported with its code.
+- `krova cubes wait` for `running` fails at once on a paused Cube and names `krova cubes resume`.
+
 ## 0.11.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.11. It also moves the CLI to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.

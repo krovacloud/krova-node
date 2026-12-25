@@ -113,7 +113,8 @@ function waitCmd(): Command {
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
       const id = await resolveCube(client, space, cubeRef);
-      const cube = await waitForCube(rt, client, space, id, cubeRef, target, timeoutS);
+      // A paused Cube does not start by itself.
+      const cube = await waitForCube(rt, client, space, id, cubeRef, target, timeoutS, target === "running" ? ["paused"] : undefined);
       if (rt.json) return printJSON(cube);
       process.stdout.write(`Cube ${cube.id} is ${cube.state}\n`);
     });
