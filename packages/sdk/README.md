@@ -555,7 +555,7 @@ The client automatically retries `429` and `503` up to `maxRetries` times, honor
 
 ## Run commands and move files
 
-Krova has no exec or files API. Commands and files go over the Cube's own SSH, with a private key you supply, through the Node-only `@krovacloud/sdk/ssh` entry. The main entry never loads it, so browser and edge code is unaffected.
+By default, commands and files go over the Cube's own SSH, with a private key you supply, through the Node-only `@krovacloud/sdk/ssh` entry. The main entry never loads it, so browser and edge code is unaffected.
 
 ```ts
 import { KrovaClient } from "@krovacloud/sdk";
@@ -583,6 +583,31 @@ try {
 - `ssh2` has an optional native addon (`cpu-features`) with an install script. The SDK works without it, so pnpm users can leave that script disabled.
 - File paths are literal: `~` and `$VAR` are not expanded. `files.read` and `files.write` hold the whole file in memory; use `upload` and `download` for large files, or pass `files.read(path, { maxBytes })` to read only the first `maxBytes` bytes of a file of unknown size.
 - `files.list(path)` returns the entries of a directory, sorted by name, as `{ name, kind, sizeBytes, modifiedAt, mode, permissions }` (`mode` is the permission bits as a number, `permissions` the same as octal text such as `"0644"`): `kind` is `file`, `directory`, `symlink` (reported as itself, not as its target) or `other`, and `modifiedAt` is an ISO 8601 time in UTC. `files.stat(path)` returns the same for one path and follows a symlink. `files.remove(path)` deletes a file or a symlink (the link, not its target) and refuses a directory with an `SshError`, so it never deletes a tree. A missing path or a refused read is an `SshError` that names the path.
+
+### The exec and files API (without SSH)
+
+`krova.guest(spaceId, cubeId)` runs commands and moves files over HTTPS, with a short-lived token that Krova issues for one Cube. It needs no SSH key. It works only where the API is enabled for the Cube, and only with an API key that was created with permission to run commands and access files. It is a separate surface: everything above keeps using SSH.
+
+```ts
+import { GuestUnavailableError } from "@krovacloud/sdk";
+
+const guest = krova.guest(spaceId, cubeId);
+try {
+  const { stdout, exitCode } = await guest.run(["ls", "-la"], { cwd: "/srv" });
+  await guest.files.write("hello.txt", "hello");
+  const { id } = await guest.processes.start("npm start", { cwd: "/srv/app" });
+  for await (const { data } of guest.processes.output(id, { follow: true })) process.stdout.write(data);
+} catch (err) {
+  if (!(err instanceof GuestUnavailableError)) throw err;
+  // Not enabled or not reachable for this Cube: use SSH.
+}
+```
+
+- `run` takes `cwd`, `env`, `stdin` (up to 1 MiB), `timeoutMs` (default 60000, at most 24 hours), `onStart`, `onStdout`, `onStderr`, `onBytes` and `keepOutputBytes`. A string runs through the user's shell; an array runs without one. A command ended by a signal has `exitCode: null`. A long command is read again from where it stopped when a token expires or the connection drops. If its status cannot be read, `run` rejects with `GuestUnknownOutcomeError` and never reports success.
+- `processes`: `start`, `list`, `get`, `output`, `signal` and `remove`. A process does not depend on your connection.
+- `files`: `stat`, `list`, `read`, `write` (up to 100 MiB), `mkdir`, `remove` and `move`. Paths are literal; relative ones start in the login user's home. Use SFTP for larger files.
+- A `504` with code `outcome_unknown` means the operation may have happened: check before you repeat it. `run` and `processes.start` check by the process id themselves. A file transfer must finish before its token ends (at most 5 minutes), so use SFTP for large files on a slow link.
+- Commands, files and processes act as the Cube's login user. A call never wakes or resumes a Cube.
 
 ### Docker on a Cube
 

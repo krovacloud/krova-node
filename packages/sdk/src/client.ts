@@ -6,6 +6,7 @@ import {
   terminationProtectedFrom,
 } from "./error.js";
 import type { components, paths } from "./generated/types.js";
+import { CubeGuest } from "./guest.js";
 import { idempotencyParams } from "./idempotency.js";
 
 /** The Cube resource, as defined in the Krova Cloud OpenAPI spec. */
@@ -607,6 +608,9 @@ export class KrovaClient {
   /** The resolved base URL in use. */
   readonly baseUrl: string;
 
+  readonly #fetch: typeof fetch;
+  readonly #allowInsecure: boolean;
+
   constructor(options: KrovaClientOptions) {
     if (!options?.apiKey) {
       throw new Error("KrovaClient: `apiKey` is required.");
@@ -614,6 +618,8 @@ export class KrovaClient {
     this.baseUrl = resolveBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
     const doFetch = options.fetch ?? globalThis.fetch;
     const maxRetries = options.maxRetries ?? 2;
+    this.#fetch = doFetch;
+    this.#allowInsecure = options.allowInsecureBaseUrl === true;
 
     this.raw = createClient<paths>({
       baseUrl: this.baseUrl,
@@ -1529,6 +1535,27 @@ export class KrovaClient {
     if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
     if (data === undefined) throw krovaErrorFrom(response, { error: "Space response was empty." });
     return data;
+  }
+
+  /**
+   * The exec and files API of one Cube: run commands and read and write files over HTTPS, without
+   * SSH. It needs an API key created with that permission and a Cube the API is enabled for; if
+   * not, each call rejects with a {@link GuestUnavailableError} or a {@link KrovaError} that says
+   * so, and SSH keeps working. Nothing is sent until the first call.
+   */
+  guest(spaceId: string, cubeId: string): CubeGuest {
+    return new CubeGuest({
+      // Not in the published spec while the API is being rolled out, so not in the generated types.
+      mint: () =>
+        (this.raw.POST as unknown as (path: string, init: object) => Promise<{ data?: unknown; error?: unknown; response: Response }>)(
+          "/spaces/{spaceId}/cubes/{cubeId}/guest-access",
+          { params: { path: { spaceId, cubeId } } },
+        ),
+      fetch: this.#fetch,
+      // The token travels to the URL the API names: the same rule as for the key.
+      checkUrl: (url) => void resolveBaseUrl(url, this.#allowInsecure),
+      errorFrom: krovaErrorFrom,
+    });
   }
 
   // ---------------------------------------------------------------------------
