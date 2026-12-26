@@ -328,7 +328,7 @@ const failRenewal = (answer: GuestStandIn["mintAnswer"]) => {
   stand.mintAnswer = answer;
 };
 
-describe("a 5xx without a code after a call that changes something (QA 1)", () => {
+describe("a 5xx without a code after a call that changes something", () => {
   it("run attaches by id instead of saying the API is unavailable", async () => {
     stand.on((req, res) => (req.path === "/exec" ? bare(res, 502) : stream(res, [frame.exit(0)])));
     assert.equal((await guest().run("make")).exitCode, 0);
@@ -356,7 +356,7 @@ describe("a 5xx without a code after a call that changes something (QA 1)", () =
   });
 });
 
-describe("processes.start after a dropped connection (QA 2)", () => {
+describe("processes.start after a dropped connection", () => {
   it("returns the process that did start", async () => {
     stand.on((req, res) => (req.method === "POST" ? void res.socket?.destroy() : reply(res, 200, RECORD(req.path.split("/")[2]!))));
     const started = await guest().processes.start("serve");
@@ -393,7 +393,7 @@ describe("processes.start after a dropped connection (QA 2)", () => {
   });
 });
 
-describe("a token that cannot be renewed during a command (QA 3)", () => {
+describe("a token that cannot be renewed during a command", () => {
   const expiring = (res: import("node:http").ServerResponse, id: unknown) =>
     stream(res, [frame.start(id), frame.stdout("half"), frame.error("token_expired")]);
 
@@ -466,7 +466,7 @@ describe("a token that cannot be renewed during a command (QA 3)", () => {
   });
 });
 
-describe("output after a reattach (QA 4)", () => {
+describe("output after a reattach", () => {
   it("delivers stderr while the command still runs", async () => {
     let finish = () => {};
     stand.on((req, res) => {
@@ -501,7 +501,7 @@ describe("output after a reattach (QA 4)", () => {
   });
 });
 
-describe("reattaching through a proxy that fails for a moment (QA 1)", () => {
+describe("reattaching through a proxy that fails for a moment", () => {
   it("retries the read and returns the result", async () => {
     let reads = 0;
     stand.on((req, res) => {
