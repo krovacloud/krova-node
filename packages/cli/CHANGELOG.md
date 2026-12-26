@@ -8,7 +8,7 @@ Every merge to `main` publishes a patch, so this entry ships in the next patch o
 
 ### Fixed
 
-- `krova sandbox up` and `krova run --cube` resume a paused Cube instead of waiting until they time out. A refused resume (`host_full`, `pool_full` and the like) is reported with its code.
+- `krova sandbox up` and `krova run --cube` resume a paused Cube instead of waiting until they time out. A Cube resumed this way stays running and keeps billing. A refused resume (`host_full`, `pool_full` and the like) is reported with its code.
 - `krova cubes wait` for `running` fails at once on a paused Cube and names `krova cubes resume`.
 
 ## 0.11.1

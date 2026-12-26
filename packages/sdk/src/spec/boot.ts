@@ -64,7 +64,7 @@ export async function waitRunning(krova: KrovaClient, spaceId: string, start: Cu
     // A Cube that is pausing or powering off reads `stopping`: it is started once it has settled.
     if (cube.state === "paused") {
       const id = cube.id;
-      await resumePaused(() => krova.cubes.resume(spaceId, id), id);
+      await resumePaused(() => krova.cubes.resume(spaceId, id), () => krova.cubes.get(spaceId, id), id);
       resumed = true;
     } else if (cube.state === "stopped" && !woken) {
       await krova.cubes.wake(spaceId, cube.id);

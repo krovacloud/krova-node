@@ -1,15 +1,21 @@
+import type { Cube } from "./client.js";
 import { KrovaError } from "./error.js";
 
 /**
  * Queue the resume of a paused Cube. A resume that is already under way, or done, is not a failure:
- * the caller goes on to wait for `running`. Any other refusal (no room on the server, the Sandbox
- * Pool, the plan, the balance) is thrown with its code, and the Cube stays paused.
+ * the caller goes on to wait for `running`. Another caller's resume can also make this one's
+ * refusal carry no code, or say the pool is full, so the Cube is read once before giving up. Any
+ * other refusal (no room on the server, the Sandbox Pool, the plan, the balance) is thrown with its
+ * code, and the Cube stays paused.
  */
-export async function resumePaused(resume: () => Promise<unknown>, cubeId: string): Promise<void> {
+export async function resumePaused(resume: () => Promise<unknown>, read: () => Promise<Cube>, cubeId: string): Promise<void> {
   try {
     await resume();
   } catch (err) {
     if (err instanceof KrovaError && (err.code === "resume_in_progress" || err.code === "not_paused")) return;
+    // A failed read leaves the refusal as the error to report.
+    const now = await read().catch(() => undefined);
+    if (now?.state === "running" || (now?.state === "booting" && now.operation === "resuming")) return;
     // The same error object, so `code` and `instanceof BillingRefusedError` still work for the caller.
     if (err instanceof Error) {
       const code = err instanceof KrovaError && err.code !== undefined ? ` (${err.code})` : "";

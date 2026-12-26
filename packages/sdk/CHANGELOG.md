@@ -12,7 +12,7 @@ Every merge to `main` publishes a patch, so this entry ships in the next patch o
 ### Fixed
 
 - `sandboxUp` (and `Sandbox.create`) resumes a paused sandbox instead of waiting for the boot timeout, and waits out a pause that is under way. It never cold starts a paused Cube. A resume the API refuses (`host_full`, `pool_full` and the other billing codes) fails at once with the code and leaves the Cube paused.
-- `runJob` resumes a paused Cube given as `cubeId`. A custom `RunJobClient` needs the optional `cubes.resume` for this; without it the job fails at once.
+- `runJob` resumes a paused Cube given as `cubeId`. A custom `RunJobClient` needs the optional `cubes.resume` for this; without it the job fails at once. The resumed Cube stays running and keeps billing after the job: it is not paused again.
 
 ## 0.9.1
 

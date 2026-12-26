@@ -295,7 +295,7 @@ export async function runJob(
         const resume = krova.cubes.resume?.bind(krova.cubes);
         if (resume === undefined) throw new Error(`Cube ${id} is paused: resume it first.`);
         status(`resuming Cube ${id}`);
-        await guard(resumePaused(() => resume(spaceId, id), id));
+        await guard(resumePaused(() => resume(spaceId, id), () => krova.cubes.get(spaceId, id), id));
         resumed = true;
       }
       if (Date.now() >= deadline) throw timedOut(`Cube ${id} to be running`, `last state ${state}`);

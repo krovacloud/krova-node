@@ -81,13 +81,25 @@ describe("sandboxUp: a paused sandbox", () => {
     assert.equal(posted("/wake"), 0);
   });
 
-  it("waits for a resume someone else started", async () => {
-    const cube = add("paused");
-    fx.client.cubes.resume = (async () => {
-      cube.state = "booting" as never;
-      setTimeout(() => (cube.state = "running"), 50);
-      throw new KrovaError("Cube is already being resumed.", { status: 409, code: "resume_in_progress" });
-    }) as typeof fx.client.cubes.resume;
-    await up();
-  });
+  // Another caller wins the resume: the loser gets a refusal, sometimes with no code, while the Cube is already on its way.
+  for (const [name, status, code, state] of [
+    ["is told it is already being resumed", 409, "resume_in_progress", "booting"],
+    ["gets a 409 with no code", 409, undefined, "booting"],
+    ["finds the pool taken by the winner", 409, "pool_full", "booting"],
+    ["finds the Cube already running", 409, undefined, "running"],
+  ] as const) {
+    it(`waits when another caller resumed and it ${name}`, async () => {
+      const cube = add("paused");
+      fx.client.cubes.resume = (async () => {
+        cube.state = state;
+        cube.operation = state === "booting" ? ("resuming" as never) : null;
+        setTimeout(() => {
+          cube.state = "running";
+          cube.operation = null;
+        }, 50);
+        throw new KrovaError("Cube is no longer paused.", { status, ...(code !== undefined ? { code } : {}) });
+      }) as typeof fx.client.cubes.resume;
+      await up();
+    });
+  }
 });
