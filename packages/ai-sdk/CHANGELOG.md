@@ -4,6 +4,14 @@ All notable changes to `@krovacloud/ai-sdk` are documented here. This project ad
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## 0.3.0
+
+### Added
+
+The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+
+- `createKrovaApiSandbox`: the same tools as `createKrovaSandbox`, over the exec and files API instead of SSH.
+
 ## 0.2.10
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.2.

@@ -1,0 +1,11 @@
+{
+  "about": "Features of the exec and files API. The data routes are served by the Cube's host, not by the REST API, and the route that issues the token is not in openapi.json while the API is being rolled out, so parity.json cannot list them. tests/parity-api.test.ts checks every name here. The Python symbols are checked by krova-python's own parity-api.json.",
+  "features": {
+    "exec": { "sdk": ["run"], "cli": "exec", "mcp": "api_run_command", "aiSdk": "krova_run" },
+    "processes": { "sdk": ["processes.start", "processes.list", "processes.get", "processes.output", "processes.signal", "processes.remove"], "cli": null, "cliReason": "krova exec covers a command the shell waits for. Background processes are for code.", "mcp": null, "mcpReason": "The model waits for each command." },
+    "files.read": { "sdk": ["files.read"], "cli": "files cat", "mcp": "api_read_file", "aiSdk": "krova_read_file" },
+    "files.write": { "sdk": ["files.write", "files.mkdir"], "cli": null, "cliReason": "krova cp copies files over SSH; there is no krova files write.", "mcp": "api_write_file", "aiSdk": "krova_write_file" },
+    "files.list": { "sdk": ["files.list", "files.stat"], "cli": "files ls", "mcp": "api_list_files", "aiSdk": "krova_list_files" },
+    "files.remove": { "sdk": ["files.remove", "files.move"], "cli": "files rm", "mcp": "api_remove_file", "aiSdk": "krova_remove_file" }
+  }
+}

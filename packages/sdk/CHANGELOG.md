@@ -5,6 +5,14 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.10.0
+
+### Added
+
+The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+
+- `krova.guest(spaceId, cubeId)`: a client for the exec and files API, with `run`, `processes` and `files`. It works where the API is enabled for the Cube and the API key was created with permission to run commands and access files; otherwise it rejects with `GuestUnavailableError` or a `KrovaError` that says why. `@krovacloud/sdk/ssh` is unchanged and nothing switches to the API by itself.
+
 ## 0.9.7
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.9.

@@ -1,8 +1,8 @@
 /**
  * `@krovacloud/sdk/ssh` — run commands and move files on a Cube over its own SSH.
  *
- * Node only. Krova has no exec or files API: the commands and the bytes go
- * straight from your process to the Cube's sshd, authenticated with a private
+ * Node only. This module uses SSH (`krova.guest()` is the separate exec and files API):
+ * the commands and the bytes go straight from your process to the Cube's sshd, authenticated with a private
  * key you supply. The Krova API is used for one thing, the Cube's address and
  * its pinned host keys (`cubes.ssh()`), so the connection is verified strictly:
  * a host key that does not match is refused, and there is no way to switch the
