@@ -220,6 +220,8 @@ krova files cat <cube> <path> --api > out.txt
 krova files rm <cube> <path> --api
 ```
 
+**The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.**
+
 `--api` uses the exec and files API instead of SSH, so no SSH key is needed. The API must be enabled for the Cube and your API key created with permission to run commands and access files; otherwise the command says so and SSH still works without the flag. Local stdin is not sent. `--command-timeout` is at most 24h, which is also the limit without it. Ctrl+C is passed to the command.
 
 ### Docker on a Cube

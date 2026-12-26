@@ -586,6 +586,8 @@ try {
 
 ### The exec and files API (without SSH)
 
+**The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.**
+
 `krova.guest(spaceId, cubeId)` runs commands and moves files over HTTPS, with a short-lived token that Krova issues for one Cube. It needs no SSH key. It works only where the API is enabled for the Cube, and only with an API key that was created with permission to run commands and access files. It is a separate surface: everything above keeps using SSH.
 
 ```ts
@@ -599,14 +601,14 @@ try {
   for await (const { data } of guest.processes.output(id, { follow: true })) process.stdout.write(data);
 } catch (err) {
   if (!(err instanceof GuestUnavailableError)) throw err;
-  // Not enabled or not reachable for this Cube: use SSH.
+  // Not enabled or not reachable for this Cube, and nothing was run: use SSH.
 }
 ```
 
-- `run` takes `cwd`, `env`, `stdin` (up to 1 MiB), `timeoutMs` (default 60000, at most 24 hours), `onStart`, `onStdout`, `onStderr`, `onBytes` and `keepOutputBytes`. A string runs through the user's shell; an array runs without one. A command ended by a signal has `exitCode: null`. A long command is read again from where it stopped when a token expires or the connection drops. If its status cannot be read, `run` rejects with `GuestUnknownOutcomeError` and never reports success.
+- `run` takes `cwd`, `env`, `stdin` (up to 1 MiB), `timeoutMs` (default 60000, at most 24 hours), `onStart`, `onStdout`, `onStderr`, `onBytes` and `keepOutputBytes`. A string runs through the user's shell; an array runs without one. A command ended by a signal has `exitCode: null`. A long command is read again from where it stopped when a token expires or the connection drops. If its status cannot be read, for example because the token cannot be renewed, `run` rejects with `GuestUnknownOutcomeError`, which carries `processId` and the output so far, and never reports success. Check that process before you run the command again, also over SSH.
 - `processes`: `start`, `list`, `get`, `output`, `signal` and `remove`. A process does not depend on your connection.
 - `files`: `stat`, `list`, `read`, `write` (up to 100 MiB), `mkdir`, `remove` and `move`. Paths are literal; relative ones start in the login user's home. Use SFTP for larger files.
-- A `504` with code `outcome_unknown` means the operation may have happened: check before you repeat it. `run` and `processes.start` check by the process id themselves. A file transfer must finish before its token ends (at most 5 minutes), so use SFTP for large files on a slow link.
+- A `KrovaError` with code `outcome_unknown` means the operation may have happened: check before you repeat it. `run` and `processes.start` check by the process id themselves. A file transfer must finish before its token ends (at most 5 minutes), so use SFTP for large files on a slow link.
 - Commands, files and processes act as the Cube's login user. A call never wakes or resumes a Cube.
 
 ### Docker on a Cube

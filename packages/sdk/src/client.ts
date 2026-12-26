@@ -1538,7 +1538,7 @@ export class KrovaClient {
   }
 
   /**
-   * The exec and files API of one Cube: run commands and read and write files over HTTPS, without
+   * The exec and files API of one Cube (not generally available yet): run commands and read and write files over HTTPS, without
    * SSH. It needs an API key created with that permission and a Cube the API is enabled for; if
    * not, each call rejects with a {@link GuestUnavailableError} or a {@link KrovaError} that says
    * so, and SSH keeps working. Nothing is sent until the first call.

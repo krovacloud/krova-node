@@ -21,7 +21,7 @@ const DEFAULT_TIMEOUT_SECONDS = 120;
 const MAX_TIMEOUT_SECONDS = 3600;
 
 const NEEDS =
-  "Uses the Krova exec and files API, not SSH: it works only when the API is enabled for the Cube and the server's API key was created with permission to run commands and access files. If it says it is not available, use SSH.";
+  "Uses the Krova exec and files API, not SSH (not generally available yet): it works only when the API is enabled for the Cube and the server's API key was created with permission to run commands and access files. If it says it is not available, use SSH.";
 
 export const GUEST_TOOLS: ToolDef[] = [
   defineTool({

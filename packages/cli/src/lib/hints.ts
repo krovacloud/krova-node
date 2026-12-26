@@ -120,7 +120,7 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
   if (typeof own === "string" && own) return own;
   if (err instanceof TerminationProtectedError) return undefined;
   // The exec and files API explains itself, and "try again" is wrong when it is not enabled.
-  if (err instanceof KrovaError && (err.code === "exec_unavailable" || err.code === "exec_not_enabled_for_key" || err.name.startsWith("Guest"))) {
+  if (err instanceof KrovaError && (err.code === "outcome_unknown" || err.code === "exec_unavailable" || err.code === "exec_not_enabled_for_key" || err.name.startsWith("Guest"))) {
     return undefined;
   }
   if (err instanceof BillingRefusedError) return BILLING_HINTS[err.code];

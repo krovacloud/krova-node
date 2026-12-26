@@ -7,7 +7,7 @@ import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
 import { getRuntime } from "../lib/runtime.js";
 
 const IDENTITY = ["-i, --identity <file>", "SSH private key file (or set KROVA_SSH_KEY_FILE)"] as const;
-const API = ["--api", "use the exec and files API instead of SSH (no SSH key; it must be enabled for the Cube and your API key)"] as const;
+const API = ["--api", "use the exec and files API instead of SSH (no SSH key; the API is not generally available yet)"] as const;
 
 /** The file calls over SSH, or over the exec and files API with `--api`. */
 async function openFiles(cmd: Command, cubeRef: string, opts: { identity?: string; api?: boolean }) {

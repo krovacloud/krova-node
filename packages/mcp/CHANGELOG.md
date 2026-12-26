@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+
 - With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key. The `cube_*` tools are unchanged.
 
 ## 0.7.1

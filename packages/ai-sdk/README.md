@@ -58,6 +58,8 @@ const tools = krovaTools({ shell, maxOutputBytes: 8192 });
 
 ## Without SSH
 
+**The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.**
+
 `createKrovaApiSandbox` returns the same tools over the exec and files API. It needs no SSH key and has nothing to close. The API must be enabled for the Cube and your API key created with permission to run commands and access files.
 
 ```ts

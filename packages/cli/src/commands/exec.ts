@@ -27,7 +27,7 @@ export function execCommand(): Command {
     .option("--cwd <dir>", "run the command in this directory on the Cube (quoted for you)")
     .option("-e, --env <NAME=value>", "set an environment variable for the command (repeatable; the value is quoted for you)", collect, [])
     .option("--command-timeout <duration>", "stop the command after this long (for example 90, 30s, 2m) and exit with 124; the global --timeout is the API request timeout")
-    .option("--api", "use the exec and files API instead of SSH: no SSH key, but the API must be enabled for the Cube and your API key created with permission to run commands. Local stdin is not sent.")
+    .option("--api", "use the exec and files API instead of SSH: no SSH key, but the API must be enabled for the Cube and your API key created with permission to run commands. Local stdin is not sent. The API is not generally available yet.")
     .action(async (cubeRef: string, command: string[], opts, cmd: Command) => {
       if (!command.some((w) => w.trim())) {
         throw new Error("exec needs a command to run, e.g. krova exec <cube> -- uname -a");

@@ -317,3 +317,197 @@ describe("guest.files", () => {
     await assert.rejects(guest().files.read("x"), { code: "guest_unreachable" });
   });
 });
+
+const RECORD = (id: string) => ({ id, pid: 9, name: "", state: "running", exitCode: null, startedAt: "" });
+const bare = (res: import("node:http").ServerResponse, status: number) => {
+  res.writeHead(status);
+  res.end();
+};
+/** The data plane, then a mint route that fails from the second token on. */
+const failRenewal = (answer: GuestStandIn["mintAnswer"]) => {
+  stand.mintAnswer = answer;
+};
+
+describe("a 5xx without a code after a call that changes something (QA 1)", () => {
+  it("run attaches by id instead of saying the API is unavailable", async () => {
+    stand.on((req, res) => (req.path === "/exec" ? bare(res, 502) : stream(res, [frame.exit(0)])));
+    assert.equal((await guest().run("make")).exitCode, 0);
+  });
+
+  it("processes.start returns the process that did start", async () => {
+    stand.on((req, res) => (req.method === "POST" ? bare(res, 502) : reply(res, 200, RECORD(req.path.split("/")[2]!))));
+    assert.equal((await guest().processes.start("serve")).pid, 9);
+  });
+
+  it("file changes and signals say the outcome is unknown, reads stay unavailable", async () => {
+    stand.on((_req, res) => bare(res, 502));
+    const g = guest();
+    for (const change of [
+      () => g.files.write("a", "x"),
+      () => g.files.mkdir("a"),
+      () => g.files.remove("a"),
+      () => g.files.move("a", "b"),
+      () => g.processes.signal("p000000000001"),
+      () => g.processes.remove("p000000000001"),
+    ]) {
+      await assert.rejects(change(), { code: "outcome_unknown", status: 502 });
+    }
+    await assert.rejects(g.files.stat("a"), GuestUnavailableError);
+  });
+});
+
+describe("processes.start after a dropped connection (QA 2)", () => {
+  it("returns the process that did start", async () => {
+    stand.on((req, res) => (req.method === "POST" ? void res.socket?.destroy() : reply(res, 200, RECORD(req.path.split("/")[2]!))));
+    const started = await guest().processes.start("serve");
+    assert.equal(started.id, stand.calls[0]!.json().id);
+    assert.equal(stand.calls.filter((c) => c.method === "POST").length, 1);
+  });
+
+  it("returns it too when the answer is cut in the middle", async () => {
+    stand.on((req, res) => {
+      if (req.method !== "POST") return reply(res, 200, RECORD(req.path.split("/")[2]!));
+      res.writeHead(201, { "content-type": "application/json" });
+      res.write("{", () => res.socket?.destroy());
+    });
+    assert.equal((await guest().processes.start("serve")).pid, 9);
+  });
+
+  it("carries the process id when the check fails", async () => {
+    stand.on((req, res) => (req.method === "POST" ? void res.socket?.destroy() : reply(res, 404, { error: "no", code: "not_found" })));
+    await assert.rejects(guest().processes.start("serve"), (err: unknown) => {
+      assert.ok(err instanceof GuestUnknownOutcomeError);
+      assert.equal(err.processId, stand.calls[0]!.json().id);
+      return true;
+    });
+  });
+
+  it("keeps the host's own refusal when no process exists under the id", async () => {
+    stand.on((req, res) =>
+      req.method === "POST"
+        ? reply(res, 503, { error: "no", code: "guest_exec_unavailable" })
+        : reply(res, 404, { error: "no", code: "not_found" }),
+    );
+    await assert.rejects(guest().processes.start("serve"), { code: "guest_exec_unavailable" });
+    await assert.rejects(guest().run("make"), { code: "guest_exec_unavailable" });
+  });
+});
+
+describe("a token that cannot be renewed during a command (QA 3)", () => {
+  const expiring = (res: import("node:http").ServerResponse, id: unknown) =>
+    stream(res, [frame.start(id), frame.stdout("half"), frame.error("token_expired")]);
+
+  for (const [name, answer] of [
+    ["the API answers 502", { status: 502, body: null, raw: "bad gateway" }],
+    ["the Cube is paused", { status: 409, body: { error: "paused", code: "cube_paused" } }],
+    ["the API keeps answering 429", { status: 429, body: { error: "slow down" } }],
+  ] as const) {
+    it(`keeps the process id and the output when ${name}`, async () => {
+      stand.on((req, res) => {
+        failRenewal(answer);
+        expiring(res, req.json().id);
+      });
+      await assert.rejects(guest().run("make"), (err: unknown) => {
+        assert.ok(err instanceof GuestUnknownOutcomeError, String(err));
+        assert.equal(err.stdout, "half");
+        assert.equal(err.processId, stand.calls[0]!.json().id);
+        assert.ok(err.cause);
+        return true;
+      });
+    });
+  }
+
+  it("also when the API cannot be reached, and retries first", async () => {
+    let down = false;
+    let tried = 0;
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (down && url.includes("/guest-access")) {
+        tried += 1;
+        throw new TypeError("fetch failed");
+      }
+      return fetch(input, init);
+    }) as typeof fetch;
+    stand.on((req, res) => {
+      down = true;
+      expiring(res, req.json().id);
+    });
+    const g = new KrovaClient({ apiKey: "kro_test", baseUrl: stand.apiUrl, maxRetries: 0, fetch: flaky }).guest("space_1", "cube_1");
+    await assert.rejects(g.run("make"), GuestUnknownOutcomeError);
+    assert.ok(tried >= 3, `tried ${tried}`);
+  });
+
+  it("goes on when the renewal fails only once", async () => {
+    stand.on((req, res) => {
+      if (req.path === "/exec") {
+        failRenewal({ status: 502, body: null, raw: "bad gateway" });
+        setTimeout(() => failRenewal(undefined), 100);
+        expiring(res, req.json().id);
+      } else stream(res, [frame.exit(0)]);
+    });
+    assert.equal((await guest().run("make")).exitCode, 0);
+  });
+
+  it("stops the other stream and its callbacks when one fails", async () => {
+    let seen = 0;
+    stand.on((req, res) => {
+      if (req.path === "/exec") stream(res, []);
+      else if (req.query.get("stream") === "stderr") reply(res, 409, { error: "paused", code: "cube_paused" });
+      else {
+        res.writeHead(200);
+        const timer = setInterval(() => res.write(`${JSON.stringify(frame.stdout("x"))}\n`), 20);
+        res.on("close", () => clearInterval(timer));
+      }
+    });
+    await assert.rejects(guest().run("make", { onStdout: () => (seen += 1) }), GuestUnknownOutcomeError);
+    const after = seen;
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(seen, after);
+  });
+});
+
+describe("output after a reattach (QA 4)", () => {
+  it("delivers stderr while the command still runs", async () => {
+    let finish = () => {};
+    stand.on((req, res) => {
+      if (req.path === "/exec") return stream(res, []);
+      if (req.query.get("stream") === "stderr") {
+        res.writeHead(200);
+        res.write(`${JSON.stringify(frame.stderr("progress"))}\n`);
+        const end = finish;
+        finish = () => {
+          end();
+          res.end(`${JSON.stringify(frame.exit(0))}\n`);
+        };
+      } else {
+        res.writeHead(200);
+        res.flushHeaders();
+        const end = finish;
+        finish = () => {
+          end();
+          res.end(`${JSON.stringify(frame.exit(0))}\n`);
+        };
+      }
+    });
+    let early = "";
+    const running = guest().run("make", {
+      onStderr: (t) => {
+        early += t;
+        finish();
+      },
+    });
+    assert.equal((await running).stderr, "progress");
+    assert.equal(early, "progress");
+  });
+});
+
+describe("reattaching through a proxy that fails for a moment (QA 1)", () => {
+  it("retries the read and returns the result", async () => {
+    let reads = 0;
+    stand.on((req, res) => {
+      if (req.path === "/exec" || ++reads <= 2) bare(res, 502);
+      else stream(res, [frame.exit(0)]);
+    });
+    assert.equal((await guest().run("make")).exitCode, 0);
+  });
+});

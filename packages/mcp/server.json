@@ -48,7 +48,7 @@
         },
         {
           "name": "KROVA_EXEC_API",
-          "description": "Optional. Set to 1, true or yes to add the tools that run commands and read and write files through the exec and files API instead of SSH.",
+          "description": "Optional. Set to 1, true or yes to add the tools that run commands and read and write files through the exec and files API instead of SSH. That API is not generally available yet.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"

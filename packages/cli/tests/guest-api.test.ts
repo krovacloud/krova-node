@@ -95,4 +95,14 @@ describe("--api", () => {
     const r = await run(["files", "ls", "cube_1", "--api"]);
     assert.match(r.stdout, /f\.txt/, r.stderr);
   });
+
+  test("an unknown outcome gets no advice to try again", async () => {
+    stand.on((_req, res) => {
+      res.writeHead(502);
+      res.end();
+    });
+    const r = await run(["files", "rm", "cube_1", "a", "--api", "-y"]);
+    assert.equal(r.code, 1);
+    assert.equal(r.stderr, "Error: The outcome is unknown: the operation may have run.\n");
+  });
 });

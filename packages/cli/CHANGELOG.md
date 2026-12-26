@@ -6,6 +6,8 @@ All notable changes to `@krovacloud/cli` are documented here.
 
 ### Added
 
+The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+
 - `--api` on `krova exec` and `krova files ls|cat|rm` uses the exec and files API instead of SSH. Without the flag these commands behave as before.
 
 ## 0.11.1

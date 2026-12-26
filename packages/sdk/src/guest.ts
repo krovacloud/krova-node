@@ -18,8 +18,13 @@ const TOKEN_REUSE_MS = 270_000;
 const TRANSFER_REUSE_MS = 60_000;
 /** The host's limit for a command when none is given. */
 const DEFAULT_TIMEOUT_MS = 60_000;
-/** Streams in a row that may end with nothing received before the outcome counts as unknown. */
-const MAX_DEAD_STREAMS = 3;
+/** Tries in a row that may bring nothing, with a longer wait before each, before a read gives up. */
+const MAX_DEAD_STREAMS = 4;
+const RETRY_WAIT_MS = 500;
+/** After a call that changes something, these do not say whether the Cube did it. */
+const MAY_HAVE_RUN = ["guest_unreachable", "outcome_unknown", "guest_exec_unavailable"];
+/** The POST calls that change nothing on the Cube. */
+const READS = /^\/files\/(stat|list|read)$/;
 const MAX_LINE_CHARS = 1024 * 1024;
 const MAX_WRITE_BYTES = 100 * 1024 * 1024;
 const PROCESS_ID = /^p[0-9a-f]{12}$/;
@@ -40,19 +45,21 @@ export class GuestUnavailableError extends KrovaError {
 }
 
 /**
- * The connection to a command was lost and its status could not be read again. It may still be
- * running, or have succeeded or failed: check it with `processes.get(processId)`.
+ * A command was sent and its status could not be read. It may still be running, have succeeded or
+ * failed, or never have started: check it with `processes.get(processId)`. `cause` says why.
  */
 export class GuestUnknownOutcomeError extends KrovaError {
   constructor(
     readonly processId: string,
     readonly stdout: string,
     readonly stderr: string,
+    cause?: unknown,
   ) {
-    super(`The outcome of process ${processId} is unknown: its output stream ended without an exit status.`, {
+    super(`The outcome of process ${processId} is unknown: it may have run. Check it before you run it again.`, {
       status: 0,
       code: "outcome_unknown",
     });
+    if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
     this.name = "GuestUnknownOutcomeError";
     Object.setPrototypeOf(this, GuestUnknownOutcomeError.prototype);
   }
@@ -212,9 +219,20 @@ function unreachable(cause: unknown): KrovaError {
 function isPassing(error: unknown): boolean {
   return (
     error instanceof KrovaError &&
-    !(error instanceof GuestUnavailableError) &&
-    (error.status === 0 || error.status === 429 || error.status === 503 || error.status === 504 || error.code === "invalid_token")
+    (error.status === 0 || error.status === 429 || error.status >= 500 || error.code === "invalid_token")
   );
+}
+
+const hasCode = (error: unknown, codes: readonly string[]): boolean =>
+  error instanceof KrovaError && error.code !== undefined && codes.includes(error.code);
+
+/** The JSON of an answer. An answer cut short is a failed connection. */
+async function answer<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (err) {
+    throw unreachable(err);
+  }
 }
 
 async function* frames(response: Response): AsyncGenerator<Frame> {
@@ -283,35 +301,37 @@ export class GuestProcesses {
   ): Promise<{ id: string; pid: number | null }> {
     const body = { ...commandBody(command, options), ...(options.name === undefined ? {} : { name: options.name }) };
     try {
-      return (await (await this.guest.request("POST", "/processes", { json: body })).json()) as {
-        id: string;
-        pid: number | null;
-      };
+      return await answer<{ id: string; pid: number | null }>(
+        await this.guest.request("POST", "/processes", { json: body }),
+      );
     } catch (err) {
-      // The first try was refused for its token and the retry found our own process, or the host
-      // does not know whether it started: the id we sent tells.
-      const ours = err instanceof KrovaError && (err.code === "outcome_unknown" || (options.id === undefined && err.code === "process_exists"));
-      if (ours) {
-        const found = await this.get(body.id).catch(() => undefined);
-        if (found) return { id: found.id, pid: found.pid };
+      // The process may have started: the id we sent tells.
+      const ours = options.id === undefined && hasCode(err, ["process_exists"]);
+      if (!ours && !hasCode(err, MAY_HAVE_RUN)) throw err;
+      try {
+        const found = await this.get(body.id);
+        return { id: found.id, pid: found.pid };
+      } catch (check) {
+        // The host answered that the daemon did not, and there is no such process: its own refusal.
+        if (hasCode(err, ["guest_exec_unavailable"]) && hasCode(check, ["not_found"])) throw err;
+        throw new GuestUnknownOutcomeError(body.id, "", "", err);
       }
-      throw err;
     }
   }
 
   async list(): Promise<GuestProcess[]> {
     const response = await this.guest.request("GET", "/processes");
-    return ((await response.json()) as { processes: GuestProcess[] }).processes;
+    return (await answer<{ processes: GuestProcess[] }>(response)).processes;
   }
 
   async get(id: string): Promise<GuestProcess> {
-    return (await (await this.guest.request("GET", `/processes/${checkId(id)}`)).json()) as GuestProcess;
+    return answer<GuestProcess>(await this.guest.request("GET", `/processes/${checkId(id)}`));
   }
 
   /** Returns false when the process had already ended. */
   async signal(id: string, signal: "TERM" | "KILL" | "INT" | "HUP" = "TERM"): Promise<boolean> {
     const response = await this.guest.request("POST", `/processes/${checkId(id)}/signal`, { json: { signal } });
-    return ((await response.json()) as { sent: boolean }).sent;
+    return (await answer<{ sent: boolean }>(response)).sent;
   }
 
   /** Delete the record and output of a process that has ended. */
@@ -329,14 +349,14 @@ export class GuestFiles {
   constructor(private readonly guest: CubeGuest) {}
 
   async stat(path: string): Promise<FileInfo> {
-    return (await (await this.guest.request("POST", "/files/stat", { json: { path } })).json()) as FileInfo;
+    return answer<FileInfo>(await this.guest.request("POST", "/files/stat", { json: { path } }));
   }
 
   /** The entries of a directory, sorted by name, at most 10000. */
   async list(path: string, options: { maxEntries?: number } = {}): Promise<FileInfo[]> {
     const json = { path, ...(options.maxEntries === undefined ? {} : { maxEntries: options.maxEntries }) };
     const response = await this.guest.request("POST", "/files/list", { json });
-    const { entries, truncated } = (await response.json()) as { entries: FileInfo[]; truncated: boolean };
+    const { entries, truncated } = await answer<{ entries: FileInfo[]; truncated: boolean }>(response);
     if (truncated && options.maxEntries === undefined) {
       throw new KrovaError(`${path} has too many entries to list whole. Pass maxEntries to take the first ones.`, {
         status: 0,
@@ -410,7 +430,13 @@ export class CubeGuest {
 
   async #mint(): Promise<Access> {
     const issued = Date.now();
-    const { data, error, response } = await this.transport.mint();
+    const { data, error, response } = await this.transport.mint().catch((cause: unknown) => {
+      if (cause instanceof KrovaError) throw cause;
+      // Nothing was sent to the Cube, so this is not `guest_unreachable`.
+      const failed = new KrovaError("The connection to the Krova API failed.", { status: 0, code: "api_unreachable" });
+      (failed as { cause?: unknown }).cause = cause;
+      throw failed;
+    });
     if (!response.ok) {
       const refusal = this.transport.errorFrom(response, error);
       // A panel without this route answers 404 with no API error in it.
@@ -442,7 +468,11 @@ export class CubeGuest {
   }
 
   /** @internal One data-plane request. A refused token is replaced and the request sent once more. */
-  async request(method: string, path: string, body: { json?: unknown; bytes?: Uint8Array } = {}): Promise<Response> {
+  async request(
+    method: string,
+    path: string,
+    body: { json?: unknown; bytes?: Uint8Array; signal?: AbortSignal } = {},
+  ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       const access = await this.#token(/^\/files\/(read|write)$/.test(path) ? TRANSFER_REUSE_MS : TOKEN_REUSE_MS);
       let response: Response;
@@ -451,6 +481,7 @@ export class CubeGuest {
           method,
           // The token must not follow a redirect.
           redirect: "manual",
+          ...(body.signal ? { signal: body.signal } : {}),
           headers: {
             Authorization: `Bearer ${access.token}`,
             ...(body.json === undefined ? {} : { "Content-Type": "application/json" }),
@@ -474,7 +505,17 @@ export class CubeGuest {
         throw new KrovaError("The outcome is unknown: the operation may have run.", { status: 504, code: "outcome_unknown", response });
       }
       const error = this.transport.errorFrom(response, parsed);
-      if (!error.code) throw new GuestUnavailableError(response.status, response);
+      if (!error.code) {
+        // A proxy's 5xx after a change proves nothing: the Cube may have done it.
+        if (response.status >= 500 && method !== "GET" && !READS.test(path)) {
+          throw new KrovaError("The outcome is unknown: the operation may have run.", {
+            status: response.status,
+            code: "outcome_unknown",
+            response,
+          });
+        }
+        throw new GuestUnavailableError(response.status, response);
+      }
       throw error;
     }
   }
@@ -485,14 +526,16 @@ export class CubeGuest {
     stream: "stdout" | "stderr",
     from: number,
     follow: boolean,
+    signal?: AbortSignal,
   ): AsyncGenerator<GuestOutputChunk, Exit | undefined> {
     let offset = from;
     for (let dead = 0; ; ) {
       let lost: unknown;
       let alive = false;
+      if (signal?.aborted) return undefined;
       try {
         const query = `stream=${stream}&offset=${offset}&follow=${follow ? 1 : 0}`;
-        const response = await this.request("GET", `/processes/${id}/output?${query}`);
+        const response = await this.request("GET", `/processes/${id}/output?${query}`, signal ? { signal } : {});
         for await (const f of frames(response)) {
           if (f.type === "exit") return { exitCode: f.exitCode ?? null, signal: f.signal ?? null };
           if (f.type === "error") {
@@ -517,7 +560,7 @@ export class CubeGuest {
         if (lost instanceof KrovaError) throw lost;
         throw new GuestUnknownOutcomeError(id, "", "");
       }
-      if (dead > 0) await sleep(dead * 250);
+      if (dead > 0) await sleep(dead * RETRY_WAIT_MS);
     }
   }
 
@@ -532,7 +575,7 @@ export class CubeGuest {
     options.onStart?.(id);
     const out = new Capture("stdout", options);
     const err = new Capture("stderr", options);
-    const unknown = () => new GuestUnknownOutcomeError(id, out.text(), err.text());
+    const unknown = () => new GuestUnknownOutcomeError(id, out.text(), err.text(), attach);
     const started = Date.now();
     let exit: Exit | undefined;
     let attach: unknown;
@@ -544,34 +587,33 @@ export class CubeGuest {
         else if (f.type === "stdout" && f.data !== undefined) out.push(fromBase64(f.data));
         else if (f.type === "stderr" && f.data !== undefined) err.push(fromBase64(f.data));
       }
-      if (!exit) attach = unknown();
+      if (!exit) attach = new KrovaError("The output stream ended without an exit status.", { status: 0 });
     } catch (error) {
       // Our own id already exists only when a try that was refused for its token started it.
       const ours = options.id === undefined && error instanceof KrovaError && error.code === "process_exists";
-      const unsure = error instanceof KrovaError && (error.status === 0 || error.code === "outcome_unknown");
-      if (!ours && !unsure) throw error;
+      if (!ours && !hasCode(error, MAY_HAVE_RUN)) throw error;
       attach = error;
     }
     if (!exit) {
+      const stop = new AbortController();
       const read = async (capture: Capture, stream: "stdout" | "stderr") => {
-        const chunks = this.follow(id, stream, capture.received, true);
+        const chunks = this.follow(id, stream, capture.received, true, stop.signal);
         for (;;) {
-          const next = await chunks.next();
+          const next = await chunks.next().catch((error: unknown) => {
+            // The host answered that the daemon did not, and there is no such process: its own refusal.
+            if (hasCode(attach, ["guest_exec_unavailable"]) && hasCode(error, ["not_found"])) throw attach;
+            throw new GuestUnknownOutcomeError(id, out.text(), err.text(), error);
+          });
           if (next.done) return next.value;
+          if (stop.signal.aborted) return undefined;
           capture.push(next.value.data);
         }
       };
       try {
         [exit] = await Promise.all([read(out, "stdout"), read(err, "stderr")]);
-      } catch (error) {
-        // Never started: report why the first call failed.
-        if (error instanceof KrovaError && error.code === "not_found" && attach instanceof KrovaError && attach.code === "guest_unreachable") {
-          throw attach;
-        }
-        if (error instanceof KrovaError && (error.status === 0 || error.status === 504 || error.code === "not_found")) throw unknown();
-        // The command had started, so a host that stopped answering does not mean it never ran.
-        if (error instanceof GuestUnavailableError && attach instanceof GuestUnknownOutcomeError) throw unknown();
-        throw error;
+      } finally {
+        // One stream failing ends the other, so no callback runs after `run` has rejected.
+        stop.abort();
       }
     }
     if (!exit) throw unknown();

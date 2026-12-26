@@ -139,7 +139,7 @@ The server is configured entirely through environment variables:
 | `KROVA_ALLOW_INSECURE_BASE_URL` | no | Set to `1`, `true` or `yes` to let `KROVA_BASE_URL` be an `http://` URL to a host that is not loopback, such as a test server on a private network. The key then travels unencrypted, so turn it on only where nobody can read the traffic. Anything else leaves the check on. |
 | `KROVA_SSH_KEY_FILE` | no | Path of a private key file whose public key is in the Cube's `authorized_keys`. The tools that run commands and move files on a Cube (`cube_exec`, `cube_read_file`, `cube_write_file`, `cube_list_files`, `cube_remove_file`, `cube_sync`) and `sandbox_up`, `sandbox_down` and `sandbox_prune` log in with it. Without it the server does not list those nine tools (so a server that is given an API credential and no key, such as a hosted one, never offers them). The file must not be readable by other users (`chmod 600`). The key is never a tool input and never appears in a result. |
 | `KROVA_SSH_KEY_PASSPHRASE` | no | The passphrase of an encrypted `KROVA_SSH_KEY_FILE`. |
-| `KROVA_EXEC_API` | no | `1`, `true` or `yes` adds the exec and files API tools (see below). Off by default. |
+| `KROVA_EXEC_API` | no | `1`, `true` or `yes` adds the exec and files API tools (see below; the API is not generally available yet). Off by default. |
 | `KROVA_SYNC_ROOT` | no | Absolute path of the one folder on this machine that `cube_sync` may copy from and into. A tool call names a folder inside it, relative to it; absolute paths, `..` and symbolic links that lead out of it are refused. `cube_sync` is listed only when this and `KROVA_SSH_KEY_FILE` are both set. Name a project folder, not `/` or your home directory: whatever is in it can be sent to a Cube, and a pull overwrites files in it. |
 | `KROVA_SANDBOX_SECRET_ENV` | no | Comma-separated names of the environment variables `sandbox_up` may read as secrets and send to a Cube. A spec cannot name any other, and a `KROVA_` name is never allowed. |
 
@@ -285,6 +285,8 @@ Successful calls return the API's JSON response as text; API errors surface as a
 - The connection is opened and closed for each call. A command that ignores TERM and KILL, or a server that ignores SSH signal requests, can outlive its timeout; closing the connection ends the channel, not necessarily the process.
 
 ### Exec and files API tools
+
+**The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.**
 
 With `KROVA_EXEC_API=1` the server also offers `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which are not counted above. They do what the `cube_*` tools do, through the exec and files API instead of SSH, so they need no SSH key. They work only where the API is enabled for the Cube and `KROVA_API_KEY` was created with permission to run commands and access files. `api_run_command`, `api_write_file` and `api_remove_file` are marked destructive.
 

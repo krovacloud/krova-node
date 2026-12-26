@@ -51,7 +51,7 @@ When the local MCP server has these tools, use them instead of a shell of your o
 - `cube_docker_host` returns the settings for running a local `docker` on the Cube's engine (the `-docker` images have Docker): a `DOCKER_HOST` url, an ssh config entry and known_hosts lines. It writes nothing. Never edit the user's `~/.ssh/config` yourself: save the entry as a separate file and give the user the `Include` line. Bind mounts resolve on the Cube, so put the files there first. From a shell, `krova docker-env <cube>` and `krova docker-context <cube>` do this for the user.
 - From a shell, `krova exec <cube> --cwd <dir> --env NAME=value --command-timeout 2m -- <command>`, `krova files ls|cat|rm <cube> <path>` and `krova cp` do the same work.
 
-If the `api_*` tools are listed (`api_run_command`, `api_read_file`, `api_write_file`, `api_list_files`, `api_remove_file`), they do the same work without SSH. If one says the API is not available, use the `cube_*` tools. From a shell, add `--api` to `krova exec` or `krova files`.
+If the `api_*` tools are listed (`api_run_command`, `api_read_file`, `api_write_file`, `api_list_files`, `api_remove_file`), they do the same work without SSH. That API is not generally available yet, so expect them to say it is not available. If one says the API is not available, use the `cube_*` tools. From a shell, add `--api` to `krova exec` or `krova files`.
 
 ## Before a risky change
 
