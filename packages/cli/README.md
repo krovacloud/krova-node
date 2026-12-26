@@ -293,7 +293,8 @@ krova previews rm <cube> <preview-id>                       # revoke; the status
 
 # Snapshots + restore
 # A running Cube keeps writing while its disk is read, so databases may not restore in a usable state.
-# For a consistent copy, power off or pause the Cube first and wait for the snapshot to complete.
+# For a consistent copy, pause the Cube first and wait for the snapshot to complete.
+# Powering off also works, but deletes a Cube that is set to delete when stopped.
 krova snapshots list <cube>
 krova snapshots create <cube> --name nightly   # --idempotency-key <key> makes a retry safe
 krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk

@@ -23,8 +23,8 @@ A Cube is a full Linux machine with its own kernel, passwordless `sudo` for its 
 - Krova has no API that runs a command or reads a file in a Cube. The local MCP server can do it over the Cube's own SSH (see "Run commands and work with files"), but only when its operator set `KROVA_SSH_KEY_FILE`. If `cube_exec` is not in your tool list, you do not have it.
 - Without those tools, run commands over SSH from your own shell. Call `get_cube_ssh` for the host, port and login user, and never guess the user (it can be `ubuntu`, `debian` or `root`). That user has passwordless sudo.
 - If you have neither the tools nor a shell, you cannot run anything on the Cube. Say so and hand the user the SSH details instead.
-- Snapshots are disk snapshots. They do not capture running processes or memory. To keep memory, use `pause_cube` (see "Pause and resume").
-- `restore_cube` replaces the disk of the Cube the snapshot came from. To get a new Cube from a snapshot or template, pass its id as `snapshotId` to `create_cube` instead of `image` (never both): the new Cube takes the snapshot's image, and `diskGb` is optional: it defaults to the source Cube's disk and cannot be smaller. `update_snapshot` marks a snapshot as a template (`isTemplate: true`) and sets its `labels`, and `list_templates` lists the templates, optionally by `labels`. A template goes away with its source Cube, or with `delete_snapshot` on that Cube and snapshot id.
+- Snapshots are disk snapshots. A running Cube keeps writing while its disk is read, so databases and other changing files may not restore in a usable state (see "Before a risky change"). Snapshots do not capture running processes or memory. To keep memory, use `pause_cube` (see "Pause and resume").
+- `restore_cube` replaces the disk of the Cube the snapshot came from. A running Cube is restarted and a stopped one stays stopped. To get a new Cube from a snapshot or template, pass its id as `snapshotId` to `create_cube` instead of `image` (never both): the new Cube takes the snapshot's image, and `diskGb` is optional: it defaults to the source Cube's disk and cannot be smaller. `update_snapshot` marks a snapshot as a template (`isTemplate: true`) and sets its `labels`, and `list_templates` lists the templates, optionally by `labels`. A template goes away with its source Cube, or with `delete_snapshot` on that Cube and snapshot id.
 
 ## Launch a Cube for a task
 
@@ -53,14 +53,17 @@ When the local MCP server has these tools, use them instead of a shell of your o
 
 ## Before a risky change
 
-1. Call `create_snapshot` with a descriptive `name`. It is asynchronous.
-2. Call `list_snapshots` and confirm the new snapshot is listed (and not still in progress) before you change anything.
-3. Make the change. If it goes wrong, `restore_cube` with that `snapshotId` puts the disk back. Restoring replaces the whole current disk and cannot be undone, so confirm with the user before you call it.
-4. Remove snapshots you no longer need with `delete_snapshot`, only snapshots you made in this task.
+A snapshot of a running Cube is read while the Cube keeps writing, so it is not a consistent copy. For one, pause the Cube first. Pausing stops its processes and resets open network connections, so tell the user before you do it.
+
+1. Call `pause_cube` and read `get_cube` until `state` is `paused`. If the Cube cannot pause, power it off instead, but only after `get_cube` shows `deleteWhenStopped` false: powering off such a Cube deletes it, and its snapshots with it.
+2. Call `create_snapshot` with a descriptive `name`. It is asynchronous.
+3. Call `list_snapshots` until the new snapshot's status is `complete`, then call `resume_cube` (or `wake_cube` if you powered it off) and wait for `running`. Change nothing before the snapshot is `complete`.
+4. Make the change. If it goes wrong, `restore_cube` with that `snapshotId` puts the disk back. Restoring replaces the whole current disk and cannot be undone, so confirm with the user before you call it.
+5. Remove snapshots you no longer need with `delete_snapshot`, only snapshots you made in this task.
 
 ## One clean machine per run
 
-Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new Cube that takes pool room or is charged monthly, so confirm it like any other create.
+Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once (paused first, as in "Before a risky change", and `complete`) and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new Cube that takes pool room or is charged monthly, so confirm it like any other create.
 
 ## Sync a project and run it (Krova CLI)
 

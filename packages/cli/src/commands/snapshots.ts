@@ -44,7 +44,7 @@ export function snapshotsCommand(): Command {
     .argument("<cube>", "cube name or ID")
     .option("--name <name>", "a name for the snapshot")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
-    .description("create a snapshot of a Cube's disk (power off or pause the Cube first for a consistent copy)")
+    .description("create a snapshot of a Cube's disk (pause the Cube first for a consistent copy)")
     .action(async (cubeRef: string, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);

@@ -140,7 +140,7 @@ added, and a setting left out keeps its value on an Update.
 
 ### Snapshot
 
-Snapshot and restore a Cube's disk. A running Cube keeps writing while its disk is read, so databases and other changing files may not restore in a usable state. For a consistent copy, power off or pause the Cube first and wait for the snapshot to complete.
+Snapshot and restore a Cube's disk. A running Cube keeps writing while its disk is read, so databases and other changing files may not restore in a usable state. For a consistent copy, pause the Cube first and wait for the snapshot to complete. Powering off also works, but deletes a Cube that has **Delete When Stopped** on.
 
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |

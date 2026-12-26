@@ -1787,7 +1787,7 @@ export class Krova implements INodeType {
 						name: 'Create',
 						value: 'create',
 						action: 'Create snapshot',
-						description: 'Create a snapshot of a Cube disk. A running Cube keeps writing while it is read, so power off or pause it first for a consistent copy.',
+						description: 'Create a snapshot of a Cube disk. A running Cube keeps writing while it is read, so pause it first for a consistent copy.',
 						routing: {
 							request: {
 								method: 'POST',
