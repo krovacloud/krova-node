@@ -292,6 +292,9 @@ krova previews get <cube> <preview-id>                      # open the link once
 krova previews rm <cube> <preview-id>                       # revoke; the status reads revoking until the host confirms
 
 # Snapshots + restore
+# A running Cube keeps writing while its disk is read, so databases may not restore in a usable state.
+# For a consistent copy, pause the Cube first and resume only after the snapshot completes.
+# Powering off also works, but deletes a Cube that is set to delete when stopped.
 krova snapshots list <cube>
 krova snapshots create <cube> --name nightly   # --idempotency-key <key> makes a retry safe
 krova snapshots restore <cube> <snapshot-id>   # replaces the Cube's disk

@@ -1235,7 +1235,7 @@ export const TOOLS: ToolDef[] = [
   defineTool({
     name: "create_snapshot",
     title: "Create Snapshot",
-    description: "Create a snapshot of a Cube's disk. Asynchronous — the snapshot is enqueued.",
+    description: "Create a snapshot of a Cube's disk. Asynchronous — the snapshot is enqueued. A running Cube keeps writing while its disk is read, so databases and other changing files may not restore in a usable state. For a consistent copy, pause the Cube first and resume only after the snapshot completes. Powering off also works, but deletes a Cube that has deleteWhenStopped on.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       ...spaceIdField,

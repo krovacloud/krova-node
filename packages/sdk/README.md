@@ -325,6 +325,9 @@ await krova.domains.update("space_123", "cube_123", domain.id, { responseCompres
 await krova.domains.delete("space_123", "cube_123", domain.id);
 
 // Snapshots + restore
+// A running Cube keeps writing while its disk is read, so databases may not restore in a usable state.
+// For a consistent copy, pause the Cube first and resume only once the snapshot is `complete`.
+// Powering off also works, but deletes a Cube that has deleteWhenStopped on.
 const snap = await krova.snapshots.create("space_123", "cube_123", { name: "nightly" });
 // `domains.create`, `snapshots.create` and `tcpMappings.create` take a last argument
 // `{ idempotencyKey }` (≤255 chars, per-space), like `cubes.create`: a retry with the same key
