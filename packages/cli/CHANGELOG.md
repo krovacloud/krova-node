@@ -2,6 +2,12 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
+## 0.12.0
+
+### Added
+
+- `--api` on `krova exec` and `krova files ls|cat|rm` uses the exec and files API instead of SSH. Without the flag these commands behave as before.
+
 ## 0.11.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.11. It also moves the CLI to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.

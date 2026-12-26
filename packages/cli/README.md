@@ -199,7 +199,7 @@ krova cp ./site.tar.gz <cube>:/tmp/    # upload (scp)
 krova cp -r <cube>:/var/log ./logs     # download a directory
 ```
 
-`exec --cwd <dir>` and `-e NAME=value` (repeatable) are quoted for you, so a value with spaces, quotes or `$(...)` stays data. `--command-timeout 90`, `30s`, `2m` or `1h30m` stops the command and exits with 124; it ends the local `ssh`, and whether sshd stops the remote command is up to sshd. The global `--timeout` is still the API request timeout. None of this has a REST endpoint: commands and files go over the Cube's own SSH.
+`exec --cwd <dir>` and `-e NAME=value` (repeatable) are quoted for you, so a value with spaces, quotes or `$(...)` stays data. `--command-timeout 90`, `30s`, `2m` or `1h30m` stops the command and exits with 124; it ends the local `ssh`, and whether sshd stops the remote command is up to sshd. The global `--timeout` is still the API request timeout. Commands and files go over the Cube's own SSH unless you pass `--api`.
 
 ### Files on a Cube
 
@@ -210,6 +210,17 @@ krova files rm <cube> <path>             # one file or symlink; a directory is r
 ```
 
 These use the SDK's SSH module, not the system `ssh`, so they need a private key file: `-i <file>` or `KROVA_SSH_KEY_FILE` (and `KROVA_SSH_KEY_PASSPHRASE` for an encrypted key). The file must not be readable by other users, as with `ssh`. The connection is checked against the Cube's pinned host keys, and a Cube with none is refused. Use `krova cp` to copy files, and `krova exec` for `mkdir` or a directory removal.
+
+### Without SSH: `--api`
+
+```sh
+krova exec <cube> --api --cwd /srv/app -e NODE_ENV=test -- npm test
+krova files ls <cube> --api
+krova files cat <cube> <path> --api > out.txt
+krova files rm <cube> <path> --api
+```
+
+`--api` uses the exec and files API instead of SSH, so no SSH key is needed. The API must be enabled for the Cube and your API key created with permission to run commands and access files; otherwise the command says so and SSH still works without the flag. Local stdin is not sent. `--command-timeout` is at most 24h, which is also the limit without it. Ctrl+C is passed to the command.
 
 ### Docker on a Cube
 

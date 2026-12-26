@@ -4,6 +4,12 @@ All notable changes to `@krovacloud/ai-sdk` are documented here. This project ad
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## 0.3.0
+
+### Added
+
+- `createKrovaApiSandbox`: the same tools as `createKrovaSandbox`, over the exec and files API instead of SSH.
+
 ## 0.2.4
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.2. No change to the tools. It is republished against the next SDK patch, which stops a `503` from repeating a call that creates a Cube or moves money, and `krovaRunJobTool` and `runJob` now send an idempotency key with their one create, so a repeat cannot make a second Cube.

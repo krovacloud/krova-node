@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import type { KrovaClient } from "@krovacloud/sdk";
 import type {
   ConnectCubeOptions,
   CubeSshSource,
@@ -50,6 +51,8 @@ const REMOVE_DESCRIPTION =
   "Delete one file or symlink in the Cube's filesystem. A directory is refused. To remove a directory, run a command. Deleting cannot be undone.";
 const DEFAULT_LIST_ENTRIES = 200;
 const MAX_LIST_ENTRIES = 1000;
+const MAX_KEPT_BYTES = 16 * 1024 * 1024;
+const API_RUN_DESCRIPTION = RUN_DESCRIPTION.replace("over SSH", "through the exec and files API");
 
 export interface RunToolInput {
   command: string;
@@ -125,13 +128,17 @@ export type KrovaTools = {
 
 /** Tools that let an agent run commands and read and write files in one Krova Cube. */
 export function krovaTools(options: KrovaToolsOptions): KrovaTools {
+  return buildTools(options, RUN_DESCRIPTION);
+}
+
+function buildTools(options: KrovaToolsOptions, runDescription: string): KrovaTools {
   const { shell } = options;
   const maxBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   assertMaxOutputBytes(maxBytes);
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const krova_run = tool({
-    description: RUN_DESCRIPTION,
+    description: runDescription,
     inputSchema: z.object({
       command: z.string().min(1).describe("The command line to run, for example `ls -la`."),
       cwd: z
@@ -292,4 +299,35 @@ export async function createKrovaSandbox(
     shell,
     close: () => shell.close(),
   };
+}
+
+export interface CreateKrovaApiSandboxOptions extends Omit<KrovaToolsOptions, "shell"> {
+  krova: Pick<KrovaClient, "guest">;
+  spaceId: string;
+  cubeId: string;
+}
+
+/**
+ * The same tools as {@link createKrovaSandbox}, over the exec and files API instead of SSH: no
+ * SSH key, but the API must be enabled for the Cube and the API key created with permission to
+ * run commands and access files. There is no connection to close. A call rejects with a
+ * `GuestUnavailableError` where the API is not available.
+ */
+export function createKrovaApiSandbox(options: CreateKrovaApiSandboxOptions): {
+  tools: KrovaTools;
+} {
+  const { krova, spaceId, cubeId, ...toolOptions } = options;
+  const guest = krova.guest(spaceId, cubeId);
+  const shell: KrovaShell = {
+    run: (command, { cwd, env, timeoutMs } = {}) =>
+      guest.run(command, {
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(env === undefined ? {} : { env }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        // Bounds memory; the tools cut far below this.
+        keepOutputBytes: MAX_KEPT_BYTES,
+      }),
+    files: guest.files,
+  };
+  return { tools: buildTools({ shell, ...toolOptions }, API_RUN_DESCRIPTION) };
 }

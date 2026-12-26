@@ -4,6 +4,12 @@ All notable changes to `@krovacloud/mcp` are documented here. The format is base
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.0
+
+### Added
+
+- With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key. The `cube_*` tools are unchanged.
+
 ## 0.7.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7. It also moves the server to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.

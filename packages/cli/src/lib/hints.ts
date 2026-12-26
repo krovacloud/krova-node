@@ -119,6 +119,10 @@ export function errorHint(err: unknown, baseUrl: string): string | undefined {
   const own = (err as { hint?: unknown } | null)?.hint;
   if (typeof own === "string" && own) return own;
   if (err instanceof TerminationProtectedError) return undefined;
+  // The exec and files API explains itself, and "try again" is wrong when it is not enabled.
+  if (err instanceof KrovaError && (err.code === "exec_unavailable" || err.code === "exec_not_enabled_for_key" || err.name.startsWith("Guest"))) {
+    return undefined;
+  }
   if (err instanceof BillingRefusedError) return BILLING_HINTS[err.code];
   if (err instanceof CubeScopedKeyError) {
     return "This API key is limited to one Cube. Use a key that is not limited to a Cube for the pool, billing, creating Cubes and other Cubes.";

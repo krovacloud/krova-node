@@ -4,6 +4,7 @@ import { KrovaClient } from "@krovacloud/sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpConfig } from "./config.js";
 import { SSH_KEY_TOOL_NAMES, SYNC_TOOL_NAME } from "./cube-tools.js";
+import { GUEST_TOOLS } from "./guest-tools.js";
 import { SANDBOX_SSH_TOOL_NAMES } from "./sandbox-tools.js";
 import { runTool, TOOLS, type ToolContext } from "./tools.js";
 
@@ -37,7 +38,8 @@ export function createServer(client: KrovaClient, config: McpConfig): McpServer 
     sandboxSecretEnv: config.sandboxSecretEnv,
   };
 
-  for (const tool of TOOLS) {
+  // The exec and files API tools are opt-in, so a server built without the setting never lists them.
+  for (const tool of config.execApi ? [...TOOLS, ...GUEST_TOOLS] : TOOLS) {
     // No SSH key configured: do not advertise the tools that would only answer "not set up".
     if ((SSH_KEY_TOOL_NAMES.has(tool.name) || SANDBOX_SSH_TOOL_NAMES.has(tool.name)) && !config.sshKeyFile) continue;
     // cube_sync also needs the one local folder it may use.

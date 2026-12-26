@@ -20,7 +20,7 @@ A Cube is a full Linux machine with its own kernel, passwordless `sudo` for its 
 
 ## What the tools cannot do
 
-- Krova has no API that runs a command or reads a file in a Cube. The local MCP server can do it over the Cube's own SSH (see "Run commands and work with files"), but only when its operator set `KROVA_SSH_KEY_FILE`. If `cube_exec` is not in your tool list, you do not have it.
+- Unless the `api_*` tools are listed (see below), there is no API that runs a command or reads a file in a Cube. The local MCP server can do it over the Cube's own SSH (see "Run commands and work with files"), but only when its operator set `KROVA_SSH_KEY_FILE`. If `cube_exec` is not in your tool list, you do not have it.
 - Without those tools, run commands over SSH from your own shell. Call `get_cube_ssh` for the host, port and login user, and never guess the user (it can be `ubuntu`, `debian` or `root`). That user has passwordless sudo.
 - If you have neither the tools nor a shell, you cannot run anything on the Cube. Say so and hand the user the SSH details instead.
 - Snapshots are disk snapshots. They do not capture running processes or memory. To keep memory, use `pause_cube` (see "Pause and resume").
@@ -50,6 +50,8 @@ When the local MCP server has these tools, use them instead of a shell of your o
 - Do not put secrets in `command`, `argv` or `env`: they show in the Cube's process list. Write a secret to a file on the Cube with `cube_write_file` instead, and say so to the user.
 - `cube_docker_host` returns the settings for running a local `docker` on the Cube's engine (the `-docker` images have Docker): a `DOCKER_HOST` url, an ssh config entry and known_hosts lines. It writes nothing. Never edit the user's `~/.ssh/config` yourself: save the entry as a separate file and give the user the `Include` line. Bind mounts resolve on the Cube, so put the files there first. From a shell, `krova docker-env <cube>` and `krova docker-context <cube>` do this for the user.
 - From a shell, `krova exec <cube> --cwd <dir> --env NAME=value --command-timeout 2m -- <command>`, `krova files ls|cat|rm <cube> <path>` and `krova cp` do the same work.
+
+If the `api_*` tools are listed (`api_run_command`, `api_read_file`, `api_write_file`, `api_list_files`, `api_remove_file`), they do the same work without SSH. If one says the API is not available, use the `cube_*` tools. From a shell, add `--api` to `krova exec` or `krova files`.
 
 ## Before a risky change
 
