@@ -20,11 +20,11 @@ A Cube is a full Linux machine with its own kernel, passwordless `sudo` for its 
 
 ## What the tools cannot do
 
-- Krova has no API that runs a command or reads a file in a Cube. The local MCP server can do it over the Cube's own SSH (see "Run commands and work with files"), but only when its operator set `KROVA_SSH_KEY_FILE`. If `cube_exec` is not in your tool list, you do not have it.
+- Unless the `api_*` tools are listed (see below), there is no API that runs a command or reads a file in a Cube. The local MCP server can do it over the Cube's own SSH (see "Run commands and work with files"), but only when its operator set `KROVA_SSH_KEY_FILE`. If `cube_exec` is not in your tool list, you do not have it.
 - Without those tools, run commands over SSH from your own shell. Call `get_cube_ssh` for the host, port and login user, and never guess the user (it can be `ubuntu`, `debian` or `root`). That user has passwordless sudo.
 - If you have neither the tools nor a shell, you cannot run anything on the Cube. Say so and hand the user the SSH details instead.
-- Snapshots are disk snapshots. They do not capture running processes or memory. To keep memory, use `pause_cube` (see "Pause and resume").
-- `restore_cube` replaces the disk of the Cube the snapshot came from. To get a new Cube from a snapshot or template, pass its id as `snapshotId` to `create_cube` instead of `image` (never both): the new Cube takes the snapshot's image, and `diskGb` is optional: it defaults to the source Cube's disk and cannot be smaller. `update_snapshot` marks a snapshot as a template (`isTemplate: true`) and sets its `labels`, and `list_templates` lists the templates, optionally by `labels`. A template goes away with its source Cube, or with `delete_snapshot` on that Cube and snapshot id.
+- Snapshots are disk snapshots. A running Cube keeps writing while its disk is read, so databases and other changing files may not restore in a usable state (see "Before a risky change"). Snapshots do not capture running processes or memory. To keep memory, use `pause_cube` (see "Pause and resume").
+- `restore_cube` replaces the disk of the Cube the snapshot came from. A running Cube is restarted and a stopped one stays stopped. To get a new Cube from a snapshot or template, pass its id as `snapshotId` to `create_cube` instead of `image` (never both): the new Cube takes the snapshot's image, and `diskGb` is optional: it defaults to the source Cube's disk and cannot be smaller. `update_snapshot` marks a snapshot as a template (`isTemplate: true`) and sets its `labels`, and `list_templates` lists the templates, optionally by `labels`. A template goes away with its source Cube, or with `delete_snapshot` on that Cube and snapshot id.
 
 ## Launch a Cube for a task
 
@@ -51,16 +51,21 @@ When the local MCP server has these tools, use them instead of a shell of your o
 - `cube_docker_host` returns the settings for running a local `docker` on the Cube's engine (the `-docker` images have Docker): a `DOCKER_HOST` url, an ssh config entry and known_hosts lines. It writes nothing. Never edit the user's `~/.ssh/config` yourself: save the entry as a separate file and give the user the `Include` line. Bind mounts resolve on the Cube, so put the files there first. From a shell, `krova docker-env <cube>` and `krova docker-context <cube>` do this for the user.
 - From a shell, `krova exec <cube> --cwd <dir> --env NAME=value --command-timeout 2m -- <command>`, `krova files ls|cat|rm <cube> <path>` and `krova cp` do the same work.
 
+If the `api_*` tools are listed (`api_run_command`, `api_read_file`, `api_write_file`, `api_list_files`, `api_remove_file`), they do the same work without SSH. That API is not generally available yet, so expect them to say it is not available. If one says the API is not available, use the `cube_*` tools. From a shell, add `--api` to `krova exec` or `krova files`.
+
 ## Before a risky change
 
-1. Call `create_snapshot` with a descriptive `name`. It is asynchronous.
-2. Call `list_snapshots` and confirm the new snapshot is listed (and not still in progress) before you change anything.
-3. Make the change. If it goes wrong, `restore_cube` with that `snapshotId` puts the disk back. Restoring replaces the whole current disk and cannot be undone, so confirm with the user before you call it.
-4. Remove snapshots you no longer need with `delete_snapshot`, only snapshots you made in this task.
+A snapshot of a running Cube is read while the Cube keeps writing, so it is not a consistent copy. For one, pause the Cube first. Pausing stops its processes and resets open network connections, so tell the user before you do it.
+
+1. Call `pause_cube` and read `get_cube` until `state` is `paused`. If the Cube cannot pause, power it off instead, but only after `get_cube` shows `deleteWhenStopped` false: powering off such a Cube deletes it, and its snapshots with it.
+2. Call `create_snapshot` with a descriptive `name`. It is asynchronous.
+3. Call `list_snapshots` until the new snapshot's status is `complete`, then call `resume_cube` (or `wake_cube` if you powered it off) and wait for `running`. Change nothing before the snapshot is `complete`.
+4. Make the change. If it goes wrong, `restore_cube` with that `snapshotId` puts the disk back. Restoring replaces the whole current disk and cannot be undone, so confirm with the user before you call it.
+5. Remove snapshots you no longer need with `delete_snapshot`, only snapshots you made in this task.
 
 ## One clean machine per run
 
-Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new Cube that takes pool room or is charged monthly, so confirm it like any other create.
+Create a fresh Cube each run and let `userData` or an SSH setup script build the environment. Keep the setup script with the project so the run is repeatable. When the environment is slow to build, the user can snapshot a prepared Cube once (paused first, as in "Before a risky change", and `complete`) and start each run from that snapshot with `create_cube` and `snapshotId`; a new Cube from a snapshot is a new Cube that takes pool room or is charged monthly, so confirm it like any other create.
 
 ## Sync a project and run it (Krova CLI)
 
@@ -68,7 +73,7 @@ If you have a shell and the `krova` CLI is installed and logged in, these comman
 
 - `krova sync <cube>:<path>` copies the current folder to the Cube and sends only the files whose content changed (git-tracked plus untracked, not ignored; never `.git` or `node_modules`). Run it again after an edit and only the edit is sent. `--exclude <glob>` leaves files out. `--pull <path...>` copies result files, such as test reports, back from the Cube.
 - `--delete` removes files on the Cube that are not in your project. Use it only on a folder you own on the Cube, only when the user wants the Cube to mirror the project, and never as the way to "clean up" a Cube.
-- `krova run --image <slug> --pull <path> -- <command>` runs one command on a new throwaway Cube, prints its output, copies the `--pull` paths back and deletes the Cube, and exits with the command's exit code. Use `sh -c '...'` for `&&` and pipes. It makes a new Cube, so confirm it like any other create, and give `--delete-after` a short deadline for a short job (the default is 2h). If the output says a Cube was not deleted, tell the user its id and that it stays, and keeps its pool room, until its deadline. `--keep` leaves the Cube running: say so, and delete it when the task is done.
+- `krova run --image <slug> --pull <path> -- <command>` runs one command on a new throwaway Cube, prints its output, copies the `--pull` paths back and deletes the Cube, and exits with the command's exit code. Use `sh -c '...'` for `&&` and pipes. It makes a new Cube, so confirm it like any other create, and give `--delete-after` a short deadline for a short job (the default is 2h). If the output says a Cube was not deleted, tell the user its id and that it stays, and keeps its pool room, until its deadline. `--keep` leaves the Cube running: say so, and delete it when the task is done. With `--cube <cube>` it runs on an existing Cube; a paused one is resumed and then stays running and keeps billing, so tell the user and pause it again only if they ask.
 - Without a CLI, the same is possible from code: `shell.files.sync` and `runJob` in `@krovacloud/sdk/ssh`, or `krovaSyncTool` and `krovaRunJobTool` in `@krovacloud/ai-sdk`.
 
 ## Pause and resume
@@ -126,7 +131,7 @@ A sandbox deletes itself, with its disk. Use one only when the user wants a thro
 
 ## A sandbox from a krova.yaml spec
 
-When the user wants one repeatable sandbox with its environment variables, secrets and start-up steps in place, describe it in a `krova.yaml` and bring it up, instead of building it by hand. `krova sandbox validate` checks the file on the user's machine with no API call. `krova sandbox up` creates the Cube, or finds the one labeled `sandbox=<name>`, so running it again makes no second Cube. `krova sandbox status` and `krova sandbox down` check and delete it (`status` runs the spec's ready command only with `--run-ready`). It needs a private key for the Cube (`--identity <file>` or `KROVA_SSH_KEY_FILE`); `down` needs it too, to prove the Cube is the one `up` made, unless you pass `--label-only` after checking which Cube it is.
+When the user wants one repeatable sandbox with its environment variables, secrets and start-up steps in place, describe it in a `krova.yaml` and bring it up, instead of building it by hand. `krova sandbox validate` checks the file on the user's machine with no API call. `krova sandbox up` creates the Cube, or finds the one labeled `sandbox=<name>`, so running it again makes no second Cube (a paused one is resumed). `krova sandbox status` and `krova sandbox down` check and delete it (`status` runs the spec's ready command only with `--run-ready`). It needs a private key for the Cube (`--identity <file>` or `KROVA_SSH_KEY_FILE`); `down` needs it too, to prove the Cube is the one `up` made, unless you pass `--label-only` after checking which Cube it is.
 
 ```yaml
 # yaml-language-server: $schema=https://krova.cloud/schemas/krova-spec/v1.json

@@ -4,6 +4,22 @@ All notable changes to `@krovacloud/mcp` are documented here. The format is base
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.0
+
+### Added
+
+The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+
+- With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key. The `cube_*` tools are unchanged.
+
+## 0.7.7
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7.
+
+### Fixed
+
+- `sandbox_up` resumes a paused sandbox instead of waiting until it times out. A refused resume (`host_full`, `pool_full` and the like) is reported with its code.
+
 ## 0.7.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7. It also moves the server to the SDK patch that stops a `503` from repeating a call that creates a Cube or moves money.

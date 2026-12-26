@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
+import { KrovaError } from "../src/error.js";
 import { RunJobError, type RunJobClient, runJob } from "../src/ssh.js";
 import { type ShellServer, startShellServer } from "./helpers/shell-server.js";
 
@@ -260,4 +261,71 @@ test("runJob: bad input is refused before anything is created", async () => {
   await assert.rejects(() => runJob(api.client, { ...base, localDir: dir, sshPublicKey: "ssh-ed25519 AAAA" }, "true"), /privateKey/);
   assert.deepEqual(api.created, []);
   assert.equal(existsSync(join(dir, "x")), false);
+});
+
+test("runJob: resumes a paused Cube it was given", async () => {
+  const api = fakeApi({ states: ["paused", "booting", "running"] });
+  let resumes = 0;
+  api.client.cubes.resume = async () => {
+    resumes++;
+    return {} as never;
+  };
+  const res = await runJob(api.client, { spaceId: "space_1", cubeId: "cube_job", privateKey: server.privateKey, localDir: project({ "a.txt": "x" }), remotePath: remoteDir(), pollIntervalMs: 5 }, "true", { waitTimeoutMs: 3000 });
+  assert.equal(res.exitCode, 0);
+  assert.equal(resumes, 1);
+  assert.deepEqual(api.deleted, []);
+});
+
+for (const [name, states, text] of [
+  ["paused again", ["paused", "booting", "paused"], /resume did not happen.*cube_job is paused again/],
+  ["stopped", ["paused", "booting", "stopped"], /memory could not be loaded/],
+] as const) {
+  test(`runJob: a resume that ends ${name} fails at once`, async () => {
+    const api = fakeApi({ states: [...states] });
+    api.client.cubes.resume = async () => ({}) as never;
+    await assert.rejects(
+      runJob(api.client, { spaceId: "space_1", cubeId: "cube_job", privateKey: server.privateKey, localDir: project({ "a.txt": "x" }), remotePath: remoteDir(), pollIntervalMs: 5 }, "true", { waitTimeoutMs: 3000 }),
+      (err: RunJobError) => text.test(err.message),
+    );
+  });
+}
+
+const resumeJob = (client: RunJobClient) =>
+  runJob(client, { spaceId: "space_1", cubeId: "cube_job", privateKey: server.privateKey, localDir: project({ "a.txt": "x" }), remotePath: remoteDir(), pollIntervalMs: 5 }, "true", { waitTimeoutMs: 3000 });
+
+test("runJob: waits out a pause that is under way, then resumes", async () => {
+  const api = fakeApi({ states: ["stopping", "stopping", "paused", "booting", "running"] });
+  let resumes = 0;
+  api.client.cubes.resume = async () => {
+    resumes++;
+    return {} as never;
+  };
+  assert.equal((await resumeJob(api.client)).exitCode, 0);
+  assert.equal(resumes, 1);
+});
+
+test("runJob: a refused resume fails with the reason and leaves the Cube alone", async () => {
+  const api = fakeApi({ states: ["paused"] });
+  api.client.cubes.resume = async () => {
+    throw new KrovaError("No room.", { status: 503, code: "host_full" });
+  };
+  await assert.rejects(resumeJob(api.client), (err: RunJobError) => /paused and could not be resumed: No room\. \(host_full\)/.test(err.message));
+  assert.deepEqual(api.deleted, []);
+});
+
+test("runJob: a client with no resume method fails at once on a paused Cube", async () => {
+  const api = fakeApi({ states: ["paused"] });
+  await assert.rejects(resumeJob(api.client), (err: RunJobError) => /is paused: resume it first/.test(err.message));
+});
+
+test("runJob: waits when another caller resumed and the refusal has no code", async () => {
+  const api = fakeApi();
+  let state = "paused";
+  api.client.cubes.get = async () => ({ id: "cube_job", state, operation: state === "booting" ? "resuming" : null }) as never;
+  api.client.cubes.resume = async () => {
+    state = "booting";
+    setTimeout(() => (state = "running"), 50);
+    throw new KrovaError("Cube is no longer paused.", { status: 409 });
+  };
+  assert.equal((await resumeJob(api.client)).exitCode, 0);
 });

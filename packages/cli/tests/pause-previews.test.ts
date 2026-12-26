@@ -278,3 +278,16 @@ test("`previews rm` revokes the preview", async () => {
   assert.deepEqual(calls.map((c) => [c.method, c.path]), [["DELETE", "/previews/prev_1"]]);
   assert.equal(JSON.parse(run.stdout).status, "revoking");
 });
+
+test("`cubes wait` for running fails at once on a paused Cube and says how to resume it", async () => {
+  api.on((req, res) => {
+    const url = new URL(req.url ?? "", "http://x");
+    if (url.pathname.endsWith("/cubes")) {
+      return json(res, 200, { cubes: [cube("cube_1", "web")], pagination: { page: 1, limit: 100, total: 1, totalPages: 1 } });
+    }
+    json(res, 200, { cube: cube("cube_1", "web", { state: "paused" }) });
+  });
+  const run = await runCli(api.baseUrl, ["cubes", "wait", "web", "--timeout", "5"]);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /"paused" state.*krova cubes resume web/);
+});

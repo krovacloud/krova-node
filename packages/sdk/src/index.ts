@@ -78,5 +78,21 @@ export {
   terminationProtectedFrom,
 } from "./error.js";
 
+export {
+  CubeGuest,
+  type FileInfo as GuestFileInfo,
+  type GuestCommandOptions,
+  GuestFiles,
+  type GuestOutputChunk,
+  type GuestOutputOptions,
+  type GuestProcess,
+  GuestProcesses,
+  GuestRunTimeoutError,
+  type GuestRunOptions,
+  type GuestRunResult,
+  GuestUnavailableError,
+  GuestUnknownOutcomeError,
+} from "./guest.js";
+
 // Re-export the generated OpenAPI types for advanced/`.raw` consumers.
 export type { components, paths } from "./generated/types.js";

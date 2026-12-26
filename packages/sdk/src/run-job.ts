@@ -14,6 +14,7 @@
  */
 import ssh2 from "ssh2";
 import type { Cube, CreateCubeInput, CubeSshInfo } from "./client.js";
+import { resumeFailure, resumePaused } from "./resume.js";
 import { connectCube, type CubeShell, HostKeyMismatchError } from "./ssh.js";
 import { generateEd25519KeyPair } from "./ssh-keys.js";
 import {
@@ -34,6 +35,8 @@ export interface RunJobClient {
     get(spaceId: string, cubeId: string): Promise<Cube>;
     delete(spaceId: string, cubeId: string): Promise<unknown>;
     ssh(spaceId: string, cubeId: string): Promise<CubeSshInfo>;
+    /** Used when the Cube given as `cubeId` is paused. Without it such a job fails at once. */
+    resume?(spaceId: string, cubeId: string): Promise<unknown>;
   };
 }
 
@@ -277,6 +280,7 @@ export async function runJob(
     const timedOut = (what: string, last: string, cause?: unknown) =>
       new Error(`Timed out after ${waitMs} ms waiting for ${what} (${last}).`, cause !== undefined ? { cause } : undefined);
     let state = "unknown";
+    let resumed = false;
     for (;;) {
       const cube = await guard(krova.cubes.get(spaceId, id));
       state = cube.state;
@@ -284,6 +288,15 @@ export async function runJob(
       if (state === "running") break;
       if (state === "error" || state === "deleted") {
         throw new Error(`Cube ${id} is in the "${state}" state, so it will not become running.`);
+      }
+      const failed = resumed ? resumeFailure(id, state) : undefined;
+      if (failed !== undefined) throw new Error(failed);
+      if (state === "paused") {
+        const resume = krova.cubes.resume?.bind(krova.cubes);
+        if (resume === undefined) throw new Error(`Cube ${id} is paused: resume it first.`);
+        status(`resuming Cube ${id}`);
+        await guard(resumePaused(() => resume(spaceId, id), () => krova.cubes.get(spaceId, id), id));
+        resumed = true;
       }
       if (Date.now() >= deadline) throw timedOut(`Cube ${id} to be running`, `last state ${state}`);
       await guard(sleep(poll));

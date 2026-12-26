@@ -16,6 +16,8 @@ import { KrovaClient } from "@krovacloud/sdk";
  *   `cube_read_file`, ...) and `sandbox_up` log in with it. Without it they answer with how to set
  *   it up, or are not offered.
  * - `KROVA_SSH_KEY_PASSPHRASE` (optional) — for an encrypted key.
+ * - `KROVA_EXEC_API` (optional) — `1`, `true` or `yes` offers the `api_*` tools, which run commands and
+ *   read and write files through the exec and files API instead of SSH. Off by default.
  * - `KROVA_SYNC_ROOT` (optional) — an absolute path of the one local folder `cube_sync` may copy
  *   from and into. A tool call names a folder inside it, relative to it. Without it (or without
  *   the key) `cube_sync` is not offered.
@@ -31,6 +33,8 @@ export interface McpConfig {
   sshKeyFile?: string;
   sshKeyPassphrase?: string;
   syncRoot?: string;
+  /** `KROVA_EXEC_API` is on: offer the tools that use the exec and files API. */
+  execApi?: boolean;
   sandboxSecretEnv?: string[];
 }
 
@@ -78,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
     sshKeyFile,
     sshKeyPassphrase,
     syncRoot,
+    ...(["1", "true", "yes"].includes((env.KROVA_EXEC_API ?? "").trim().toLowerCase()) ? { execApi: true } : {}),
     ...(sandboxSecretEnv.length > 0 ? { sandboxSecretEnv } : {}),
   };
 }

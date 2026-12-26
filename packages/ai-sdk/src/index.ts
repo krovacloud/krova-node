@@ -9,6 +9,7 @@ export type {
 } from "./job-tools.js";
 export { krovaRunJobTool, krovaSyncTool } from "./job-tools.js";
 export type {
+  CreateKrovaApiSandboxOptions,
   CreateKrovaSandboxOptions,
   KrovaSandbox,
   KrovaShell,
@@ -25,5 +26,5 @@ export type {
   WriteFileToolInput,
   WriteFileToolOutput,
 } from "./tools.js";
-export { createKrovaSandbox, krovaTools } from "./tools.js";
+export { createKrovaApiSandbox, createKrovaSandbox, krovaTools } from "./tools.js";
 export { DEFAULT_MAX_OUTPUT_BYTES } from "./truncate.js";

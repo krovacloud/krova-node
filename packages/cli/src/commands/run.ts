@@ -59,7 +59,7 @@ export function runCommand(): Command {
     .description(
       "run a command on a throwaway Cube and exit with its exit code: creates a sandbox, syncs the current folder to it (see `krova sync`), runs the command in that folder with its output streamed, copies --pull paths back, and deletes the Cube, also on failure and on Ctrl-C. The Cube also deletes itself after --delete-after, even if this process dies."
     )
-    .option("--cube <cube>", "run on this existing Cube instead of creating one (needs --identity; the Cube is never deleted)")
+    .option("--cube <cube>", "run on this existing Cube instead of creating one (needs --identity; the Cube is never deleted; a paused one is resumed and left running)")
     .option("--image <slug>", "OS image slug for the new Cube (see `krova images`)")
     .option("--from-snapshot <id>", "create the new Cube from this snapshot or template instead of an image")
     .option("--name <name>", "name for the new Cube (default job-<random>)")

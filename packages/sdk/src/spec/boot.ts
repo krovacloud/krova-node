@@ -1,5 +1,6 @@
 import type { Cube, KrovaClient } from "../client.js";
 import { KrovaError } from "../error.js";
+import { resumeFailure, resumePaused } from "../resume.js";
 import { type CubeShell, connectCube, HostKeyMismatchError } from "../ssh.js";
 
 /** The key `up` logs in to a Cube with. */
@@ -43,10 +44,13 @@ export async function readCube(krova: KrovaClient, spaceId: string, cubeId: stri
   }
 }
 
+/** Wait for the Cube to be running: a paused one is resumed (never cold started) and a stopped one is woken. */
 export async function waitRunning(krova: KrovaClient, spaceId: string, start: Cube, options: BootOptions): Promise<Cube> {
   const interval = options.pollIntervalMs ?? 2000;
   const deadline = Date.now() + (options.bootTimeoutMs ?? 300_000);
   let cube = start;
+  let resumed = false;
+  let woken = false;
   for (;;) {
     if (options.signal?.aborted) throw new Error("Interrupted.");
     if (cube.state === "running") return cube;
@@ -54,7 +58,18 @@ export async function waitRunning(krova: KrovaClient, spaceId: string, start: Cu
       const why = cube.lastError ? ` (${cube.lastError.message})` : "";
       throw new Error(`The Cube is in the ${cube.state} state${why}.`);
     }
+    const failed = resumed ? resumeFailure(cube.id, cube.state) : undefined;
+    if (failed !== undefined) throw new Error(cube.state === "stopped" ? `${failed} Run sandbox up again to boot it fresh.` : failed);
     if (Date.now() > deadline) throw new Error(`The Cube was not running after ${Math.round((options.bootTimeoutMs ?? 300_000) / 1000)}s (last state: ${cube.state}).`);
+    // A Cube that is pausing or powering off reads `stopping`: it is started once it has settled.
+    if (cube.state === "paused") {
+      const id = cube.id;
+      await resumePaused(() => krova.cubes.resume(spaceId, id), () => krova.cubes.get(spaceId, id), id);
+      resumed = true;
+    } else if (cube.state === "stopped" && !woken) {
+      await krova.cubes.wake(spaceId, cube.id);
+      woken = true;
+    }
     await sleep(interval);
     const next = await readCube(krova, spaceId, cube.id);
     if (next === undefined) throw new Error(`The Cube ${cube.id} went away while it was starting (it was deleted, or is being deleted).`);
