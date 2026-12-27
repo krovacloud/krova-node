@@ -12,6 +12,10 @@ The exec and files API is available on krova.cloud. It needs an API key created 
 
 - With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key, with an API key that has the Run commands and access files permission. The `cube_*` tools are unchanged.
 
+### Fixed
+
+- The `create_preview` description and the README list port 2826 with the ports a preview refuses (22, 2019, 2822, 2823, 2824, 2825 and 2826), matching the API.
+
 ## 0.7.7
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.7.
