@@ -8,9 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.
+The exec and files API is available on krova.cloud. It needs an API key created with the Run commands and access files permission (`exec_access`), OAuth tokens cannot use it, and the Cube must be running on a host that serves the guest gateway. Where it is not available, these calls reject with a `KrovaError` that says why; SSH works as before.
 
-- With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key. The `cube_*` tools are unchanged.
+- With `KROVA_EXEC_API=1`: `api_run_command`, `api_read_file`, `api_write_file`, `api_list_files` and `api_remove_file`, which use the exec and files API and need no SSH key, with an API key that has the Run commands and access files permission. The `cube_*` tools are unchanged.
+
+### Fixed
+
+- The `create_preview` description and the README list port 2826 with the ports a preview refuses (22, 2019, 2822, 2823, 2824, 2825 and 2826), matching the API.
 
 ## 0.7.7
 

@@ -4,6 +4,14 @@ All notable changes to `n8n-nodes-krova` are documented here. The format is base
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.4.
+
+### Fixed
+
+- Preview **Create**'s Port description and the README list port 2826 with the ports a preview refuses (22, 2019, 2822, 2823, 2824, 2825 and 2826), matching the API.
+
 ## 0.4.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.4.

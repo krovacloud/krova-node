@@ -589,9 +589,9 @@ try {
 
 ### The exec and files API (without SSH)
 
-**The exec and files API is not generally available yet: it is off on krova.cloud, and no API key can be given the permission it needs. Until then these calls report that it is not available; SSH works as before.**
+**The exec and files API is available on krova.cloud.** `krova.guest(spaceId, cubeId)` needs an API key created with the **Run commands and access files** permission (`exec_access`); OAuth tokens cannot use it, and a Cube must be running on a host that serves the guest gateway. Where the permission or the Cube's host does not allow it, calls reject with `GuestUnavailableError` or a `KrovaError` that says why, and SSH works as before.
 
-`krova.guest(spaceId, cubeId)` runs commands and moves files over HTTPS, with a short-lived token that Krova issues for one Cube. It needs no SSH key. It works only where the API is enabled for the Cube, and only with an API key that was created with permission to run commands and access files. It is a separate surface: everything above keeps using SSH.
+`krova.guest(spaceId, cubeId)` runs commands and moves files over HTTPS, with a short-lived token that Krova issues for one Cube. It needs no SSH key. It is a separate surface: everything above keeps using SSH.
 
 ```ts
 import { GuestUnavailableError } from "@krovacloud/sdk";

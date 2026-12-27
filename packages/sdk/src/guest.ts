@@ -3,9 +3,9 @@
  *
  * Krova Cloud issues a short-lived token for the Cube (with your API key), and the calls then go
  * over HTTPS to the Cube's host with that token. No SSH key is involved. It is a separate surface
- * from `@krovacloud/sdk/ssh`: nothing switches between the two by itself. It works only where the
- * API is enabled for the Cube and the API key was created with permission to run commands and
- * access files; otherwise every call rejects and SSH still works.
+ * from `@krovacloud/sdk/ssh`: nothing switches between the two by itself. It works only for a
+ * running Cube on a host that serves the guest gateway, with an API key created with the "Run
+ * commands and access files" permission; otherwise every call rejects and SSH still works.
  */
 import { KrovaError } from "./error.js";
 import type { FileInfo } from "./ssh.js";

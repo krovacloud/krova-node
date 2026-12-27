@@ -40,18 +40,25 @@ test("every exec and files API feature exists on the surfaces it names", () => {
   }
 });
 
-test("every public text about the API says it is not generally available yet", () => {
+test("every public text about the API says it is live and what it needs", () => {
   for (const name of ["sdk", "cli", "mcp", "ai-sdk"]) {
     for (const file of ["README.md", "CHANGELOG.md"]) {
       const text = readFileSync(join(root, name, file), "utf8");
       // The newest CHANGELOG entry is the one about the API.
       const part = file === "CHANGELOG.md" ? text.split("\n## ")[1]! : text;
-      assert.match(part, /not generally available yet/, `${name}/${file}`);
+      assert.match(part, /The exec and files API is available on krova\.cloud/, `${name}/${file}`);
+      assert.match(part, /Run commands and access files/, `${name}/${file}`);
+      assert.doesNotMatch(part, /not generally available yet/, `${name}/${file}`);
     }
   }
-  assert.match(readFileSync(join(root, "mcp", "server.json"), "utf8"), /not generally available yet/);
+  const server = readFileSync(join(root, "mcp", "server.json"), "utf8");
+  assert.match(server, /The API is live/);
+  assert.match(server, /Run commands and access files/);
+  assert.doesNotMatch(server, /not generally available yet/);
   const exec = buildProgram().commands.find((c) => c.name() === "exec");
-  assert.match(exec!.options.find((o) => o.long === "--api")!.description, /not generally available yet/);
+  const api = exec!.options.find((o) => o.long === "--api")!.description;
+  assert.match(api, /Run commands and access files/);
+  assert.doesNotMatch(api, /not generally available yet/);
 });
 
 test("the SSH module does not say there is no exec API", () => {

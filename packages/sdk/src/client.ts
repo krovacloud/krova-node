@@ -1538,14 +1538,16 @@ export class KrovaClient {
   }
 
   /**
-   * The exec and files API of one Cube (not generally available yet): run commands and read and write files over HTTPS, without
-   * SSH. It needs an API key created with that permission and a Cube the API is enabled for; if
-   * not, each call rejects with a {@link GuestUnavailableError} or a {@link KrovaError} that says
-   * so, and SSH keeps working. Nothing is sent until the first call.
+   * The exec and files API of one Cube (available on krova.cloud): run commands and read and write files over HTTPS, without
+   * SSH. It needs an API key with the "Run commands and access files" permission, and a running
+   * Cube on a host that serves the guest gateway; OAuth tokens cannot use it. If not, each call
+   * rejects with a {@link GuestUnavailableError} or a {@link KrovaError} that says so, and SSH
+   * keeps working. Nothing is sent until the first call.
    */
   guest(spaceId: string, cubeId: string): CubeGuest {
     return new CubeGuest({
-      // Not in the published spec while the API is being rolled out, so not in the generated types.
+      // The route is in the published spec and the generated types; the cast keeps this call to one
+      // place because the guest client validates the mint response itself.
       mint: () =>
         (this.raw.POST as unknown as (path: string, init: object) => Promise<{ data?: unknown; error?: unknown; response: Response }>)(
           "/spaces/{spaceId}/cubes/{cubeId}/guest-access",
