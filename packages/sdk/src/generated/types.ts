@@ -554,7 +554,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the space's backups, newest first (shared copies included) */
+        /**
+         * List the space's backups, newest first (shared copies included)
+         * @description A key of a member limited to some Cubes gets only those Cubes' backups (deleted Cubes included, copies shared in from another space excluded), and 404 for any other backup on the get, download and share operations.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -835,13 +838,13 @@ export interface paths {
                          */
                         backupOnDelete?: boolean;
                         /**
-                         * @description Optional. "pool" creates a Sandbox in the space's Sandbox Pool. "monthly" creates a Cube with a flat monthly price, and its size must be one of the five sizes in GET /pricing cubeSizes (any other size is a 422 that lists them) and needs the `billing.manage` permission as well as `cube.create`, because it charges the space. Left out, the space decides: a space that was already billing by the hour keeps creating "legacy" Cubes, a space with an active pool creates "pool" Cubes, a space with a paid plan and no pool gets 409 no_pool, and a space with no paid plan gets 409 no_plan.
+                         * @description Optional. "pool" creates a Sandbox in the space's Sandbox Pool. "monthly" creates a Cube with a flat monthly price, and its size must be one of the five sizes in GET /pricing cubeSizes (any other size is a 422 that lists them) and needs the `billing.manage` and `billing.view` permissions as well as `cube.create`, because it charges the space. Left out, the space decides: a space that was already billing by the hour keeps creating "legacy" Cubes, a space with an active pool creates "pool" Cubes, a space with a paid plan and no pool gets 409 no_pool, and a space with no paid plan gets 409 no_plan.
                          * @enum {string}
                          */
                         billing?: "pool" | "monthly";
                         /** @description Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). On a PATCH, the new deadline is that many minutes from the moment of the request; it is not added to the old one. null removes the deadline. The response returns the deadline as deleteAt. */
                         deleteAfter?: number | null;
-                        /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
+                        /** @description Delete the Cube when it stops, instead of keeping it stopped. A Cube that stopped because its server ran out of memory is not deleted by this option for that stop. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
                          * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too.
@@ -849,7 +852,7 @@ export interface paths {
                          * @enum {string}
                          */
                         idleAction?: "stop" | "delete" | "pause";
-                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". A request to the exec and files API also counts as activity. Optional; an integer from 10 to 10080 (7 days) or null, anything else is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         /** @description The image to boot, from GET /images. Required unless you send `snapshotId`; sending both is a 400, because a Cube created from a snapshot always boots the snapshot's image. */
                         image?: string;
@@ -896,7 +899,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube; with `billing: "monthly"`: `billing.manage` as well, because the create charges the space), a safety check refused it (or, on a space that already ran hourly Cubes, a plan limit), or, with `snapshotId`, the source Cube is suspended. */
+                /** @description You lack a permission or access this create needs (with `snapshotId`: `cube.manage` as well as `cube.create`, and access to the snapshot's source Cube; with `billing: "monthly"`: `billing.manage` and `billing.view` as well, because the create charges the space), a safety check refused it (or, on a space that already ran hourly Cubes, a plan limit), or, with `snapshotId`, the source Cube is suspended. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -914,7 +917,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The space's billing state refuses the create. Match on `code`, never on the status or the message. no_plan: the space has no paid plan, so nothing can be created or bought. no_pool: the space has a paid plan and no pool, so a Sandbox can't be created (create it with `billing: monthly`, or set a pool first). pool_full: the pool has no room for this Cube, and fields beside `code` name the short resource and what adding it costs. capacity_full: the fleet has no room to sell. insufficient_funds: a Cube with `billing: monthly` was refused its first charge after the funds check passed (another charge took the money in between), so nothing was created and nothing was charged. stopped_limit comes from stopping or pausing a Sandbox, not from a create: the space already holds the most stopped or paused Sandboxes it may. Every code of the billing rails: pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds. */
+                /** @description The space's billing state refuses the create. Match on `code`, never on the status or the message. no_plan: the space has no paid plan, so nothing can be created or bought. no_pool: the space has a paid plan and no pool, so a Sandbox can't be created (create it with `billing: monthly`, or set a pool first). pool_full: the pool has no room for this Cube, and fields beside `code` name the short resource and what adding it costs. capacity_full: the fleet has no room to sell. insufficient_funds: a Cube with `billing: monthly` was refused its first charge after the funds check passed (another charge took the money in between), so nothing was created and nothing was charged. stopped_limit comes from stopping or pausing a Sandbox, not from a create: the space already holds the most stopped or paused Sandboxes it may. Every code of the billing rails: pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -923,7 +926,7 @@ export interface paths {
                         "application/json": components["schemas"]["BillingError"];
                     };
                 };
-                /** @description The Cube can't be created: with `snapshotId`, the snapshot is not `complete`; on any create, the space has insufficient credits (the body carries `required` and `available`) or no host has room; with `billing: monthly`, the size is not one of the five sizes (the body carries `code: invalid_cube_size` and lists them in `classes`). */
+                /** @description The Cube can't be created: with `snapshotId`, the snapshot is not `complete`; on any create, the space has insufficient credits (the body carries `required` and `available`, unless the caller's member lacks `billing.view`, when those amounts are omitted) or no host has room; with `billing: monthly`, the size is not one of the five sizes (the body carries `code: invalid_cube_size` and lists them in `classes`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -1025,7 +1028,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Plan limit exceeded */
+                /** @description Plan limit exceeded, or a billing/credit refusal (also answered 409 or 422; a refusal sent to a key whose member lacks `billing.view` carries no amounts) */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1214,7 +1217,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Plan limit exceeded */
+                /** @description Plan limit exceeded, or a billing/credit refusal (also answered 409 or 422; a refusal sent to a key whose member lacks `billing.view` carries no amounts) */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1381,14 +1384,14 @@ export interface paths {
                         backupOnDelete?: boolean;
                         /** @description Delete the Cube this many whole minutes from now, from 5 to 43200 (30 days). On a PATCH, the new deadline is that many minutes from the moment of the request; it is not added to the old one. null removes the deadline. The response returns the deadline as deleteAt. */
                         deleteAfter?: number | null;
-                        /** @description Delete the Cube when it stops, instead of keeping it stopped. Not allowed on a Cube with termination protection. */
+                        /** @description Delete the Cube when it stops, instead of keeping it stopped. A Cube that stopped because its server ran out of memory is not deleted by this option for that stop. Not allowed on a Cube with termination protection. */
                         deleteWhenStopped?: boolean;
                         /**
                          * @description What happens when the Cube has been idle for idleTimeoutMinutes: "stop" (the default) powers it off, "delete" deletes it, "pause" pauses it with its memory so it can carry on where it left off (see POST .../pause for what a pause is and its limits; if the pause fails three times the Cube is powered off instead). "delete" needs idleTimeoutMinutes to be set on the Cube, and is not allowed on a Cube with termination protection. "pause" needs idleTimeoutMinutes too.
                          * @enum {string}
                          */
                         idleAction?: "stop" | "delete" | "pause";
-                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
+                        /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". A request to the exec and files API also counts as activity. Send null to turn it off; anything other than an integer from 10 to 10080 (7 days) or null is rejected with 400. */
                         idleTimeoutMinutes?: number | null;
                         /** @description Key/value labels, up to 32 per Cube. Keys use lowercase letters, digits, dots, underscores and hyphens, 1 to 63 characters, start and end with a letter or digit, and can't start with "krova.". Values use letters, digits, dots, underscores and hyphens, up to 63 characters, and can be empty. Sending labels replaces all existing labels, and {} clears them. */
                         labels?: {
@@ -1526,7 +1529,7 @@ export interface paths {
         put?: never;
         /**
          * Convert a legacy Cube to a Sandbox
-         * @description Moves a Cube with `billing: legacy` into the pool: one final hourly charge to the second, then no further charge. It is refused if the Cube is over the largest Sandbox or the pool has no room, and the message names the dimension. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Moves a Cube with `billing: legacy` into the pool: one final hourly charge to the second, then no further charge. It is refused if the Cube is over the largest Sandbox or the pool has no room, and the message names the dimension. Needs `cube.manage`, `billing.manage` and `billing.view`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         post: {
             parameters: {
@@ -1559,7 +1562,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1596,7 +1599,7 @@ export interface paths {
         put?: never;
         /**
          * Convert a Cube to a Sandbox at the end of its cycle
-         * @description Asks for a Cube with `billing: monthly` to move into the pool when its paid cycle ends, with no refund. It is refused now if the Cube is over the largest Sandbox (see `perCubeMaxCap` in GET /pricing) or the pool has no room, and the message names the dimension. It is checked again at the end of the cycle: if the pool has no room then, the Cube stays a Cube and renews. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Asks for a Cube with `billing: monthly` to move into the pool when its paid cycle ends, with no refund. It is refused now if the Cube is over the largest Sandbox (see `perCubeMaxCap` in GET /pricing) or the pool has no room, and the message names the dimension. It is checked again at the end of the cycle: if the pool has no room then, the Cube stays a Cube and renews. Needs `cube.manage`, `billing.manage` and `billing.view`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         post: {
             parameters: {
@@ -1632,7 +1635,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1654,7 +1657,7 @@ export interface paths {
         };
         /**
          * Undo a Cube's scheduled demote
-         * @description Clears a demote asked for earlier, any time before the cycle ends. Asking when none is pending is a no-op (`cleared` is false). Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Clears a demote asked for earlier, any time before the cycle ends. Asking when none is pending is a no-op (`cleared` is false). Needs `cube.manage`, `billing.manage` and `billing.view`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         delete: {
             parameters: {
@@ -1687,7 +1690,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2081,6 +2084,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/cubes/{cubeId}/guest-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a short-lived exec and files token for a Cube
+         * @description Returns a token and the base URL of the Cube's exec and files API (`/exec`, `/processes`, `/files`). Send the token as `Authorization: Bearer` to that URL. It lasts 5 minutes and works only for that Cube. Needs an API key created with permission to run commands and access files, and a running Cube on a host that serves the guest gateway.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    cubeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Token issued */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * Format: uri
+                             * @example https://peach.krova.cloud/_krova/guest/v1/cubes/cube_test000000000000000001
+                             */
+                            baseUrl: string;
+                            /**
+                             * Format: date-time
+                             * @example 2026-12-26T12:00:00Z
+                             */
+                            expiresAt: string;
+                            /** @example v1.eyJraWQiOiJ0ZXN0In0.signature */
+                            token: string;
+                        };
+                    };
+                };
+                /** @description The key lacks the permission (`code: "exec_not_enabled_for_key"`) or the member lacks `cube.manage`. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+                /** @description The Cube is not running (`cube_not_running`, `cube_paused`, `cube_suspended`), or the API is not available for it (`exec_unavailable`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/cubes/{cubeId}/migrate": {
         parameters: {
             query?: never;
@@ -2092,7 +2166,7 @@ export interface paths {
         put?: never;
         /**
          * Move a legacy Cube to monthly billing
-         * @description Moves a Cube with `billing: legacy` to `billing: monthly` at its exact size: one final hourly charge to the second, then a flat monthly price of `floor(hourly x 730 x multiplier)` at that size charged now, so an always-on Cube costs the same or less. A Cube over 100 GB of disk keeps its disk. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Moves a Cube with `billing: legacy` to `billing: monthly` at its exact size: one final hourly charge to the second, then a flat monthly price of `floor(hourly x 730 x multiplier)` at that size charged now, so an always-on Cube costs the same or less. A Cube over 100 GB of disk keeps its disk. Needs `cube.manage`, `billing.manage` and `billing.view`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         post: {
             parameters: {
@@ -2134,7 +2208,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2171,7 +2245,7 @@ export interface paths {
         put?: never;
         /**
          * Pause a running Cube with its memory
-         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free. A paused Sandbox gives its vCPU and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded up to a whole GB) still count against the pool. A Cube with a monthly price keeps its monthly price. On a Space that already ran hourly Cubes, a paused Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and a Space with no plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
+         * @description Queues a pause: the Cube's memory and device state are written to its server's disk and its process ends, so its CPU and RAM are free. A paused Sandbox gives its vCPU and RAM back to the Sandbox Pool, and its disk plus the memory file (rounded up to a whole GB) still count against the pool, so a pause of a Sandbox is refused with 409 and `code: "pool_full"` when the pool disk has no room for its RAM. A Cube with a monthly price keeps its monthly price. On a Space that already ran hourly Cubes, a paused Cube is billed for storage only (its disk, plus the memory file at the same per-GB rate). A later `POST .../resume` loads the memory again and the Cube carries on where it left off, with its processes and in-memory state intact. Open network connections do not survive: they reset and clients reconnect. While the Cube is `paused` you can still power it off (which discards the memory and leaves a stopped Cube), delete it, snapshot it, rename it and change its labels; start, restart, resize, restore a snapshot, move, change its SSH port and open a terminal on it are refused with 409 and `code: "cube_paused"`. Limits: a Cube with more than 32 GB of RAM cannot be paused, a pause lasts at most 7 days (the Cube is powered off then, with a `cube.pause_expiring` webhook about 24 hours before), and a Space with no plan cannot pause. A server that cannot pause refuses with 409. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The pause itself ends with the `cube.paused` webhook; `operation` reads `pausing` until then.
          */
         post: {
             parameters: {
@@ -2209,7 +2283,7 @@ export interface paths {
                     content?: never;
                 };
                 404: components["responses"]["NotFound"];
-                /** @description The Cube is not running, is already paused (`code: "already_paused"`) or being paused (`code: "pause_in_progress"`), is being moved to another server, or its server cannot pause (`code: "pause_not_available"`). */
+                /** @description The Cube is not running, is already paused (`code: "already_paused"`) or being paused (`code: "pause_in_progress"`), is being moved to another server, its server cannot pause (`code: "pause_not_available"`), or the Sandbox Pool disk has no room for its saved memory (`code: "pool_full"`). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2250,7 +2324,7 @@ export interface paths {
         put?: never;
         /**
          * Power off a running Cube
-         * @description Queues a power-off. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: "power_off_in_progress"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off. While a backup of the Cube is running (a snapshot being created), the Cube is busy for a few minutes: a power-off, forced or not, is refused at once with 409 and `code: "snapshot_in_progress"`, nothing is changed, so try again when the backup is done.
+         * @description Queues a power-off. A power-off sent to a stopped Cube that Krova is about to restart after its server ran out of memory cancels that restart and answers 200. By default the guest is asked to shut down and given up to about 30 seconds to unmount its disk before the process is killed. Send `force: true` to skip that wait and kill the process at once: the guest gets no chance to unmount, so the next start may run a filesystem check. The body is optional; with none the stop is graceful. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. The queue runs one stop per Cube, so a request with `force: true` while a power-off is already queued or running for the Cube is refused with 409 and `code: "power_off_in_progress"`; nothing is changed, so wait for that power-off to finish. A request without `force` in that case is accepted and covered by the queued power-off. While a backup of the Cube is running (a snapshot being created), the Cube is busy for a few minutes: a power-off, forced or not, is refused at once with 409 and `code: "snapshot_in_progress"`, nothing is changed, so try again when the backup is done.
          */
         post: {
             parameters: {
@@ -2367,7 +2441,7 @@ export interface paths {
         put?: never;
         /**
          * Create a private preview link for a Cube port
-         * @description Makes a private link to one port of the Cube. The link is returned in this response and never again; anyone who holds it can open the port until `expiresAt` or a revoke, so share it as you would a password. Krova does not store the link, not even for an idempotent retry: repeating the request with the same `Idempotency-Key` returns the preview with `link` set to `null` and `linkShownOnce` set to `true`. If you lost the link, revoke the preview and create another. Open it in a browser: the first visit trades the token for a cookie and redirects to the clean address. Do not paste it into a command-line tool or a script, where it lands in shell history and logs. A preview is created in the background: the link works once `status` is `ready` (the `cube.preview.created` webhook, or poll the GET). Opening it earlier can cache a failed lookup for up to 15 minutes. The cookie is `SameSite=Lax`, so a preview page embedded in an iframe on another site will not carry its cookie. `mode` is recorded and returned but does not restrict a visitor. Ports 22, 2019, 2822, 2823, 2824 and 2825 are refused, and so is a Cube whose SSH port was changed. A Cube holds at most 25 previews and a space 100; a space can create 30 an hour.
+         * @description Makes a private link to one port of the Cube. The link is returned in this response and never again; anyone who holds it can open the port until `expiresAt` or a revoke, so share it as you would a password. Krova does not store the link, not even for an idempotent retry: repeating the request with the same `Idempotency-Key` returns the preview with `link` set to `null` and `linkShownOnce` set to `true`. If you lost the link, revoke the preview and create another. Open it in a browser: the first visit trades the token for a cookie and redirects to the clean address. Do not paste it into a command-line tool or a script, where it lands in shell history and logs. A preview is created in the background: the link works once `status` is `ready` (the `cube.preview.created` webhook, or poll the GET). Opening it earlier can cache a failed lookup for up to 15 minutes. The cookie is `SameSite=Lax`, so a preview page embedded in an iframe on another site will not carry its cookie. `mode` is recorded and returned but does not restrict a visitor. Ports 22, 2019, 2822, 2823, 2824, 2825 and 2826 are refused, and so is a Cube whose SSH port was changed. A Cube holds at most 25 previews and a space 100; a space can create 30 an hour.
          */
         post: {
             parameters: {
@@ -2537,7 +2611,7 @@ export interface paths {
         put?: never;
         /**
          * Convert a Sandbox to a Cube
-         * @description Moves a Cube with `billing: pool` out of the pool to `billing: monthly`: it leaves the pool at once, the full monthly price of its size is charged now (plan credit first, then the balance, then the saved card for a shortfall) and a new cycle starts. It is refused while the Cube has an auto-delete option set (`deleteAfter`, `deleteWhenStopped` or `idleAction: delete`); the message names the option. Needs both `cube.manage` and `billing.manage`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Moves a Cube with `billing: pool` out of the pool to `billing: monthly`: it leaves the pool at once, the full monthly price of its size is charged now (plan credit first, then the balance, then the saved card for a shortfall) and a new cycle starts. It is refused while the Cube has an auto-delete option set (`deleteAfter`, `deleteWhenStopped` or `idleAction: delete`); the message names the option. Needs `cube.manage`, `billing.manage` and `billing.view`, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         post: {
             parameters: {
@@ -2579,7 +2653,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. */
+                /** @description The change is refused by the space's billing state or by the Cube's size. The billing codes are the same as on create (pool_full, capacity_full, no_pool, no_plan, stopped_limit, insufficient_funds). The conversion codes are: not_a_sandbox_cube, not_a_monthly_cube, not_a_legacy_cube, cube_not_settled, cube_busy, auto_delete_set (the option is named), over_sandbox_cube_max (the dimension is named), cancel_pending, insufficient_funds and not_available (only answered while the Sandbox Pool has not launched, so not on a live deployment). Match on `code`. A refusal sent to a key whose member lacks `billing.view` carries no amounts. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2616,7 +2690,7 @@ export interface paths {
         put?: never;
         /**
          * Resize a Cube (asynchronous)
-         * @description Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, the size limit that applies to the Cube (a Sandbox must fit in your Sandbox Pool and stay within the largest Sandbox; a Cube with a monthly price moves between its five sizes; a Space that already ran hourly Cubes keeps its plan's per-Cube size limit, including any override on the space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: "insufficient_host_capacity"` and the `dimension` that ran out. A resize of a monthly Cube to a bigger size charges the price difference at once, so it also needs `billing.manage` and is refused with 403 for a key limited to one Cube; it is refused with 409 `capacity_full` when the fleet has no room to sell the growth, and nothing is charged.
+         * @description Changes a Cube's vCPU, RAM and/or disk. Send only the dimensions you want to change; the rest keep their current value. It goes through the same checks as the dashboard: the hardware ranges, the size limit that applies to the Cube (a Sandbox must fit in your Sandbox Pool and stay within the largest Sandbox; a Cube with a monthly price moves between its five sizes; a Space that already ran hourly Cubes keeps its plan's per-Cube size limit, including any override on the space) and the free capacity of the host the Cube runs on. Disk can only grow. The Cube must be `running` or `stopped`. The response says whether the resize is `isLive` (RAM or disk growth, and vCPU changes on Cubes that support it, applied with no restart) or `requiresRestart` (a RAM shrink or a vCPU change on a Cube that cannot hotplug: the Cube is restarted to apply it). The change is applied by a background job, so the Cube keeps its current size until `GET` shows the new one. A second request while one is queued for the same Cube is rejected with 409. When the host itself has no room for the requested size the 400 carries `code: "insufficient_host_capacity"` and the `dimension` that ran out. A resize of a monthly Cube to a bigger size charges the price difference at once, so it also needs `billing.manage` and `billing.view` and is refused with 403 for a key limited to one Cube; it is refused with 409 `capacity_full` when the fleet has no room to sell the growth, and nothing is charged. A suspended Cube is refused with 403 and nothing is charged.
          */
         post: {
             parameters: {
@@ -2799,7 +2873,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a Cube from a snapshot
-         * @description Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted.
+         * @description Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted. A suspended Cube is refused with 403.
          */
         post: {
             parameters: {
@@ -2834,6 +2908,13 @@ export interface paths {
                             success: boolean;
                         };
                     };
+                };
+                /** @description You lack `cube.manage` or access to this Cube, or the Cube is suspended. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 404: components["responses"]["NotFound"];
                 /** @description The snapshot is not complete, or the Cube is not `running` or `stopped` (the `error` says which); or the Idempotency-Key was already used for a different request (`code: idempotency_key_reused`). */
@@ -2908,7 +2989,7 @@ export interface paths {
                     content?: never;
                 };
                 404: components["responses"]["NotFound"];
-                /** @description The Cube is not paused (`code: "not_paused"`) or is already being resumed (`code: "resume_in_progress"`), or it is a monthly Cube stopped for an unpaid renewal (`code: "monthly_cube_unpaid"`). */
+                /** @description The Cube is not paused (`code: "not_paused"`) or is already being resumed (`code: "resume_in_progress"`), or it is a monthly Cube stopped for an unpaid renewal (`code: "monthly_cube_unpaid"`), or a backup of the Cube is running (`code: "snapshot_in_progress"`: it stays paused, so try again in a few minutes). */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3601,7 +3682,7 @@ export interface paths {
         };
         /**
          * Set the space's Sandbox Pool
-         * @description Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `requestId` makes an increase idempotent: the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. Needs the `billing.manage` permission, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `requestId` makes an increase idempotent: the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. A refusal sent to a key whose member lacks `billing.view` carries no amounts. Needs the `billing.manage` and `billing.view` permissions, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         put: {
             parameters: {
@@ -3997,7 +4078,7 @@ export interface paths {
         };
         /**
          * Get what the space's Sandboxes use of its pool
-         * @description Used against bought for vCPU, RAM and disk (kept backups count against the disk), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.
+         * @description Used against bought for vCPU, RAM and disk (kept backups and the saved memory of paused Sandboxes count against the disk), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.
          */
         get: {
             parameters: {
@@ -4521,7 +4602,7 @@ export interface components {
              * @enum {string}
              */
             idleAction: "stop" | "delete" | "pause";
-            /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". */
+            /** @description Minutes without activity after which Krova powers the Cube off, or deletes it when idleAction is "delete". Null (the default) turns it off, which isn't allowed while idleAction is "delete". A Cube counts as idle when no web terminal or SSH session is open, its CPU stays under 5% busy with a 5-minute load average under 0.1, and it has little network traffic: no new inbound connections from the network (SSH is covered by the SSH check, and Krova's own checks don't count) and under 512 KiB sent and received since the last check, which runs every minute. A Cube is never idle while the file /run/krova/keep-awake exists inside it. An empty file keeps it awake until the file is removed, and a Unix time in seconds or milliseconds or an ISO 8601 time in the file keeps it awake until then. Network traffic and the keep-awake file are reported by the Cube's guest agent, so a Cube running an older agent ignores both. Termination protection does not stop the power-off, but a Cube with termination protection can't use idleAction "delete". A request to the exec and files API also counts as activity. */
             idleTimeoutMinutes: number | null;
             image: string;
             /** @description The Cube's labels as key/value pairs. An empty object when it has none. */
@@ -4539,7 +4620,7 @@ export interface components {
                 code: "delete_failed" | "create_failed" | "recovering" | "recovery_failed";
                 message: string;
             } | null;
-            /** @description The flat monthly price in US dollars of a Cube with billing monthly. Null for the other two kinds. */
+            /** @description The flat monthly price in US dollars of a Cube with billing monthly. Null for the other two kinds and for a caller without `billing.view`. */
             monthlyPriceUsd: number | null;
             name: string;
             /** @description What the Cube is doing while it is between states, or null when it is at rest. "creating" is its first boot, "starting" a boot after it has run before, "stopping" a power-off, "resizing" a live resize with the Cube still running, "moving" a move to another server (the Cube can still read running), and "deleting" a delete that is running. "pausing" is a pause that is writing the memory of the Cube to disk, and "resuming" a resume that is loading it back. It is null for a Cube whose delete failed: read lastError. It tells a stopping Cube that is being powered off from one that is being deleted. "stopping" is also what a restart, a cold resize and a snapshot restore read while they run. Read state for the Cube's power state and this field for what is happening to it. */

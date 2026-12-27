@@ -703,7 +703,7 @@ export const TOOLS: ToolDef[] = [
     name: "protect_cube",
     title: "Protect Cube From Termination",
     description:
-      "Turn on termination protection for a Cube. While on, `delete_cube` is rejected with 409 and the Cube cannot be destroyed by the customer — Krova (admin/orbit) can still terminate it, with an audit row. Power-off, wake, restart, snapshot, and restore remain allowed regardless. Idempotent: protecting an already-protected Cube is a no-op server-side. Toggle off with `unprotect_cube`.",
+      "Turn on termination protection for a Cube. While on, `delete_cube` is rejected with 409 and the Cube cannot be destroyed by the customer — Krova support/operations can still terminate it, with an audit row. Power-off, wake, restart, snapshot, and restore remain allowed regardless. Idempotent: protecting an already-protected Cube is a no-op server-side. Toggle off with `unprotect_cube`.",
     // Reversible toggle, not destructive. Idempotent: the server treats
     // repeat calls as no-ops.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },

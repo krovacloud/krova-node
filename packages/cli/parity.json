@@ -221,6 +221,7 @@
       }
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}/records": { "sdk": "domains.records", "cli": "domains records", "fields": {} },
+    "POST /spaces/{spaceId}/cubes/{cubeId}/guest-access": { "sdk": "guest", "cli": "exec", "fields": {} },
     "GET /spaces/{spaceId}/cubes/{cubeId}/previews": { "sdk": "previews.list", "cli": "previews list", "fields": {} },
     "GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": { "sdk": "previews.get", "cli": "previews get", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/pause": {
