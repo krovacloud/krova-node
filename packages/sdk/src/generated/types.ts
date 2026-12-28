@@ -735,7 +735,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -846,7 +846,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1336,7 +1336,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1481,7 +1481,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1566,7 +1566,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1636,7 +1636,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1694,7 +1694,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1794,7 +1794,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2209,7 +2209,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2288,7 +2288,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2367,7 +2367,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2490,7 +2490,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2660,7 +2660,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2739,7 +2739,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2861,7 +2861,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2922,7 +2922,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3000,7 +3000,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3107,7 +3107,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3413,7 +3413,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3540,7 +3540,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3610,7 +3610,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3744,7 +3744,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Structural and field validation (body shape, types, ranges, image, plan billing size, domain settings, CIDR lists, preview port/TTL and snapshot names) runs before the key is claimed, so a corrected retry under the same key runs. Refusals that depend on current state (a missing or unready resource, a conflict, a plan or capacity limit) are answers to the request and are replayed under the key for 24h. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
