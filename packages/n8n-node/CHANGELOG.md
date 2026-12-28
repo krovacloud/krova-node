@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.4.
 
+### Changed
+
+- Every paginated **List** operation (Domain, Snapshot, Backup, Backup Share, TCP Mapping, Preview, Template and Webhook) now has **Return All** (on by default) and **Limit** (default 50, at most 100, shown when Return All is off) and reads every page at 100 a time; the API now returns 10 items a page by default, so a single request would silently truncate a longer list. Backup Share reads incoming and outgoing until both directions are done. Preview **List**'s description says it is paginated instead of "at most 200".
+
 ### Fixed
 
 - Preview **Create**'s Port description and the README list port 2826 with the ports a preview refuses (22, 2019, 2822, 2823, 2824, 2825 and 2826), matching the API.

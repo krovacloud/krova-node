@@ -6,11 +6,14 @@ import { extendPreSend } from './extend';
 import { CUBE_BILLING_OPERATION_VALUES, cubeBillingProperties, poolProperties } from './pool';
 import { extraResourceProperties } from './resources';
 import {
+	backupSharesPagination,
 	COMMA_LIST,
 	idempotencyKeyOption,
 	idempotencyKeyPreSend,
 	JSON_VALUE,
 	labelsOption,
+	listPagination,
+	listPagingProperties,
 } from './shared';
 
 /**
@@ -1295,6 +1298,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/domains',
 							},
+							operations: listPagination(),
 						},
 					},
 					{
@@ -1623,6 +1627,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/backups',
 							},
+							operations: listPagination(),
 						},
 					},
 					{
@@ -1750,6 +1755,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/backup-shares',
 							},
+							operations: backupSharesPagination(),
 						},
 					},
 				],
@@ -1817,6 +1823,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/snapshots',
 							},
+							operations: listPagination(),
 						},
 					},
 					{
@@ -1963,6 +1970,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/cubes/{{ encodeURIComponent($parameter["cubeId"]) }}/tcp-mappings',
 							},
+							operations: listPagination(),
 						},
 					},
 				],
@@ -2112,6 +2120,7 @@ export class Krova implements INodeType {
 								method: 'GET',
 								url: '=/spaces/{{ encodeURIComponent($parameter["spaceId"]) }}/webhooks',
 							},
+							operations: listPagination(),
 						},
 					},
 					{
@@ -2231,6 +2240,22 @@ export class Krova implements INodeType {
 			// ------------------------------------------------------------------
 			...extraResourceProperties,
 			...poolProperties,
+
+			// ------------------------------------------------------------------
+			//         List paging fields for every paginated list resource
+			// ------------------------------------------------------------------
+			...(
+				[
+					'domain',
+					'backup',
+					'backupShare',
+					'snapshot',
+					'tcpMapping',
+					'webhook',
+					'preview',
+					'template',
+				] as const
+			).flatMap((resource) => listPagingProperties(resource)),
 		],
 	};
 }
