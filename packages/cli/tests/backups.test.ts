@@ -174,7 +174,7 @@ test("`krova backups share <name> <space>` resolves the name and posts the desti
   const run = await runCli(["backups", "share", "nightly", "space_dst"]);
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_src/backups",
+    "GET /api/v1/spaces/space_src/backups?page=1&limit=100",
     "POST /api/v1/spaces/space_src/backups/bk_1/shares",
   ]);
   assert.deepEqual(posted, { destinationSpaceId: "space_dst" });
@@ -194,7 +194,7 @@ test("`krova backups accept` exits non-zero with the API's reason when refused",
 
 test("`krova backups download` warns that the link is a credential", async () => {
   handler = (req, res) =>
-    req.url?.endsWith("/backups")
+    new URL(req.url ?? "", "http://x").pathname.endsWith("/backups")
       ? json(res, 200, { backups: [backup("bk_1", "nightly")] })
       : json(res, 200, {
       url: "https://s3.example.test/backups/x.cube?sig=abc",

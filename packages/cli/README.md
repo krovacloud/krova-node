@@ -13,6 +13,8 @@ krova --help
 
 Requires Node.js ≥ 22.
 
+Every list command (Cubes, backups, backup shares, domains, previews, snapshots, templates, TCP mappings and webhooks) reads every page of the API's paginated list at 100 items a page and prints the complete result; there are no `--page` or `--limit` flags.
+
 ## Log in
 
 ```sh

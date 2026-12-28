@@ -410,7 +410,7 @@ describe("resource tools (domains, snapshots, tcp)", () => {
       ctx,
     );
     assert.equal(result.isError, undefined);
-    assert.equal(mock.requests[0]!.url, "/spaces/space_abc/cubes/cube_1/domains");
+    assert.equal(mock.requests[0]!.url, "/spaces/space_abc/cubes/cube_1/domains?page=1&limit=100");
     const payload = JSON.parse(result.content[0]!.text) as Array<{ id: string }>;
     assert.equal(payload[0]!.id, "dom_1");
   });

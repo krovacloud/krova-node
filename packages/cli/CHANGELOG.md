@@ -2,6 +2,14 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
+## 0.12.1
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.12.
+
+### Fixed
+
+- `krova backups list`, `backups shares`, `domains list`, `previews list`, `snapshots list`, `templates list`, `tcp list` and `webhooks list` keep printing every result now that the API returns 10 items a page by default: they use the SDK list methods, which read every page at 100 a page. No command gained a `--page` or `--limit` flag.
+
 ## 0.12.0
 
 ### Added

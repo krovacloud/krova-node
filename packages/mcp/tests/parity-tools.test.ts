@@ -140,7 +140,7 @@ describe("previews", () => {
     reset((_req, res) => json(res, 200, { previews: [{ id: "pv_1" }] }));
     const result = await run("list_previews", { cubeId: "cube_1" });
     assert.equal(sent().method, "GET");
-    assert.equal(sent().url, "/spaces/space_default/cubes/cube_1/previews");
+    assert.equal(sent().url, "/spaces/space_default/cubes/cube_1/previews?page=1&limit=100");
     assert.match(result.content[0]?.text ?? "", /pv_1/);
     assert.equal(findTool("list_previews").annotations.readOnlyHint, true);
   });
@@ -279,13 +279,13 @@ describe("list_templates", () => {
   it("sends each label as its own label=key=value parameter", async () => {
     reset((_req, res) => json(res, 200, { templates: [] }));
     await run("list_templates", { labels: { team: "ml", env: "ci" } });
-    assert.equal(sent().url, "/spaces/space_default/templates?label=team%3Dml&label=env%3Dci");
+    assert.equal(sent().url, "/spaces/space_default/templates?label=team%3Dml&label=env%3Dci&page=1&limit=100");
   });
 
   it("sends no parameter without a filter", async () => {
     reset((_req, res) => json(res, 200, { templates: [] }));
     await run("list_templates", {});
-    assert.equal(sent().url, "/spaces/space_default/templates");
+    assert.equal(sent().url, "/spaces/space_default/templates?page=1&limit=100");
   });
 });
 

@@ -336,7 +336,7 @@ test("templates delete finds the template's Cube in the list and deletes through
   const run = await runCli(api.baseUrl, ["templates", "delete", "snap_1", "--yes"]);
   assert.equal(run.code, 0, run.stderr);
   assert.equal(seen[0]?.method, "GET");
-  assert.equal(seen[0]?.url, "/api/v1/spaces/space_1/templates");
+  assert.equal(seen[0]?.url, "/api/v1/spaces/space_1/templates?page=1&limit=100");
   assert.equal(writes().length, 1);
   assert.equal(writes()[0]?.method, "DELETE");
   assert.equal(writes()[0]?.url, "/api/v1/spaces/space_1/cubes/cube_1/snapshots/snap_1");

@@ -209,7 +209,7 @@ describe("list_templates", () => {
     const result = await runTool(findTool("list_templates"), client, {}, ctx);
     assert.equal(result.isError, undefined);
     assert.equal(requests[0]?.method, "GET");
-    assert.equal(requests[0]?.url, "/spaces/space_default/templates");
+    assert.equal(requests[0]?.url, "/spaces/space_default/templates?page=1&limit=100");
     const list = JSON.parse(result.content[0]?.text ?? "[]") as Array<{ id: string }>;
     assert.deepEqual(
       list.map((t) => t.id),
@@ -220,6 +220,6 @@ describe("list_templates", () => {
   it("takes an explicit spaceId", async () => {
     reset((_req, res) => json(res, 200, { templates: [] }));
     await runTool(findTool("list_templates"), client, { spaceId: "space_x" }, ctx);
-    assert.equal(requests[0]?.url, "/spaces/space_x/templates");
+    assert.equal(requests[0]?.url, "/spaces/space_x/templates?page=1&limit=100");
   });
 });

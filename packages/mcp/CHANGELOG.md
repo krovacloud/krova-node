@@ -4,6 +4,15 @@ All notable changes to `@krovacloud/mcp` are documented here. The format is base
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.1
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.8.
+
+### Fixed
+
+- The `list_*` tools keep returning every item now that the API returns 10 a page by default: the SDK list methods read every page at 100 a page, and `list_webhooks` now uses `client.webhooks.list` instead of one unfiltered raw request so it walks every page too.
+- `list_previews` no longer says "at most 200"; `accept_backup_share` drops the retired `destination_pool_full` refusal and says a kept backup is billed per GB-month and is not counted against the Sandbox Pool disk.
+
 ## 0.8.0
 
 ### Added
