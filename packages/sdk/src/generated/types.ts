@@ -174,7 +174,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List available OS images */
+        /**
+         * List available OS images
+         * @description Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -195,6 +198,7 @@ export interface paths {
                         };
                     };
                 };
+                429: components["responses"]["RateLimited"];
             };
         };
         put?: never;
@@ -212,7 +216,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hourly rates and volume tiers, the plans, the Sandbox Pool prices and the Cube sizes */
+        /**
+         * Hourly rates and volume tiers, the plans, the Sandbox Pool prices and the Cube sizes
+         * @description Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -246,6 +253,7 @@ export interface paths {
                         };
                     };
                 };
+                429: components["responses"]["RateLimited"];
             };
         };
         put?: never;
@@ -263,7 +271,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List regions with available capacity */
+        /**
+         * List regions with available capacity
+         * @description Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -284,6 +295,7 @@ export interface paths {
                         };
                     };
                 };
+                429: components["responses"]["RateLimited"];
             };
         };
         put?: never;
@@ -343,10 +355,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List pending backup shares into and out of this space */
+        /**
+         * List pending backup shares into and out of this space
+         * @description Each list is paginated independently with the same `page`/`limit` (default 10, max 100); `pagination.incoming` and `pagination.outgoing` carry each side's bounds and totals.
+         */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -364,6 +384,10 @@ export interface paths {
                         "application/json": {
                             incoming: components["schemas"]["BackupShare"][];
                             outgoing: components["schemas"]["BackupShare"][];
+                            pagination: {
+                                incoming: components["schemas"]["Pagination"];
+                                outgoing: components["schemas"]["Pagination"];
+                            };
                         };
                     };
                 };
@@ -389,7 +413,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a backup share offered to this space
-         * @description Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, no credit, or, for a space with a Sandbox Pool, `code: "destination_pool_full"`: the copy would not fit in the pool's disk, so free disk or raise the pool first). A kept backup counts against the pool's disk.
+         * @description Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, or no credit). A kept backup is billed per GB-month and is not counted against the Sandbox Pool disk.
          */
         post: {
             parameters: {
@@ -423,7 +447,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description This space cannot take the copy right now. Match on `code`: destination_unactivated, destination_unverified, destination_abuse_hold, destination_backups_not_included, destination_unfunded, or destination_pool_full (the copy would not fit in the space's Sandbox Pool disk). */
+                /** @description This space cannot take the copy right now. Match on `code`: destination_unactivated, destination_unverified, destination_abuse_hold, destination_backups_not_included, or destination_unfunded. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -556,11 +580,16 @@ export interface paths {
         };
         /**
          * List the space's backups, newest first (shared copies included)
-         * @description A key of a member limited to some Cubes gets only those Cubes' backups (deleted Cubes included, copies shared in from another space excluded), and 404 for any other backup on the get, download and share operations.
+         * @description Paginated (`page`/`limit`, default 10, max 100). A key of a member limited to some Cubes gets only those Cubes' backups (deleted Cubes included, copies shared in from another space excluded), and 404 for any other backup on the get, download and share operations.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -577,6 +606,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             backups: components["schemas"]["Backup"][];
+                            pagination: components["schemas"]["Pagination"];
                         };
                     };
                 };
@@ -705,7 +735,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -766,7 +796,7 @@ export interface paths {
                 query?: {
                     /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
                     page?: number;
-                    /** @description Cubes per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
                     limit?: number;
                     /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A Cube is returned only if it matches every term exactly. */
                     label?: string[];
@@ -816,7 +846,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1118,7 +1148,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Cancel an import whose upload is still in progress */
+        /** Cancel an import whose upload is still in progress (or a stale finalizing attempt) */
         delete: {
             parameters: {
                 query?: never;
@@ -1144,7 +1174,7 @@ export interface paths {
                 };
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The upload has already finished, so the import can no longer be canceled */
+                /** @description The upload has already finished (or is finalizing within the cancel lease), so the import can no longer be canceled */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1224,7 +1254,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description The import is not waiting for its upload */
+                /** @description The import is not waiting for its upload or provisioning */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1240,7 +1270,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Storage could not finish the upload */
+                /** @description Storage could not finish the upload (the response carries a generic customer-safe message) */
                 502: {
                     headers: {
                         [name: string]: unknown;
@@ -1306,7 +1336,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1451,7 +1481,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1510,6 +1540,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -1535,7 +1566,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1605,7 +1636,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1663,7 +1694,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -1725,7 +1756,12 @@ export interface paths {
         /** List custom domains attached to a Cube */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -1743,6 +1779,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             domains: components["schemas"]["Domain"][];
+                            pagination: components["schemas"]["Pagination"];
                         };
                     };
                 };
@@ -1757,7 +1794,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2172,7 +2209,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2251,7 +2288,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2330,7 +2367,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2410,11 +2447,16 @@ export interface paths {
         };
         /**
          * List a Cube's preview links
-         * @description Newest first, at most 200. A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.
+         * @description Newest first, paginated (`page`/`limit`, default 10, max 100). A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -2431,6 +2473,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            pagination: components["schemas"]["Pagination"];
                             previews: components["schemas"]["Preview"][];
                         };
                     };
@@ -2447,7 +2490,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2617,7 +2660,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2696,7 +2739,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2818,7 +2861,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2879,7 +2922,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -2957,7 +3000,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3029,7 +3072,12 @@ export interface paths {
         /** List snapshots for a Cube */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -3046,6 +3094,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            pagination: components["schemas"]["Pagination"];
                             snapshots: components["schemas"]["Snapshot"][];
                         };
                     };
@@ -3058,7 +3107,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3070,6 +3119,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** @description Snapshot name. 1–64 printable characters after trimming; omitted or null auto-generates a timestamped name, while a supplied invalid name is refused with 400. */
                         name?: string;
                     };
                 };
@@ -3329,7 +3379,12 @@ export interface paths {
         /** List TCP port forwards for a Cube */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -3346,6 +3401,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            pagination: components["schemas"]["Pagination"];
                             tcpMappings: components["schemas"]["TcpMapping"][];
                         };
                     };
@@ -3358,7 +3414,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3485,7 +3541,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3529,6 +3585,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -3554,7 +3611,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3682,13 +3739,13 @@ export interface paths {
         };
         /**
          * Set the space's Sandbox Pool
-         * @description Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `requestId` makes an increase idempotent: the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. A refusal sent to a key whose member lacks `billing.view` carries no amounts. Needs the `billing.manage` and `billing.view` permissions, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
+         * @description Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `Idempotency-Key` deduplicates the request itself (the documented replay and 422 reuse rules); `requestId` remains the charge ledger key so the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. A refusal sent to a key whose member lacks `billing.view` carries no amounts. Needs the `billing.manage` and `billing.view` permissions, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.
          */
         put: {
             parameters: {
                 query?: never;
                 header?: {
-                    /** @description Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. */
+                    /** @description Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. Pure structural and field validation (body shape, types, field ranges, SSH key, name, image choice, resource sizes, snapshot/image combinations, sandbox options, domain settings, CIDR lists, preview port/TTL and snapshot names) runs after key validation and an existing replay, and before the key is claimed, so its refusal writes no key row and a corrected retry under the same key runs. State-dependent checks and refusals (image availability, region, plan or pool billing state and role, resource state or a conflict) run inside the request and are replayed under the key for 24h once completed; a retry of a committed request replays its stored response even if that state has since changed. */
                     "Idempotency-Key"?: string;
                 };
                 path: {
@@ -3797,7 +3854,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The change is refused. pool_in_use: a decrease while the space's Sandboxes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`. */
+                /** @description The change is refused. pool_in_use: a decrease while the space's Sandboxes use more than the new size (nothing is stopped for you, and `over` and `cubes` beside `code` list the Sandboxes to delete or stop; kept backups are never counted against the pool disk, and `backupDiskGb` beside `code` is informational only). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3813,7 +3870,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The size is not valid (`invalid_size`): whole vCPU and GB within the bounds in GET /pricing, or 0 and 0 to cancel. */
+                /** @description The size is not valid (`invalid_size`): whole vCPU and GB within the bounds in GET /pricing, or 0 and 0 to cancel; or the Idempotency-Key was already used for a different request (`idempotency_key_reused`). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -4029,7 +4086,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The change is refused. pool_in_use: a decrease while the space's Sandboxes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`. */
+                /** @description The change is refused. pool_in_use: a decrease while the space's Sandboxes use more than the new size (nothing is stopped for you, and `over` and `cubes` beside `code` list the Sandboxes to delete or stop; kept backups are never counted against the pool disk, and `backupDiskGb` beside `code` is informational only). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4078,7 +4135,7 @@ export interface paths {
         };
         /**
          * Get what the space's Sandboxes use of its pool
-         * @description Used against bought for vCPU, RAM and disk (kept backups and the saved memory of paused Sandboxes count against the disk), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.
+         * @description Used against bought for vCPU, RAM and disk (disk is the reserved disk of alive Sandboxes, including stopped Sandboxes and the saved memory of paused Sandboxes; kept backups are NOT counted in the disk and are billed separately per GB-month, with `backupDiskGb` informational only), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.
          */
         get: {
             parameters: {
@@ -4100,7 +4157,7 @@ export interface paths {
                         "application/json": {
                             /** @example 2 */
                             aliveCubes: number;
-                            /** @example 10 */
+                            /** @example 0 */
                             backupDiskGb: number;
                             diskGb: {
                                 /** @example 2 */
@@ -4176,11 +4233,15 @@ export interface paths {
         };
         /**
          * List snapshot templates
-         * @description The space's templates, newest first, as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
+         * @description The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
          */
         get: {
             parameters: {
                 query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
                     /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A template is returned only if it carries every term exactly. A value is matched whole, never as a prefix. */
                     label?: string[];
                 };
@@ -4199,6 +4260,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            pagination: components["schemas"]["Pagination"];
                             templates: components["schemas"]["Snapshot"][];
                         };
                     };
@@ -4236,7 +4298,12 @@ export interface paths {
         /** List webhook endpoints */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    page?: number;
+                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    limit?: number;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
@@ -4252,6 +4319,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            pagination: components["schemas"]["Pagination"];
                             webhooks: components["schemas"]["Webhook"][];
                         };
                     };
@@ -4951,7 +5019,7 @@ export interface components {
             };
             /** @description RAM in the pool, always 2 GB per vCPU. */
             ramGb: number;
-            /** @description What the space's Sandboxes hold now: the vCPU and RAM of running Cubes, and the disk of every alive Cube (a stopped Cube still holds its disk) plus the disk of kept backups. */
+            /** @description What the space's Sandboxes hold now: the vCPU and RAM of running Cubes, and the disk of every alive Cube (a stopped Cube still holds its disk). Kept backups are not counted in the disk and are billed separately per GB-month. */
             used: {
                 diskGb: number;
                 ramGb: number;

@@ -112,7 +112,7 @@ function handle(req: IncomingMessage, res: ServerResponse, body: string): void {
   if (req.method === "GET" && req.url?.split("?")[0]?.endsWith("/cubes")) {
     return send(200, { cubes: [{ id: "cube_1", name: "web" }] });
   }
-  if (req.method === "GET" && req.url?.endsWith("/snapshots")) {
+  if (req.method === "GET" && new URL(req.url ?? "", "http://x").pathname.endsWith("/snapshots")) {
     return send(200, { snapshots: [{ id: "snap_1", name: "before-upgrade" }] });
   }
   if (req.method === "POST") {

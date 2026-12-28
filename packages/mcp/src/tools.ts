@@ -1150,7 +1150,7 @@ export const TOOLS: ToolDef[] = [
     name: "list_previews",
     title: "List Previews",
     description:
-      "List a Cube's preview links, newest first, at most 200. Each shows its hostname, port, status and expiry. A read can never show the link itself, because Krova stores only a hash of its token.",
+      "List a Cube's preview links, newest first, reading every page. Each shows its hostname, port, status and expiry. A read can never show the link itself, because Krova stores only a hash of its token.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...cubeIdField },
     handler: (client, args, ctx) =>
@@ -1378,7 +1378,7 @@ export const TOOLS: ToolDef[] = [
     name: "accept_backup_share",
     title: "Accept Backup Share",
     description:
-      "Accept a backup another space shared with this one. The space gets its own copy and pays backup storage for it from now, and the copy counts against its backup limit, so confirm with the user first. Only the space's owner, or a member with Manage Backups, may accept. Refused with 422 and a code when the space cannot take it: destination_unactivated, destination_unverified (owner not verified), destination_abuse_hold (an open abuse notice), destination_backups_not_included (the plan keeps no backups), destination_unfunded (no card or credit) or destination_pool_full (the copy would not fit in the space's Sandbox Pool disk). Returns the share and the new backup.",
+      "Accept a backup another space shared with this one. The space gets its own copy and pays backup storage for it from now, so confirm with the user first; a kept backup is billed per GB-month and is not counted against the Sandbox Pool disk. Only the space's owner, or a member with Manage Backups, may accept. Refused with 422 and a code when the space cannot take it: destination_unactivated, destination_unverified (owner not verified), destination_abuse_hold (an open abuse notice), destination_backups_not_included (the plan keeps no backups) or destination_unfunded (no card or credit). Returns the share and the new backup.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField, ...shareIdField },
     handler: (client, args, ctx) =>
@@ -1597,24 +1597,16 @@ export const TOOLS: ToolDef[] = [
   }),
 
   // ── Webhooks ────────────────────────────────────────────────────────────────
-  // The `@krovacloud/sdk` does not yet wrap webhook endpoints as a `client.webhooks`
-  // resource, so these tools drive `client.raw` directly — the typed escape hatch
-  // the client exposes for exactly this case.
   defineTool({
     name: "list_webhooks",
     title: "List Webhooks",
     description:
-      "List the webhook endpoints registered against a Space — each one is an HTTPS URL Krova delivers events to, with the events it subscribes to and whether it is enabled.",
+      "List the webhook endpoints registered against a Space — each one is an HTTPS URL Krova delivers events to, with the events it subscribes to and whether it is enabled. Reads every page.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     inputSchema: { ...spaceIdField },
-    handler: async (client, args, ctx) => {
-      const { data, error, response } = await client.raw.GET(
-        "/spaces/{spaceId}/webhooks",
-        { params: { path: { spaceId: resolveSpaceId(args.spaceId, ctx) } } },
-      );
-      if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data;
-    },
+    handler: async (client, args, ctx) => ({
+      webhooks: await client.webhooks.list(resolveSpaceId(args.spaceId, ctx)),
+    }),
   }),
   defineTool({
     name: "get_webhook",

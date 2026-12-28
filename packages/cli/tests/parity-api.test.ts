@@ -44,8 +44,12 @@ test("every public text about the API says it is live and what it needs", () => 
   for (const name of ["sdk", "cli", "mcp", "ai-sdk"]) {
     for (const file of ["README.md", "CHANGELOG.md"]) {
       const text = readFileSync(join(root, name, file), "utf8");
-      // The newest CHANGELOG entry is the one about the API.
-      const part = file === "CHANGELOG.md" ? text.split("\n## ")[1]! : text;
+      // The entry about the exec and files API (not necessarily the newest one once
+      // later entries are added above it).
+      const part =
+        file === "CHANGELOG.md"
+          ? (text.split("\n## ").find((section) => section.includes("exec and files API is available")) ?? "")
+          : text;
       assert.match(part, /The exec and files API is available on krova\.cloud/, `${name}/${file}`);
       assert.match(part, /Run commands and access files/, `${name}/${file}`);
       assert.doesNotMatch(part, /not generally available yet/, `${name}/${file}`);

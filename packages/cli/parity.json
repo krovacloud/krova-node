@@ -17,11 +17,11 @@
     "GET /pricing": { "sdk": "catalog.pricing", "cli": "pricing", "fields": {} },
     "GET /regions": { "sdk": "catalog.regions", "cli": "regions", "fields": {} },
     "GET /space": { "sdk": "getSpace", "cli": "whoami", "fields": {} },
-    "GET /spaces/{spaceId}/backup-shares": { "sdk": "backupShares.list", "cli": "backups shares", "fields": {} },
+    "GET /spaces/{spaceId}/backup-shares": { "sdk": "backupShares.list", "cli": "backups shares", "fields": { "page": { "skip": "krova backups shares reads every page (backupShares.list), so a page flag has nothing to do" }, "limit": { "skip": "krova backups shares reads every page (backupShares.list), so a page size flag has nothing to do" } } },
     "POST /spaces/{spaceId}/backup-shares/{shareId}/accept": { "sdk": "backupShares.accept", "cli": "backups accept", "fields": {} },
     "POST /spaces/{spaceId}/backup-shares/{shareId}/cancel": { "sdk": "backupShares.cancel", "cli": "backups cancel", "fields": {} },
     "POST /spaces/{spaceId}/backup-shares/{shareId}/decline": { "sdk": "backupShares.decline", "cli": "backups decline", "fields": {} },
-    "GET /spaces/{spaceId}/backups": { "sdk": "backups.list", "cli": "backups list", "fields": {} },
+    "GET /spaces/{spaceId}/backups": { "sdk": "backups.list", "cli": "backups list", "fields": { "page": { "skip": "krova backups list reads every page (backups.list), so a page flag has nothing to do" }, "limit": { "skip": "krova backups list reads every page (backups.list), so a page size flag has nothing to do" } } },
     "GET /spaces/{spaceId}/backups/{backupId}": { "sdk": "backups.get", "cli": "backups get", "fields": {} },
     "GET /spaces/{spaceId}/backups/{backupId}/download": { "sdk": "backups.download", "cli": "backups download", "fields": {} },
     "POST /spaces/{spaceId}/backups/{backupId}/shares": {
@@ -174,7 +174,7 @@
         "labels": ["--label", "--clear-labels"]
       }
     },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/domains": { "sdk": "domains.list", "cli": "domains list", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/domains": { "sdk": "domains.list", "cli": "domains list", "fields": { "page": { "skip": "krova domains list reads every page (domains.list), so a page flag has nothing to do" }, "limit": { "skip": "krova domains list reads every page (domains.list), so a page size flag has nothing to do" } } },
     "POST /spaces/{spaceId}/cubes/{cubeId}/domains": {
       "sdk": "domains.create",
       "cli": "domains add",
@@ -222,7 +222,7 @@
     },
     "GET /spaces/{spaceId}/cubes/{cubeId}/domains/{mappingId}/records": { "sdk": "domains.records", "cli": "domains records", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/guest-access": { "sdk": "guest", "cli": "exec", "fields": {} },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/previews": { "sdk": "previews.list", "cli": "previews list", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/previews": { "sdk": "previews.list", "cli": "previews list", "fields": { "page": { "skip": "krova previews list reads every page (previews.list), so a page flag has nothing to do" }, "limit": { "skip": "krova previews list reads every page (previews.list), so a page size flag has nothing to do" } } },
     "GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}": { "sdk": "previews.get", "cli": "previews get", "fields": {} },
     "POST /spaces/{spaceId}/cubes/{cubeId}/pause": {
       "sdk": "cubes.pause",
@@ -273,7 +273,7 @@
       "cli": "cubes resume",
       "fields": { "Idempotency-Key": "--idempotency-key" }
     },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/snapshots": { "sdk": "snapshots.list", "cli": "snapshots list", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/snapshots": { "sdk": "snapshots.list", "cli": "snapshots list", "fields": { "page": { "skip": "krova snapshots list reads every page (snapshots.list), so a page flag has nothing to do" }, "limit": { "skip": "krova snapshots list reads every page (snapshots.list), so a page size flag has nothing to do" } } },
     "POST /spaces/{spaceId}/cubes/{cubeId}/snapshots": {
       "sdk": "snapshots.create",
       "cli": "snapshots create",
@@ -294,7 +294,7 @@
       "cli": "cubes ssh-port",
       "fields": { "cubePort": "--port" }
     },
-    "GET /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings": { "sdk": "tcpMappings.list", "cli": "tcp list", "fields": {} },
+    "GET /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings": { "sdk": "tcpMappings.list", "cli": "tcp list", "fields": { "page": { "skip": "krova tcp list reads every page (tcpMappings.list), so a page flag has nothing to do" }, "limit": { "skip": "krova tcp list reads every page (tcpMappings.list), so a page size flag has nothing to do" } } },
     "POST /spaces/{spaceId}/cubes/{cubeId}/tcp-mappings": {
       "sdk": "tcpMappings.create",
       "cli": "tcp add",
@@ -313,8 +313,8 @@
       "cli": "cubes wake",
       "fields": { "Idempotency-Key": "--idempotency-key" }
     },
-    "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": { "label": "--label" } },
-    "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": {} },
+    "GET /spaces/{spaceId}/templates": { "sdk": "templates.list", "cli": "templates list", "fields": { "label": "--label", "page": { "skip": "krova templates list reads every page (templates.list), so a page flag has nothing to do" }, "limit": { "skip": "krova templates list reads every page (templates.list), so a page size flag has nothing to do" } } },
+    "GET /spaces/{spaceId}/webhooks": { "sdk": "webhooks.list", "cli": "webhooks list", "fields": { "page": { "skip": "krova webhooks list reads every page (webhooks.list), so a page flag has nothing to do" }, "limit": { "skip": "krova webhooks list reads every page (webhooks.list), so a page size flag has nothing to do" } } },
     "POST /spaces/{spaceId}/webhooks": {
       "sdk": "webhooks.create",
       "cli": "webhooks add",

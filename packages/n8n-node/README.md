@@ -41,6 +41,8 @@ The API key travels in every request, so the credential refuses a cleartext Base
 
 ## Operations
 
+Every **List** operation on a paginated resource (Cube, Domain, Snapshot, Backup, Backup Share, TCP Mapping, Preview, Template, Webhook) has **Return All** (on by default) and **Limit** (default 50, at most 100; shown only when Return All is off). The API returns 10 items a page, so Return All reads every page, 100 at a time, and gives one item per page, each with its list and its `pagination`; Backup Share pages incoming and outgoing together until both directions are done. Cube **List** in a node saved at version 1 keeps its old single-page behavior (see its row).
+
 ### Cube
 
 Cubes are scoped to a **Space**, so every Cube operation takes a **Space ID**.
@@ -194,7 +196,7 @@ Private links to one port of a Cube, so a person can open a web app running ther
 
 | Operation | Fields | Description | Endpoint |
 | --- | --- | --- | --- |
-| **List** | Space ID, Cube ID | A Cube's previews, newest first, at most 200. A read never shows the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews` |
+| **List** | Space ID, Cube ID; Return All or Limit | A Cube's previews, newest first, reading every page by default. A read never shows the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews` |
 | **Create** | Space ID, Cube ID, Port; Options: TTL (Seconds), Mode, Idempotency Key | Make a private link. **The link is in this response once and is never shown again: anyone who holds it can open the port until it expires (60 seconds to 7 days, default one hour) or is revoked, so treat it like a password and store it before the node finishes.** It works once **Get** reports `ready`. Ports 22, 2019, 2822, 2823, 2824, 2825 and 2826 are refused. | `POST /spaces/{spaceId}/cubes/{cubeId}/previews` |
 | **Get** | Space ID, Cube ID, Preview ID | One preview: hostname, port, status and expiry. Never the link. | `GET /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |
 | **Delete** | Space ID, Cube ID, Preview ID | Revoke a link. The answer can read `revoking` for a short while. | `DELETE /spaces/{spaceId}/cubes/{cubeId}/previews/{previewId}` |

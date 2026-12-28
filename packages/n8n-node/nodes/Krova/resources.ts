@@ -1,6 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { idempotencyKeyOption, JSON_VALUE } from './shared';
+import { idempotencyKeyOption, JSON_VALUE, listPagination } from './shared';
 
 const SPACE = '{{ encodeURIComponent($parameter["spaceId"]) }}';
 const CUBE = '{{ encodeURIComponent($parameter["cubeId"]) }}';
@@ -60,6 +60,7 @@ export const extraResourceProperties: INodeProperties[] = [
 							SPACE +
 							'/templates{{ (($parameter["templateOptions"] ?? {}).labelFilter ?? "").split(",").map(s => s.trim()).filter(s => s.length > 0).map((s, i) => (i === 0 ? "?" : "&") + "label=" + encodeURIComponent(s)).join("") }}',
 					},
+					operations: listPagination(),
 				},
 			},
 		],
@@ -145,9 +146,11 @@ export const extraResourceProperties: INodeProperties[] = [
 				name: 'List',
 				value: 'list',
 				action: 'List previews',
-				description: "List a Cube's preview links, newest first, at most 200. A read never shows the link.",
+				description:
+					"List a Cube's preview links, newest first (paginated: 10 a page by default, Return All reads every page). A read never shows the link.",
 				routing: {
 					request: { method: 'GET', url: '=/spaces/' + SPACE + '/cubes/' + CUBE + '/previews' },
+					operations: listPagination(),
 				},
 			},
 		],

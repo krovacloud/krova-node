@@ -82,14 +82,15 @@ test("backups.list and backups.get read the space's backups", async () => {
   const seen: string[] = [];
   handler = (req, res) => {
     seen.push(`${req.method} ${req.url}`);
-    if (req.url?.endsWith("/backups")) json(res, 200, { backups: [backup] });
+    const path = new URL(req.url ?? "", "http://x").pathname;
+    if (path.endsWith("/backups")) json(res, 200, { backups: [backup] });
     else json(res, 200, { backup });
   };
   const krova = client();
   assert.deepEqual(await krova.backups.list("space_src"), [backup]);
   assert.deepEqual(await krova.backups.get("space_src", "bk_1"), backup);
   assert.deepEqual(seen, [
-    "GET /api/v1/spaces/space_src/backups",
+    "GET /api/v1/spaces/space_src/backups?page=1&limit=100",
     "GET /api/v1/spaces/space_src/backups/bk_1",
   ]);
 });

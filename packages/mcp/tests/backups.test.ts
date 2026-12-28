@@ -137,13 +137,13 @@ describe("backup tools", () => {
 
   it("list, accept, decline and cancel hit their own paths", async () => {
     mock.handle((req, res) => {
-      if (req.url.endsWith("/backup-shares")) return json(res, 200, { incoming: [share], outgoing: [] });
-      if (req.url.endsWith("/accept"))
+      if (new URL(req.url, "http://x").pathname.endsWith("/backup-shares")) return json(res, 200, { incoming: [share], outgoing: [] });
+      if (new URL(req.url, "http://x").pathname.endsWith("/accept"))
         return json(res, 200, {
           share: { ...share, status: "accepted" },
           backup: { id: "bk_copy" },
         });
-      json(res, 200, { share: { ...share, status: req.url.endsWith("/decline") ? "declined" : "canceled" } });
+      json(res, 200, { share: { ...share, status: new URL(req.url, "http://x").pathname.endsWith("/decline") ? "declined" : "canceled" } });
     });
     for (const name of ["list_backup_shares", "accept_backup_share", "decline_backup_share", "cancel_backup_share"]) {
       const result = await runTool(findTool(name), client, { spaceId: "space_x", shareId: "bs_1" }, ctx);
@@ -152,7 +152,7 @@ describe("backup tools", () => {
     assert.deepEqual(
       mock.requests.map((r) => `${r.method} ${r.url}`),
       [
-        "GET /spaces/space_x/backup-shares",
+        "GET /spaces/space_x/backup-shares?page=1&limit=100",
         "POST /spaces/space_x/backup-shares/bs_1/accept",
         "POST /spaces/space_x/backup-shares/bs_1/decline",
         "POST /spaces/space_x/backup-shares/bs_1/cancel",
@@ -174,7 +174,7 @@ describe("backup tools", () => {
 
   it("list_backups and get_backup read the space's backups", async () => {
     mock.handle((req, res) =>
-      req.url.endsWith("/backups")
+      new URL(req.url, "http://x").pathname.endsWith("/backups")
         ? json(res, 200, { backups: [{ id: "bk_1" }] })
         : json(res, 200, { backup: { id: "bk_1" } }),
     );
@@ -182,7 +182,7 @@ describe("backup tools", () => {
     await runTool(findTool("get_backup"), client, { backupId: "bk_1" }, ctx);
     assert.deepEqual(
       mock.requests.map((r) => `${r.method} ${r.url}`),
-      ["GET /spaces/space_default/backups", "GET /spaces/space_default/backups/bk_1"],
+      ["GET /spaces/space_default/backups?page=1&limit=100", "GET /spaces/space_default/backups/bk_1"],
     );
   });
 });

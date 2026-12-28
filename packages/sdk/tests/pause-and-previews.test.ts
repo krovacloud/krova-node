@@ -97,7 +97,10 @@ test("previews.list GETs the previews of a Cube and unwraps the array", async ()
   const seen = record(200, { previews: [PREVIEW] });
   const previews = await client().previews.list("space_1", "cube_1");
   assert.equal(seen.method, "GET");
-  assert.equal(seen.url, "/api/v1/spaces/space_1/cubes/cube_1/previews");
+  const url = new URL(seen.url ?? "", "http://x");
+  assert.equal(url.pathname, "/api/v1/spaces/space_1/cubes/cube_1/previews");
+  assert.equal(url.searchParams.get("page"), "1");
+  assert.equal(url.searchParams.get("limit"), "100");
   assert.deepEqual(previews.map((p) => p.id), ["prev_1"]);
 });
 

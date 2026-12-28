@@ -1,4 +1,4 @@
-import type { IExecuteSingleFunctions, IHttpRequestOptions, INodeProperties } from 'n8n-workflow';
+import type { IExecuteSingleFunctions, IHttpRequestOptions, INodeProperties, INodePropertyRouting } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
@@ -95,6 +95,80 @@ export function labelsOption(description: string): INodeProperties {
 			},
 		},
 	};
+}
+
+/**
+ * n8n declarative pagination for a list response that carries a top-level
+ * `pagination` (`page`, `limit`, `total`, `totalPages`). The API returns 10
+ * items per page unless asked for more, so every list operation that used to
+ * rely on an unbounded answer asks for 100 a page and follows `totalPages`.
+ */
+export function listPagination(): NonNullable<INodePropertyRouting['operations']> {
+	return {
+		pagination: {
+			type: 'generic',
+			properties: {
+				continue:
+					'={{ ($response.body?.pagination?.page ?? 0) < ($response.body?.pagination?.totalPages ?? 0) }}',
+				request: {
+					qs: {
+						page: '={{ ($response.body?.pagination?.page ?? 0) + 1 }}',
+						limit: 100,
+					},
+				},
+			},
+		},
+	};
+}
+
+/**
+ * Backup Shares paginate incoming and outgoing independently under
+ * `pagination.incoming` and `pagination.outgoing`; both advance on the same
+ * `page`, so keep reading until each direction's `totalPages` is reached.
+ */
+export function backupSharesPagination(): NonNullable<INodePropertyRouting['operations']> {
+	return {
+		pagination: {
+			type: 'generic',
+			properties: {
+				continue:
+					'={{ ($response.body?.pagination?.incoming?.page ?? $response.body?.pagination?.outgoing?.page ?? 0) < Math.max($response.body?.pagination?.incoming?.totalPages ?? 0, $response.body?.pagination?.outgoing?.totalPages ?? 0) }}',
+				request: {
+					qs: {
+						page: '={{ ($response.body?.pagination?.incoming?.page ?? $response.body?.pagination?.outgoing?.page ?? 0) + 1 }}',
+						limit: 100,
+					},
+				},
+			},
+		},
+	};
+}
+
+/** Return All (on by default) and Limit fields for a resource's list operation. */
+export function listPagingProperties(resource: string): INodeProperties[] {
+	return [
+		{
+			displayName: 'Return All',
+			name: 'returnAll',
+			type: 'boolean',
+			default: true,
+			description: 'Whether to return all results or only up to a given limit',
+			displayOptions: { show: { resource: [resource], operation: ['list'] } },
+			routing: { send: { paginate: '={{ $value }}' } },
+		},
+		{
+			displayName: 'Limit',
+			name: 'limit',
+			type: 'number',
+			default: 50,
+			typeOptions: { minValue: 1, numberStepSize: 1 },
+			description: 'Max number of results to return',
+			displayOptions: {
+				show: { resource: [resource], operation: ['list'], returnAll: [false] },
+			},
+			routing: { send: { type: 'query', property: 'limit', value: '={{ Math.min($value, 100) }}' } },
+		},
+	];
 }
 
 /** `a, b` as `["a","b"]` (blank entries dropped). An empty text gives `[]`, which the API reads as "none". */

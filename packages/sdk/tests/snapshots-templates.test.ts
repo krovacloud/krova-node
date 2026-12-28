@@ -141,7 +141,10 @@ test("templates.list GETs the space's templates", async () => {
   const seen = record(200, { templates: [snapshot] });
   const got = await client().templates.list("space_1");
   assert.equal(seen.method, "GET");
-  assert.equal(seen.url, "/api/v1/spaces/space_1/templates");
+  const url = new URL(seen.url ?? "", "http://x");
+  assert.equal(url.pathname, "/api/v1/spaces/space_1/templates");
+  assert.equal(url.searchParams.get("page"), "1");
+  assert.equal(url.searchParams.get("limit"), "100");
   assert.deepEqual(got, [snapshot]);
 });
 
@@ -157,7 +160,10 @@ test("templates.list sends each label as its own label=key=value parameter", asy
 test("templates.list with no labels sends no filter", async () => {
   const seen = record(200, { templates: [] });
   await client().templates.list("space_1", { labels: {} });
-  assert.equal(seen.url, "/api/v1/spaces/space_1/templates");
+  const url = new URL(seen.url ?? "", "http://x");
+  assert.equal(url.pathname, "/api/v1/spaces/space_1/templates");
+  assert.deepEqual(url.searchParams.getAll("label"), []);
+  assert.equal(url.searchParams.get("limit"), "100");
 });
 
 test("snapshots.setTemplate can set labels with isTemplate in one PATCH", async () => {

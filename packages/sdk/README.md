@@ -251,6 +251,15 @@ import type { Cube } from "@krovacloud/sdk";
 // }
 ```
 
+### Paginated lists
+
+The API returns 10 items a page by default (at most 100) for backups, backup shares, templates, snapshots, domains, TCP mappings, webhooks and previews, the same as for Cubes. Every `list()` method on these helpers still resolves to the complete array: it asks for 100 a page and walks `pagination.totalPages`, sends filters (such as `templates` labels) on every page, and throws if a page fails rather than returning part of the list. Each helper also exposes `listPage(..., opts?: { page?, limit? })` returning ONE page with its `pagination` envelope and the API's own key (`{ backups, pagination }`, `{ templates, pagination }`, and so on). `backupShares.listPage` returns `{ incoming, outgoing, pagination: { incoming, outgoing } }`, since each direction is paginated independently; `backupShares.list()` walks both directions until the longer one ends.
+
+```ts
+const page2 = await krova.snapshots.listPage("space_123", "cube_123", { page: 2, limit: 50 });
+const everySnapshot = await krova.snapshots.list("space_123", "cube_123"); // all pages, plain array
+```
+
 ### Sandbox Pool and monthly Cubes
 
 A Cube is paid for in one of three ways, and `cube.billing` says which: `pool` is a Sandbox drawn from the space's Sandbox Pool (vCPU and GB of disk bought for the whole space, RAM fixed at 2 GB per vCPU, no price of its own), `monthly` is a Cube with a flat monthly price, and `legacy` is the per-second hourly Cube that only spaces already billing by the hour still have. A plan gives credit and features, never a pool. This is not the `sandbox` field, which means the Cube deletes itself.
@@ -382,7 +391,7 @@ const { preview, link } = await krova.previews.create(
 console.log(link); // shown once
 
 const ready = await krova.previews.get("space_123", "cube_123", preview.id); // status: creating, ready, revoking, revoked, expired or failed
-const all = await krova.previews.list("space_123", "cube_123");              // newest first, at most 200, never with a link
+const all = await krova.previews.list("space_123", "cube_123");              // newest first, every page, never with a link
 await krova.previews.delete("space_123", "cube_123", preview.id);            // revoke; the result can read "revoking" for a short while
 ```
 
@@ -468,7 +477,7 @@ const { backup: copy } = await krova.backupShares.accept("space_456", share.id);
 // The source can withdraw it before then: krova.backupShares.cancel("space_123", share.id)
 ```
 
-These calls need the **Backups** permissions on the key's member: View Backups to list and get, Manage Backups for everything else. Only the destination space's owner, or a member there with Manage Backups, can accept or decline. `accept` throws a `KrovaError` with status `422` when the destination cannot take the copy, with a `code`: `destination_unactivated`, `destination_unverified` (owner not verified), `destination_abuse_hold` (an open abuse notice), `destination_backups_not_included` (the plan keeps no backups), `destination_unfunded` (no card or credit) or `destination_pool_full` (the copy would not fit in the destination's Sandbox Pool disk).
+These calls need the **Backups** permissions on the key's member: View Backups to list and get, Manage Backups for everything else. Only the destination space's owner, or a member there with Manage Backups, can accept or decline. `accept` throws a `KrovaError` with status `422` when the destination cannot take the copy, with a `code`: `destination_unactivated`, `destination_unverified` (owner not verified), `destination_abuse_hold` (an open abuse notice), `destination_backups_not_included` (the plan keeps no backups) or `destination_unfunded` (no card or credit). A kept backup is billed per GB-month and is not counted against the Sandbox Pool disk.
 
 ### Webhooks
 

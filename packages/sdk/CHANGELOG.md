@@ -5,6 +5,19 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.10.1
+
+Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.10.
+
+### Added
+
+- `listPage(..., { page?, limit? })` on `backups`, `backupShares`, `templates`, `snapshots`, `domains`, `tcpMappings`, `webhooks` and `previews`, returning one page with its `pagination` envelope (the API now paginates those lists: default page 1, limit 10, max 100). `backupShares.listPage` returns each direction's pagination (`pagination.incoming` and `pagination.outgoing`). The page types are exported.
+
+### Changed
+
+- Every `list()` method on those helpers still resolves to the complete array: it requests 100 a page and walks `pagination.totalPages`, keeps filters such as `templates` labels on every page, deduplicates by id and throws on a failed page rather than returning part of the list. `backupShares.list()` walks both directions until the longer one ends. Before the API change, callers received the whole list in one response; none is truncated at the new default of 10.
+- The OpenAPI snapshot and generated types follow the deployed krova-cloud audit API: the pagination parameters and response field on the eight list endpoints, the 429 responses on public catalog routes and Cube cancel/undo-cancel, and the updated idempotency-key and backup/pool descriptions. `openapi-pending.json` is empty because the live API now serves the snapshot.
+
 ## 0.10.0
 
 ### Added
