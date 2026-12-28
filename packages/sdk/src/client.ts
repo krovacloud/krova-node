@@ -131,6 +131,35 @@ export interface BackupShareList {
   outgoing: BackupShare[];
 }
 
+/** One page of backup shares, with each direction's own pagination. */
+export type BackupSharePage = BackupShareList & {
+  pagination: {
+    incoming: Pagination;
+    outgoing: Pagination;
+  };
+};
+
+/** One page of backups. */
+export type BackupListPage = paths["/spaces/{spaceId}/backups"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of custom domains. */
+export type DomainListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/domains"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of previews. */
+export type PreviewListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of snapshots. */
+export type SnapshotListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/snapshots"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of templates. */
+export type TemplateListPage = paths["/spaces/{spaceId}/templates"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of TCP mappings. */
+export type TcpMappingListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings"]["get"]["responses"][200]["content"]["application/json"];
+
+/** One page of webhooks. */
+export type WebhookListPage = paths["/spaces/{spaceId}/webhooks"]["get"]["responses"][200]["content"]["application/json"];
+
 /** An accepted share, and the destination space's new copy. */
 export interface AcceptedBackupShare {
   share: BackupShare;
@@ -499,8 +528,46 @@ function checkExtend(
   return null;
 }
 
-// The most Cubes the API returns on one page; `cubes.listAll` asks for this many.
+// The most items the API returns on one page; `listAll` and every `list` asks for this many.
 const LIST_ALL_PAGE_SIZE = 100;
+
+// Query parameters for one page. Omitted values are not sent, so the server defaults apply.
+function pageParams(opts: { page?: number; limit?: number } | undefined): { page?: number; limit?: number } {
+  return {
+    ...(opts?.page !== undefined ? { page: opts.page } : {}),
+    ...(opts?.limit !== undefined ? { limit: opts.limit } : {}),
+  };
+}
+
+/**
+ * Walk every page of a list response, 100 at a time, and return one array.
+ * A response without `pagination.totalPages` is treated as the last page.
+ * An item seen on two pages (offset paging while the list changes) is kept once.
+ * A failed page throws, never returning a partial list.
+ */
+async function collectPages<
+  TItem extends { id?: string },
+  TPage extends { pagination?: Partial<Pagination> },
+>(
+  fetchPage: (page: number, limit: number) => Promise<TPage>,
+  itemsOf: (page: TPage) => TItem[],
+): Promise<TItem[]> {
+  const all: TItem[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; ; page++) {
+    const body = await fetchPage(page, LIST_ALL_PAGE_SIZE);
+    const items = itemsOf(body);
+    for (const item of items) {
+      if (typeof item.id === "string") {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+      }
+      all.push(item);
+    }
+    const totalPages: unknown = body.pagination?.totalPages;
+    if (items.length === 0 || typeof totalPages !== "number" || page >= totalPages) return all;
+  }
+}
 
 // One `label=key=value` term per pair, the shape the list endpoint's `label`
 // query parameter takes. openapi-fetch repeats the parameter for an array.
@@ -1662,14 +1729,45 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly domains = {
-    /** List the custom domains attached to a Cube. */
-    list: async (spaceId: string, cubeId: string): Promise<Domain[]> => {
+    /**
+     * Every custom domain attached to a Cube, across all pages. Returns a plain array.
+     *
+     * It asks for 100 domains a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.domains.listPage} for one page and
+     * its pagination.
+     */
+    list: async (spaceId: string, cubeId: string): Promise<Domain[]> =>
+      collectPages(
+        (page, limit) => this.domains.listPage(spaceId, cubeId, { page, limit }),
+        (body) => body.domains,
+      ),
+
+    /**
+     * List ONE page of the custom domains attached to a Cube, with pagination
+     * metadata. The API returns 10 per page unless `limit` says otherwise (1 to
+     * 100); pass `page` (from 1) to read another page, or use
+     * {@link KrovaClient.domains.list} to get them all.
+     */
+    listPage: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<DomainListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET(
         "/spaces/{spaceId}/cubes/{cubeId}/domains",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(Object.keys(query).length > 0 ? { query } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.domains ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List domains response was empty." });
+      return { ...data, domains: data.domains ?? [] };
     },
 
     /**
@@ -1769,14 +1867,45 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly previews = {
-    /** List a Cube's preview links, newest first, at most 200. A read cannot show a link. */
-    list: async (spaceId: string, cubeId: string): Promise<Preview[]> => {
+    /**
+     * Every preview link of a Cube, newest first, across all pages. Returns a
+     * plain array. A read cannot show a link.
+     *
+     * It asks for 100 previews a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.previews.listPage} for one page and
+     * its pagination.
+     */
+    list: async (spaceId: string, cubeId: string): Promise<Preview[]> =>
+      collectPages(
+        (page, limit) => this.previews.listPage(spaceId, cubeId, { page, limit }),
+        (body) => body.previews,
+      ),
+
+    /**
+     * List ONE page of a Cube's preview links, newest first, with pagination
+     * metadata. The API returns 10 per page unless `limit` says otherwise (1 to
+     * 100). A read cannot show a link.
+     */
+    listPage: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<PreviewListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET(
         "/spaces/{spaceId}/cubes/{cubeId}/previews",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(Object.keys(query).length > 0 ? { query } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.previews ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List previews response was empty." });
+      return { ...data, previews: data.previews ?? [] };
     },
 
     /**
@@ -1853,14 +1982,43 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly snapshots = {
-    /** List a Cube's snapshots. */
-    list: async (spaceId: string, cubeId: string): Promise<Snapshot[]> => {
+    /**
+     * Every snapshot of a Cube, across all pages. Returns a plain array.
+     *
+     * It asks for 100 snapshots a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.snapshots.listPage} for one page and
+     * its pagination.
+     */
+    list: async (spaceId: string, cubeId: string): Promise<Snapshot[]> =>
+      collectPages(
+        (page, limit) => this.snapshots.listPage(spaceId, cubeId, { page, limit }),
+        (body) => body.snapshots,
+      ),
+
+    /**
+     * List ONE page of a Cube's snapshots, with pagination metadata. The API
+     * returns 10 per page unless `limit` says otherwise (1 to 100).
+     */
+    listPage: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<SnapshotListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET(
         "/spaces/{spaceId}/cubes/{cubeId}/snapshots",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(Object.keys(query).length > 0 ? { query } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.snapshots ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List snapshots response was empty." });
+      return { ...data, snapshots: data.snapshots ?? [] };
     },
 
     /**
@@ -1950,29 +2108,60 @@ export class KrovaClient {
 
   readonly templates: {
     list(spaceId: string, opts?: { labels?: Record<string, string> }): Promise<Snapshot[]>;
+    listPage(
+      spaceId: string,
+      opts?: { labels?: Record<string, string>; page?: number; limit?: number },
+    ): Promise<TemplateListPage>;
     delete: DeleteTemplate;
   } = {
     /**
-     * List the Space's templates. A template is tied to the Cube it was made
-     * from and is deleted with it, so each one has a `sourceCubeId`. Use
-     * {@link KrovaClient.snapshots.setTemplate} to make one.
+     * Every template of a Space, across all pages. Returns a plain array.
+     *
+     * A template is tied to the Cube it was made from and is deleted with it, so
+     * each one has a `sourceCubeId`. Use {@link KrovaClient.snapshots.setTemplate}
+     * to make one. It asks for 100 templates a page and stops at the response's
+     * `pagination.totalPages`; if a page fails the call throws and never returns a
+     * partial list.
      *
      * Pass `labels` to filter: a template is returned only if it carries every
      * pair, exactly (AND, at most 10 pairs, each sent as its own
-     * `label=key=value` parameter). The server answers `400` for a malformed
-     * filter and `503` while it is still applying the update that adds snapshot
-     * labels; it never returns an unfiltered list in either case. A server that
-     * does not have snapshot labels yet ignores the filter and returns every
-     * template, without a `labels` field on each: check `labels` on what comes
-     * back before trusting a match.
+     * `label=key=value` parameter on every page). The server answers `400` for a
+     * malformed filter and `503` while it is still applying the update that adds
+     * snapshot labels; it never returns an unfiltered list in either case. A
+     * server that does not have snapshot labels yet ignores the filter and
+     * returns every template, without a `labels` field on each: check `labels` on
+     * what comes back before trusting a match. Use
+     * {@link KrovaClient.templates.listPage} for one page and its pagination.
      */
-    list: async (spaceId: string, opts?: { labels?: Record<string, string> }): Promise<Snapshot[]> => {
+    list: async (spaceId: string, opts?: { labels?: Record<string, string> }): Promise<Snapshot[]> =>
+      collectPages(
+        (page, limit) =>
+          this.templates.listPage(spaceId, {
+            ...(opts?.labels ? { labels: opts.labels } : {}),
+            page,
+            limit,
+          }),
+        (body) => body.templates,
+      ),
+
+    /**
+     * List ONE page of the Space's templates, with pagination metadata. The API
+     * returns 10 per page unless `limit` says otherwise (1 to 100). `labels`
+     * filters as in {@link KrovaClient.templates.list}.
+     */
+    listPage: async (
+      spaceId: string,
+      opts?: { labels?: Record<string, string>; page?: number; limit?: number },
+    ): Promise<TemplateListPage> => {
       const label = labelTerms(opts?.labels);
+      const query = { ...(label.length > 0 ? { label } : {}), ...pageParams(opts) };
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/templates", {
-        params: { path: { spaceId }, ...(label.length > 0 ? { query: { label } } : {}) },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.templates ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List templates response was empty." });
+      return { ...data, templates: data.templates ?? [] };
     },
 
     /**
@@ -2014,14 +2203,43 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly tcpMappings = {
-    /** List a Cube's TCP port mappings. */
-    list: async (spaceId: string, cubeId: string): Promise<TcpMapping[]> => {
+    /**
+     * Every TCP port mapping of a Cube, across all pages. Returns a plain array.
+     *
+     * It asks for 100 mappings a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.tcpMappings.listPage} for one page
+     * and its pagination.
+     */
+    list: async (spaceId: string, cubeId: string): Promise<TcpMapping[]> =>
+      collectPages(
+        (page, limit) => this.tcpMappings.listPage(spaceId, cubeId, { page, limit }),
+        (body) => body.tcpMappings,
+      ),
+
+    /**
+     * List ONE page of a Cube's TCP port mappings, with pagination metadata. The
+     * API returns 10 per page unless `limit` says otherwise (1 to 100).
+     */
+    listPage: async (
+      spaceId: string,
+      cubeId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<TcpMappingListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET(
         "/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings",
-        { params: { path: { spaceId, cubeId } } },
+        {
+          params: {
+            path: { spaceId, cubeId },
+            ...(Object.keys(query).length > 0 ? { query } : {}),
+          },
+        },
       );
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.tcpMappings ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List TCP mappings response was empty." });
+      return { ...data, tcpMappings: data.tcpMappings ?? [] };
     },
 
     /**
@@ -2151,13 +2369,38 @@ export class KrovaClient {
   // member holds only Cube permissions gets a 403 here.
 
   readonly backups = {
-    /** List the space's backups, newest first, including copies shared into it. */
-    list: async (spaceId: string): Promise<Backup[]> => {
+    /**
+     * Every backup of the space, newest first, including copies shared into it.
+     * Returns a plain array.
+     *
+     * It asks for 100 backups a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.backups.listPage} for one page and
+     * its pagination.
+     */
+    list: async (spaceId: string): Promise<Backup[]> =>
+      collectPages(
+        (page, limit) => this.backups.listPage(spaceId, { page, limit }),
+        (body) => body.backups,
+      ),
+
+    /**
+     * List ONE page of the space's backups, newest first, with pagination
+     * metadata. The API returns 10 per page unless `limit` says otherwise (1 to
+     * 100).
+     */
+    listPage: async (
+      spaceId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<BackupListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/backups", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.backups ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List backups response was empty." });
+      return { ...data, backups: data.backups ?? [] };
     },
 
     /** Get one backup. */
@@ -2224,13 +2467,70 @@ export class KrovaClient {
   };
 
   readonly backupShares = {
-    /** Pending, unexpired shares into (`incoming`) and out of (`outgoing`) a space. */
+    /**
+     * Every pending, unexpired share into (`incoming`) and out of (`outgoing`) a
+     * space, across all pages. Returns plain arrays.
+     *
+     * Both directions advance on the same `page`/`limit` request, and the walk
+     * continues until BOTH directions reach their own last page. It asks for 100
+     * shares a page, deduplicates by id if offset paging shows one twice, and
+     * throws if a page fails rather than returning a partial list. Use
+     * {@link KrovaClient.backupShares.listPage} for one page and each direction's
+     * pagination.
+     */
     list: async (spaceId: string): Promise<BackupShareList> => {
+      const incoming: BackupShare[] = [];
+      const outgoing: BackupShare[] = [];
+      const seenIncoming = new Set<string>();
+      const seenOutgoing = new Set<string>();
+      const add = (items: BackupShare[], target: BackupShare[], seen: Set<string>) => {
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          target.push(item);
+        }
+      };
+      for (let page = 1; ; page++) {
+        const body = await this.backupShares.listPage(spaceId, { page, limit: LIST_ALL_PAGE_SIZE });
+        add(body.incoming, incoming, seenIncoming);
+        add(body.outgoing, outgoing, seenOutgoing);
+        const pagination = body.pagination;
+        const pages = [pagination?.incoming?.totalPages, pagination?.outgoing?.totalPages].filter(
+          (n): n is number => typeof n === "number",
+        );
+        const lastPage = pages.length > 0 ? Math.max(...pages) : undefined;
+        if (
+          (body.incoming.length === 0 && body.outgoing.length === 0) ||
+          lastPage === undefined ||
+          page >= lastPage
+        ) {
+          return { incoming, outgoing };
+        }
+      }
+    },
+
+    /**
+     * List ONE page of pending, unexpired shares into (`incoming`) and out of
+     * (`outgoing`) a space, with each direction's own pagination. The API returns
+     * 10 of each per page unless `limit` says otherwise (1 to 100); both
+     * directions advance on the same `page`.
+     */
+    listPage: async (
+      spaceId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<BackupSharePage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/backup-shares", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return { incoming: data?.incoming ?? [], outgoing: data?.outgoing ?? [] };
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List backup shares response was empty." });
+      return {
+        incoming: data.incoming ?? [],
+        outgoing: data.outgoing ?? [],
+        pagination: data.pagination,
+      };
     },
 
     /**
@@ -2241,8 +2541,8 @@ export class KrovaClient {
      * owner, or of a member holding `backup.manage`, may accept. A space that
      * cannot take the copy is refused with a 422 and a `code`: `destination_unactivated`,
      * `destination_unverified`, `destination_abuse_hold`, `destination_backups_not_included`,
-     * `destination_unfunded` (no card or credit) or `destination_pool_full` (the copy would
-     * not fit in the space's Sandbox Pool disk).
+     * or `destination_unfunded` (no card or credit). A kept backup is billed per
+     * GB-month and is not counted against the Sandbox Pool disk.
      */
     accept: async (spaceId: string, shareId: string): Promise<AcceptedBackupShare> => {
       const { data, error, response } = await this.raw.POST(
@@ -2297,13 +2597,36 @@ export class KrovaClient {
   // ---------------------------------------------------------------------------
 
   readonly webhooks = {
-    /** List webhook endpoints in a Space. */
-    list: async (spaceId: string): Promise<Webhook[]> => {
+    /**
+     * Every webhook endpoint in a Space, across all pages. Returns a plain array.
+     *
+     * It asks for 100 webhooks a page and stops at the response's
+     * `pagination.totalPages`. If a page fails the call throws; it never returns
+     * a partial list. Use {@link KrovaClient.webhooks.listPage} for one page and
+     * its pagination.
+     */
+    list: async (spaceId: string): Promise<Webhook[]> =>
+      collectPages(
+        (page, limit) => this.webhooks.listPage(spaceId, { page, limit }),
+        (body) => body.webhooks,
+      ),
+
+    /**
+     * List ONE page of webhook endpoints in a Space, with pagination metadata.
+     * The API returns 10 per page unless `limit` says otherwise (1 to 100).
+     */
+    listPage: async (
+      spaceId: string,
+      opts?: { page?: number; limit?: number },
+    ): Promise<WebhookListPage> => {
+      const query = pageParams(opts);
       const { data, error, response } = await this.raw.GET("/spaces/{spaceId}/webhooks", {
-        params: { path: { spaceId } },
+        params: { path: { spaceId }, ...(Object.keys(query).length > 0 ? { query } : {}) },
       });
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
-      return data?.webhooks ?? [];
+      if (data === undefined)
+        throw krovaErrorFrom(response, { error: "List webhooks response was empty." });
+      return { ...data, webhooks: data.webhooks ?? [] };
     },
 
     /** Get a single webhook endpoint by id. Does NOT include the signing secret. */

@@ -456,7 +456,10 @@ test("cubes.ssh returns a Cube's SSH connection info", async () => {
 test("domains.list unwraps { domains }; create returns the domain AND its records", async () => {
   handler = (req, res) => {
     if (req.method === "GET") {
-      assert.equal(req.url, "/api/v1/spaces/s1/cubes/c1/domains");
+      const url = new URL(req.url ?? "", "http://x");
+      assert.equal(url.pathname, "/api/v1/spaces/s1/cubes/c1/domains");
+      assert.equal(url.searchParams.get("page"), "1");
+      assert.equal(url.searchParams.get("limit"), "100");
       json(res, 200, { domains: [{ id: "dom_1", domain: "app.example.com" }] });
     } else {
       assert.equal(req.url, "/api/v1/spaces/s1/cubes/c1/domains");

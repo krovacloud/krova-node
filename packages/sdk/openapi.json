@@ -1308,7 +1308,7 @@
             "type": "integer"
           },
           "used": {
-            "description": "What the space's Sandboxes hold now: the vCPU and RAM of running Cubes, and the disk of every alive Cube (a stopped Cube still holds its disk) plus the disk of kept backups.",
+            "description": "What the space's Sandboxes hold now: the vCPU and RAM of running Cubes, and the disk of every alive Cube (a stopped Cube still holds its disk). Kept backups are not counted in the disk and are billed separately per GB-month.",
             "properties": {
               "diskGb": {
                 "type": "integer"
@@ -2331,6 +2331,7 @@
     },
     "/images": {
       "get": {
+        "description": "Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.",
         "responses": {
           "200": {
             "content": {
@@ -2352,6 +2353,9 @@
               }
             },
             "description": "Image list"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [],
@@ -2363,6 +2367,7 @@
     },
     "/pricing": {
       "get": {
+        "description": "Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.",
         "responses": {
           "200": {
             "content": {
@@ -2650,6 +2655,9 @@
               }
             },
             "description": "Pricing data"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [],
@@ -2661,6 +2669,7 @@
     },
     "/regions": {
       "get": {
+        "description": "Public, unauthenticated. Rate-limited per client IP (60 a minute); 429 carries Retry-After.",
         "responses": {
           "200": {
             "content": {
@@ -2682,6 +2691,9 @@
               }
             },
             "description": "Region list"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [],
@@ -2723,6 +2735,7 @@
     },
     "/spaces/{spaceId}/backup-shares": {
       "get": {
+        "description": "Each list is paginated independently with the same `page`/`limit` (default 10, max 100); `pagination.incoming` and `pagination.outgoing` carry each side's bounds and totals.",
         "parameters": [
           {
             "in": "path",
@@ -2730,6 +2743,29 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -2750,11 +2786,27 @@
                         "$ref": "#/components/schemas/BackupShare"
                       },
                       "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "incoming": {
+                          "$ref": "#/components/schemas/Pagination"
+                        },
+                        "outgoing": {
+                          "$ref": "#/components/schemas/Pagination"
+                        }
+                      },
+                      "required": [
+                        "incoming",
+                        "outgoing"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
                     "incoming",
-                    "outgoing"
+                    "outgoing",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -2774,7 +2826,7 @@
     },
     "/spaces/{spaceId}/backup-shares/{shareId}/accept": {
       "post": {
-        "description": "Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, no credit, or, for a space with a Sandbox Pool, `code: \"destination_pool_full\"`: the copy would not fit in the pool's disk, so free disk or raise the pool first). A kept backup counts against the pool's disk.",
+        "description": "Requires an API key of this space's owner, or of a member with `backup.manage`. Creates this space's own copy of the backup, billed for storage from now. Refused with 422 when the space cannot take it (no card, unverified owner, open abuse notice, or no credit). A kept backup is billed per GB-month and is not counted against the Sandbox Pool disk.",
         "parameters": [
           {
             "in": "path",
@@ -2830,7 +2882,7 @@
                 }
               }
             },
-            "description": "This space cannot take the copy right now. Match on `code`: destination_unactivated, destination_unverified, destination_abuse_hold, destination_backups_not_included, destination_unfunded, or destination_pool_full (the copy would not fit in the space's Sandbox Pool disk)."
+            "description": "This space cannot take the copy right now. Match on `code`: destination_unactivated, destination_unverified, destination_abuse_hold, destination_backups_not_included, or destination_unfunded."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -2956,7 +3008,7 @@
     },
     "/spaces/{spaceId}/backups": {
       "get": {
-        "description": "A key of a member limited to some Cubes gets only those Cubes' backups (deleted Cubes included, copies shared in from another space excluded), and 404 for any other backup on the get, download and share operations.",
+        "description": "Paginated (`page`/`limit`, default 10, max 100). A key of a member limited to some Cubes gets only those Cubes' backups (deleted Cubes included, copies shared in from another space excluded), and 404 for any other backup on the get, download and share operations.",
         "parameters": [
           {
             "in": "path",
@@ -2964,6 +3016,29 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -2978,10 +3053,14 @@
                         "$ref": "#/components/schemas/Backup"
                       },
                       "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   },
                   "required": [
-                    "backups"
+                    "backups",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -3141,7 +3220,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -3236,7 +3315,7 @@
             }
           },
           {
-            "description": "Cubes per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -3333,7 +3412,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -3777,10 +3856,10 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "The upload has already finished, so the import can no longer be canceled"
+            "description": "The upload has already finished (or is finalizing within the cancel lease), so the import can no longer be canceled"
           }
         },
-        "summary": "Cancel an import whose upload is still in progress",
+        "summary": "Cancel an import whose upload is still in progress (or a stale finalizing attempt)",
         "tags": [
           "Imports"
         ]
@@ -3993,7 +4072,7 @@
             "description": "Plan limit exceeded, or a billing/credit refusal (also answered 409 or 422; a refusal sent to a key whose member lacks `billing.view` carries no amounts)"
           },
           "409": {
-            "description": "The import is not waiting for its upload"
+            "description": "The import is not waiting for its upload or provisioning"
           },
           "429": {
             "description": "The create rate limit was reached. It limits how many Cubes a Space can create per minute and per month to stop abuse, and deleted Cubes count. `Retry-After` gives the seconds until you can create again.",
@@ -4007,7 +4086,7 @@
             }
           },
           "502": {
-            "description": "Storage could not finish the upload"
+            "description": "Storage could not finish the upload (the response carries a generic customer-safe message)"
           },
           "503": {
             "description": "Storage backend unavailable"
@@ -4040,7 +4119,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -4350,7 +4429,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -4427,6 +4506,9 @@
           },
           "422": {
             "description": "Only a monthly Cube can be canceled (`code: \"not_monthly\"`), or the plan keeps no backups of deleted Cubes (`code: \"backup_not_available\"`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         },
         "summary": "Cancel a monthly Cube at the end of its month",
@@ -4456,7 +4538,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -4564,7 +4646,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -4668,7 +4750,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -4772,6 +4854,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -4785,10 +4890,14 @@
                         "$ref": "#/components/schemas/Domain"
                       },
                       "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   },
                   "required": [
-                    "domains"
+                    "domains",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -4822,7 +4931,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -5580,7 +5689,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -5707,7 +5816,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -5792,7 +5901,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -5904,7 +6013,7 @@
     },
     "/spaces/{spaceId}/cubes/{cubeId}/previews": {
       "get": {
-        "description": "Newest first, at most 200. A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.",
+        "description": "Newest first, paginated (`page`/`limit`, default 10, max 100). A read shows each preview's hostname and state; it cannot show the link, because only the SHA-256 of the token is stored.",
         "parameters": [
           {
             "in": "path",
@@ -5921,6 +6030,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -5929,6 +6061,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    },
                     "previews": {
                       "items": {
                         "$ref": "#/components/schemas/Preview"
@@ -5937,7 +6072,8 @@
                     }
                   },
                   "required": [
-                    "previews"
+                    "previews",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -5974,7 +6110,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6217,7 +6353,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6344,7 +6480,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6597,7 +6733,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6681,7 +6817,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6800,7 +6936,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -6882,6 +7018,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -6890,6 +7049,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    },
                     "snapshots": {
                       "items": {
                         "$ref": "#/components/schemas/Snapshot"
@@ -6898,7 +7060,8 @@
                     }
                   },
                   "required": [
-                    "snapshots"
+                    "snapshots",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -6931,7 +7094,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -7328,6 +7491,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -7336,6 +7522,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    },
                     "tcpMappings": {
                       "items": {
                         "$ref": "#/components/schemas/TcpMapping"
@@ -7344,7 +7533,8 @@
                     }
                   },
                   "required": [
-                    "tcpMappings"
+                    "tcpMappings",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -7377,7 +7567,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -7552,7 +7742,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -7605,6 +7795,9 @@
           },
           "422": {
             "description": "Only a monthly Cube has a cancel to undo (`code: \"not_monthly\"`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         },
         "summary": "Undo a scheduled cancel of a monthly Cube",
@@ -7634,7 +7827,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -7878,7 +8071,7 @@
         ]
       },
       "put": {
-        "description": "Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `requestId` makes an increase idempotent: the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. A refusal sent to a key whose member lacks `billing.view` carries no amounts. Needs the `billing.manage` and `billing.view` permissions, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
+        "description": "Buys the first pool, or resizes it, by vCPU and GB of disk. The first purchase starts the pool's one anniversary and is charged in full. An increase is charged at once for the difference prorated to the day and takes effect immediately. A decrease takes effect at the end of the period and is refused while the space uses more than the new size. Sending 0 and 0 cancels the pool at the end of the period; nothing is deleted. `Idempotency-Key` deduplicates the request itself (the documented replay and 422 reuse rules); `requestId` remains the charge ledger key so the same id never charges twice. The charge draws on the plan credit first, then the balance, then the saved card for any shortfall. A refusal sent to a key whose member lacks `billing.view` carries no amounts. Needs the `billing.manage` and `billing.view` permissions, and writes an audit-log entry. A key limited to one Cube is refused with 403 `forbidden_cube_scoped_key`.",
         "parameters": [
           {
             "in": "path",
@@ -7889,7 +8082,7 @@
             }
           },
           {
-            "description": "Optional unique key (max 255 chars). Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs.",
+            "description": "Optional unique key (1-255 chars after trimming). A blank or over-long key is refused with 400 and code `invalid_idempotency_key`, and nothing runs. Replays return the original response and add header Idempotency-Replayed: true. Scoped per space; expires after 24h. A key belongs to the first request that used it (method, path, caller and body): sending it for anything else is refused with 422 and code `idempotency_key_reused`, and nothing runs. A request body that fails validation is refused with 400 before the key is claimed, so a corrected retry under the same key runs.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -8181,7 +8374,7 @@
                 }
               }
             },
-            "description": "The change is refused. pool_in_use: a decrease while the space's Sandboxes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
+            "description": "The change is refused. pool_in_use: a decrease while the space's Sandboxes use more than the new size (nothing is stopped for you, and `over` and `cubes` beside `code` list the Sandboxes to delete or stop; kept backups are never counted against the pool disk, and `backupDiskGb` beside `code` is informational only). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
           },
           "422": {
             "content": {
@@ -8206,7 +8399,7 @@
                 }
               }
             },
-            "description": "The size is not valid (`invalid_size`): whole vCPU and GB within the bounds in GET /pricing, or 0 and 0 to cancel."
+            "description": "The size is not valid (`invalid_size`): whole vCPU and GB within the bounds in GET /pricing, or 0 and 0 to cancel; or the Idempotency-Key was already used for a different request (`idempotency_key_reused`)."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -8694,7 +8887,7 @@
                 }
               }
             },
-            "description": "The change is refused. pool_in_use: a decrease while the space's Sandboxes and kept backups use more than the new size (nothing is stopped for you, and `over`, `cubes` and `backupDiskGb` beside `code` list what to stop or delete). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
+            "description": "The change is refused. pool_in_use: a decrease while the space's Sandboxes use more than the new size (nothing is stopped for you, and `over` and `cubes` beside `code` list the Sandboxes to delete or stop; kept backups are never counted against the pool disk, and `backupDiskGb` beside `code` is informational only). capacity_full: the fleet has no room to sell a pool this size. no_plan: the space has no paid plan. already_processing and changed_during_charge: another change to this pool is in flight, retry once it settles. period_ended: the pool's paid period has ended and is waiting to renew, so an increase is refused until the renewal runs; wait for it, then change the size; a pool whose renewal payment failed does not renew until it is paid, so add credit or update the card to pay it first (the message says which). A decrease or a cancel is still accepted. Match on `code`."
           },
           "422": {
             "content": {
@@ -8730,7 +8923,7 @@
     },
     "/spaces/{spaceId}/pool/usage": {
       "get": {
-        "description": "Used against bought for vCPU, RAM and disk (kept backups and the saved memory of paused Sandboxes count against the disk), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.",
+        "description": "Used against bought for vCPU, RAM and disk (disk is the reserved disk of alive Sandboxes, including stopped Sandboxes and the saved memory of paused Sandboxes; kept backups are NOT counted in the disk and are billed separately per GB-month, with `backupDiskGb` informational only), the running and alive Sandbox counts, the stopped or paused Sandboxes against the limit a customer-requested stop is refused at, and the largest single Sandbox the pool allows. Needs `billing.view`.",
         "parameters": [
           {
             "in": "path",
@@ -8755,7 +8948,7 @@
                       "type": "integer"
                     },
                     "backupDiskGb": {
-                      "example": 10,
+                      "example": 0,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -8941,7 +9134,7 @@
     },
     "/spaces/{spaceId}/templates": {
       "get": {
-        "description": "The space's templates, newest first, as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.",
+        "description": "The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.",
         "parameters": [
           {
             "in": "path",
@@ -8949,6 +9142,29 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -8972,6 +9188,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    },
                     "templates": {
                       "items": {
                         "$ref": "#/components/schemas/Snapshot"
@@ -8980,7 +9199,8 @@
                     }
                   },
                   "required": [
-                    "templates"
+                    "templates",
+                    "pagination"
                   ],
                   "type": "object"
                 }
@@ -9029,6 +9249,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Page number, starting at 1. A value below 1 or that is not a number is treated as 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -9037,6 +9280,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    },
                     "webhooks": {
                       "items": {
                         "$ref": "#/components/schemas/Webhook"
@@ -9045,7 +9291,8 @@
                     }
                   },
                   "required": [
-                    "webhooks"
+                    "webhooks",
+                    "pagination"
                   ],
                   "type": "object"
                 }
