@@ -5,6 +5,14 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.11.0
+
+### Added
+
+- App-platform client: `client.appPlatform` (plus `client.apps`, `client.deployments` and `client.projects` shortcuts) covers the `/api/v1/spaces/{spaceId}` app-platform routes. Resource groups: `apps` (list/get/create/update/delete/start/stop/restart/rollback/usage), `deployments` (list/listForApp/create/get/cancel/logs), `env` (list/write/set/unset/import), `domains` (list/add/delete/verify), `databases` (credentials/rotatePassword/external access/links), `backups`, `backupPolicies`, `backupDestinations`, `templates` (catalogue/get/deploy/run/retryRun), `previews`, `schedules`, `usage`, `capacity`, `spendCap`, `usageScaling`, `accessTokens` and `files`. Cursor lists expose `listPage` plus an all-pages `list`, and writes accept `idempotencyKey`.
+- Exported types for those resources (`App`, `AppSummary`, `Deployment`, `AppUsage`, `Project`, `AppBackup`, `AppTemplateDetail`, `AppPreview`, `AppSchedule`, `CubeCapacity`, `SpendCapState` and the rest).
+- The app-platform routes are not in the deployed OpenAPI snapshot yet, so the helpers use their own typed transport with the same auth, error mapping and retry policy.
+
 ## 0.10.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.10.

@@ -5,6 +5,7 @@ import {
   krovaErrorFrom,
   terminationProtectedFrom,
 } from "./error.js";
+import { AppPlatform } from "./app-platform.js";
 import type { components, paths } from "./generated/types.js";
 import { CubeGuest } from "./guest.js";
 import { idempotencyParams } from "./idempotency.js";
@@ -675,6 +676,21 @@ export class KrovaClient {
   /** The resolved base URL in use. */
   readonly baseUrl: string;
 
+  /**
+   * App-platform resources (apps, deployments, projects, env, domains,
+   * databases, backups, templates, previews, schedules, capacity, spend cap).
+   * The routes are `/api/v1/spaces/{spaceId}/...` and apply in a Space whose
+   * productMode is `"app_platform"`.
+   */
+  readonly appPlatform: AppPlatform;
+
+  /** Shortcut for `appPlatform.apps`. */
+  readonly apps: AppPlatform["apps"];
+  /** Shortcut for `appPlatform.deployments`. */
+  readonly deployments: AppPlatform["deployments"];
+  /** Shortcut for `appPlatform.projects`. */
+  readonly projects: AppPlatform["projects"];
+
   readonly #fetch: typeof fetch;
   readonly #allowInsecure: boolean;
 
@@ -706,6 +722,16 @@ export class KrovaClient {
     if (maxRetries > 0) {
       this.raw.use(retryMiddleware(maxRetries, doFetch));
     }
+    this.appPlatform = new AppPlatform({
+      baseUrl: this.baseUrl,
+      apiKey: options.apiKey,
+      authScheme: options.authScheme ?? "x-api-key",
+      fetch: doFetch,
+      maxRetries,
+    });
+    this.apps = this.appPlatform.apps;
+    this.deployments = this.appPlatform.deployments;
+    this.projects = this.appPlatform.projects;
   }
 
   /**

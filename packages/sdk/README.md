@@ -10,7 +10,7 @@ The official TypeScript SDK for the [Krova Cloud](https://krova.cloud) API — a
 ## Highlights
 
 - **Fully typed** — request bodies, responses, and path params are generated from the Krova Cloud OpenAPI spec via [`openapi-typescript`](https://github.com/openapi-ts/openapi-typescript) + [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch).
-- **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
+- **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks`, `catalog` and the app-platform `client.appPlatform` (`apps`, `deployments`, `env`, `domains`, `databases`, `backups`, `templates`, `previews`, `usage`, `capacity`, `spendCap`, `usageScaling`, `schedules`, `accessTokens`, `files`) unwrap the response body and throw a typed `KrovaError` on failure.
 - **Full escape hatch** — `client.raw` exposes the underlying typed client for every operation in the bundled OpenAPI spec (Domains, TCP mappings, Snapshots, Backups, Imports, Webhooks, and more).
 - **Zero-config resilience** — automatic retries on `429` / `503`, honoring `Retry-After`.
 - **ESM + CJS** — ships both, with bundled `.d.ts` declarations. Runtime dependencies: `openapi-fetch`, `ssh2` (the SSH entry), and `ajv` and `yaml` (the sandbox entry).
@@ -313,6 +313,41 @@ const regions = await krova.catalog.regions(); // regions with available capacit
 const images = await krova.catalog.images();   // available OS images
 const pricing = await krova.catalog.pricing(); // the paid plans, pool (Sandbox Pool rates, bounds and menu), cubeSizes (the five monthly sizes), and the hourly rates + volume tiers of legacy Cubes
 ```
+
+### App platform (`client.appPlatform`)
+
+Spaces with `productMode: "app_platform"` expose apps, deployments, projects and the workspace Cube under `/spaces/{spaceId}`. `client.appPlatform` (plus the `client.apps`, `client.deployments` and `client.projects` shortcuts) wraps those routes with the same error and retry behavior as the rest of the SDK.
+
+```ts
+const space = await krova.getSpace();
+const apps = await krova.apps.list(space.id);          // walks nextCursor; listPage returns one page
+const app = await krova.apps.create(space.id, {
+  name: "web",
+  source: { type: "image", image: "nginx:1.27" },
+});
+await krova.appPlatform.env.write(space.id, app.id, { set: { NODE_ENV: "production" } });
+const queued = await krova.deployments.create(space.id, app.id, { message: "first deploy" });
+const deployment = await krova.deployments.get(space.id, queued.deploymentId);
+const logs = await krova.deployments.logs(space.id, queued.deploymentId, { limit: 100 });
+
+// Projects group apps and databases.
+const project = await krova.projects.create(space.id, { name: "Shop" });
+await krova.projects.apps(space.id, project.id);
+
+// Workspace Cube controls: read-only capacity, spend cap and the usage-based scaling switch.
+const capacity = await krova.appPlatform.capacity.get(space.id);
+const cap = await krova.appPlatform.spendCap.get(space.id);
+await krova.appPlatform.usageScaling.set(space.id, { enabled: true, spendCapUsd: 25 });
+```
+
+- `apps`: `list/listPage/create/get/update/delete/start/stop/restart/rollback/usage`. `delete` takes the app name as the typed confirmation; `stop` and `rollback` require `{ confirm: true }`.
+- `deployments`: `list/listPage/listForApp/listForAppPage/create/get/cancel/logs`.
+- `env`: `list/write/set/unset/import` (merge-only; values are never returned by reads).
+- `domains`: `list/listPage/add/delete/verify`. `databases`: `credentials/rotatePassword/enableExternalAccess/disableExternalAccess/listLinks/listLinksPage/link/unlink` (documented credentials, password rotation and external access are session/OAuth only and are refused for API keys).
+- `backups`, `backupPolicies`, `backupDestinations`: app backups (create/get/list/delete/restore), retention policies and destination listing/management. `templates`: catalogue `list/get`, `deploy`, `run`, `retryRun`. `previews`: `list/create/get/delete/rotateLink/revokeLink`. `schedules`: `list/create/update/delete/run/runs`.
+- `usage.get` and `capacity.get/history` are read-only; `spendCap.get/set` and `usageScaling.set` are the only size controls (there is no manual resize, upgrade, downgrade or pause on the app platform).
+- `accessTokens.create` mints a short-lived terminal/files token; `files` covers `roots/list/read/write/mkdir/rename/delete/download` (scoped keys only; hosted MCP never exposes them).
+- The app-platform routes are not in the deployed OpenAPI snapshot yet; these helpers carry typed response shapes and use the same auth, error codes and retry policy until the snapshot is refreshed.
 
 ### Domains, snapshots & TCP mappings
 
