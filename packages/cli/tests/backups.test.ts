@@ -56,10 +56,15 @@ test("backups exposes list, get, download, share, shares, accept, decline and ca
   assert.deepEqual(names, [
     "accept",
     "cancel",
+    "create",
     "decline",
+    "destinations",
     "download",
     "get",
     "list",
+    "policies",
+    "restore",
+    "rm",
     "share",
     "shares",
   ]);

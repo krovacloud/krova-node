@@ -1,7 +1,15 @@
 import { Command } from "commander";
 
+import { billingCommand, capCommand, scalingCommand, usageCommand } from "./commands/app-billing.js";
+import { appsCommand } from "./commands/apps.js";
 import { authCommand } from "./commands/auth.js";
 import { backupsCommand } from "./commands/backups.js";
+import { dbCommand } from "./commands/db.js";
+import { envCommand } from "./commands/env.js";
+import { configCommand, initCommand } from "./commands/init.js";
+import { deployCommand, launchCommand } from "./commands/launch.js";
+import { logsCommand } from "./commands/logs.js";
+import { projectsCommand } from "./commands/projects.js";
 import { imagesCommand, pricingCommand, regionsCommand } from "./commands/catalog.js";
 import { completionCommand } from "./commands/completion.js";
 import { contextCommand } from "./commands/context.js";
@@ -67,6 +75,19 @@ export function buildProgram(): Command {
   program.addCommand(authCommand());
   program.addCommand(contextCommand());
   program.addCommand(whoamiCommand());
+  program.addCommand(launchCommand());
+  program.addCommand(deployCommand());
+  program.addCommand(appsCommand());
+  program.addCommand(logsCommand());
+  program.addCommand(envCommand());
+  program.addCommand(projectsCommand());
+  program.addCommand(usageCommand());
+  program.addCommand(billingCommand());
+  program.addCommand(capCommand());
+  program.addCommand(scalingCommand());
+  program.addCommand(dbCommand());
+  program.addCommand(initCommand());
+  program.addCommand(configCommand());
   program.addCommand(cubesCommand());
   program.addCommand(poolCommand());
   program.addCommand(domainsCommand());

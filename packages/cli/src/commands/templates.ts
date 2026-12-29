@@ -1,6 +1,14 @@
+import type { AppTemplateSummary, Snapshot } from "@krovacloud/sdk";
 import { Command } from "commander";
 
-import { printJSON, printTable } from "../lib/output.js";
+import {
+  collectOption,
+  parsePositiveInt,
+  resolveTargetProject,
+  waitForTemplateRun,
+} from "../lib/app-platform.js";
+import { loadKrovaConfig } from "../lib/krova-config.js";
+import { printJSON, printKeyValue, printTable } from "../lib/output.js";
 import { confirm, printAborted, shouldConfirm } from "../lib/safety.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
 import { parseLabels } from "./cubes.js";
@@ -10,22 +18,92 @@ function collect(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
 }
 
-/** `krova templates` — snapshots kept to create new Cubes from. */
+function appTemplateRows(templates: AppTemplateSummary[]): string[][] {
+  return templates.map((t) => [
+    t.slug,
+    t.name,
+    String(t.version),
+    t.category,
+    String(t.serviceCount ?? t.services?.length ?? 0),
+    t.summary ?? "",
+  ]);
+}
+
+function parseTemplateInputs(raw: string[] | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const value of raw ?? []) {
+    const eq = value.indexOf("=");
+    if (eq <= 0) throw new Error(`--input must look like key=value (got "${value}")`);
+    out[value.slice(0, eq)] = value.slice(eq + 1);
+  }
+  return out;
+}
+
+/**
+ * `krova templates` — two catalogs share the route: stack templates on the app
+ * platform, and snapshot templates on legacy Spaces. `list` recognises the
+ * response shape so both work without a mode flag.
+ */
 export function templatesCommand(): Command {
   const cmd = new Command("templates").description(
-    "list and delete templates: snapshots to create Cubes from (make one with `krova snapshots template`)",
+    "list stack templates (app platform) or snapshot templates (legacy), deploy a stack, and delete a snapshot template",
   );
 
   cmd
     .command("list")
-    .option("--label <key=value>", "only templates with this label, as key=value; repeat to add terms (up to 10, all must match exactly)", collect)
-    .description("list the Space's templates")
+    .option("--label <key=value>", "legacy snapshot templates: only templates with this label, as key=value; repeat (up to 10, all must match)", collect)
+    .option("--category <category>", "app-platform stack templates: only this category")
+    .option("--q <text>", "app-platform stack templates: search name and description")
+    .description("list stack templates (app platform) or snapshot templates (legacy)")
     .action(async (opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
+      if (opts.category !== undefined || opts.q !== undefined) {
+        if (opts.label !== undefined) {
+          throw new Error("--label is for legacy snapshot templates; --category/--q are for stack templates");
+        }
+        const templates = await client.appPlatform.templates.list(space, {
+          ...(typeof opts.category === "string" ? { category: opts.category } : {}),
+          ...(typeof opts.q === "string" ? { q: opts.q } : {}),
+        });
+        if (rt.json) return printJSON(templates);
+        printTable(
+          ["SLUG", "NAME", "VERSION", "CATEGORY", "SERVICES", "SUMMARY"],
+          appTemplateRows(templates),
+        );
+        return;
+      }
       const labels = opts.label === undefined ? undefined : parseLabels(opts.label as string[], "--label");
-      const templates = await client.templates.list(space, labels === undefined ? undefined : { labels });
+      const first = await client.templates.listPage(space, {
+        ...(labels === undefined ? {} : { labels }),
+        page: 1,
+        limit: 100,
+      });
+      const rawFirst = first as unknown as {
+        items?: AppTemplateSummary[];
+        templates?: Snapshot[];
+        pagination?: { totalPages?: number };
+      };
+      if (Array.isArray(rawFirst.items)) {
+        const templates = rawFirst.items;
+        if (rt.json) return printJSON(templates);
+        printTable(
+          ["SLUG", "NAME", "VERSION", "CATEGORY", "SERVICES", "SUMMARY"],
+          appTemplateRows(templates),
+        );
+        return;
+      }
+      const templates: Snapshot[] = [...(first.templates ?? [])];
+      const totalPages = rawFirst.pagination?.totalPages;
+      for (let page = 2; typeof totalPages === "number" && page <= totalPages; page++) {
+        const next = await client.templates.listPage(space, {
+          ...(labels === undefined ? {} : { labels }),
+          page,
+          limit: 100,
+        });
+        templates.push(...(next.templates ?? []));
+      }
       if (rt.json) return printJSON(templates);
       printTable(
         ["ID", "NAME", "STATUS", "SIZE (BYTES)", "SOURCE CUBE", "CREATED"],
@@ -41,10 +119,107 @@ export function templatesCommand(): Command {
     });
 
   cmd
+    .command("get")
+    .argument("<slug>", "the template slug (see `krova templates list`)")
+    .option("--version <n>", "template version (default: latest)")
+    .description("show a stack template's services and inputs")
+    .action(async (slug: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const version =
+        opts.version !== undefined ? parsePositiveInt(opts.version, "--version") : undefined;
+      const template = await client.appPlatform.templates.get(space, slug, {
+        ...(version !== undefined ? { version } : {}),
+      });
+      if (rt.json) return printJSON(template);
+      printKeyValue([
+        ["Slug", template.slug],
+        ["Name", template.name],
+        ["Version", String(template.version)],
+        ["Category", template.category],
+        ["Summary", template.summary],
+        ["Services", String(template.serviceCount ?? template.services?.length ?? 0)],
+        ["Requires", JSON.stringify(template.requires)],
+        ["Inputs", JSON.stringify(template.inputs ?? {})],
+      ]);
+      if (template.services?.length) {
+        process.stdout.write("\nServices\n");
+        printTable(
+          ["KEY", "KIND", "ENGINE/IMAGE", "PORT", "DOMAIN"],
+          template.services.map((s) => {
+            const service = s as Record<string, unknown>;
+            return [
+              String(service.key ?? service.name ?? ""),
+              String(service.kind ?? ""),
+              String(service.engine ?? service.image ?? ""),
+              String(service.port ?? ""),
+              String(service.domain ?? service.hostname ?? ""),
+            ];
+          }),
+        );
+      }
+    });
+
+  cmd
+    .command("deploy")
+    .argument("<slug>", "the stack template slug (see `krova templates list`)")
+    .option("--project <project>", "project to deploy into (default: krova.toml project, else Default)")
+    .option("--input <key=value>", "template input value; repeatable", collectOption)
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .option("--no-wait", "return after queueing the template run")
+    .option("--wait-timeout <seconds>", "give up waiting after this many seconds (default 900)")
+    .description("deploy a stack template into a project and wait for its services")
+    .action(async (slug: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const config = loadKrovaConfig()?.config ?? {};
+      const project = await resolveTargetProject(client, space, opts.project, config);
+      const inputs = parseTemplateInputs(opts.input as string[] | undefined);
+      const deploy = await client.appPlatform.templates.deploy(
+        space,
+        project.id,
+        slug,
+        Object.keys(inputs).length ? { inputs } : {},
+        opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
+      );
+      if (opts.wait === false) {
+        if (rt.json) return printJSON(deploy);
+        process.stdout.write(
+          `Template ${slug} deployment ${deploy.templateRunId} queued in project ${project.name}\n`,
+        );
+        return;
+      }
+      const timeoutS =
+        opts.waitTimeout !== undefined
+          ? parsePositiveInt(opts.waitTimeout, "--wait-timeout")
+          : 900;
+      const run = await waitForTemplateRun(client, space, deploy.templateRunId, {
+        timeoutMs: timeoutS * 1000,
+      });
+      if (rt.json) {
+        printJSON({ deploy, run });
+        if (run.state === "failed" || run.state === "partial") process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(`Template ${slug} run ${run.id}: ${run.state}\n`);
+      for (const service of run.services ?? []) {
+        process.stdout.write(
+          `  ${service.serviceKey}: ${service.status}${service.appId ? ` (app ${service.appId})` : ""}${service.errorCode ? ` — ${service.errorCode}` : ""}\n`,
+        );
+      }
+      if (run.error) {
+        process.stdout.write(`Error: ${run.error.code ?? ""} ${run.error.message ?? ""}\n`);
+      }
+      if (run.state === "failed" || run.state === "partial") process.exitCode = 1;
+    });
+
+  cmd
     .command("delete")
-    .argument("<snapshot-id>", "the template's snapshot ID (see `krova templates list`)")
+    .argument("<snapshot-id>", "the legacy snapshot template's ID (see `krova templates list`)")
     .option("-y, --yes", "skip the confirmation prompt")
-    .description("delete a template (permanent)")
+    .description("delete a legacy snapshot template (permanent)")
     .action(async (snapshotId: string, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);

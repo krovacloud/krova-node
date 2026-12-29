@@ -12,6 +12,7 @@ import {
 import { printJSON, printKeyValue } from "../lib/output.js";
 import { loginMessage, persistLogin } from "../lib/persist.js";
 import { getRuntime, probeAuth } from "../lib/runtime.js";
+import { whoamiAction } from "./whoami.js";
 
 /** Prompt for an API key. Hidden echo when stdin is a TTY. */
 function promptAPIKey(): Promise<string> {
@@ -80,6 +81,12 @@ export function authCommand(): Command {
       process.stdout.write(`${loginMessage(ctxName, stored)}\n`);
       if (spaceName) process.stdout.write(`Space: ${spaceName}\n`);
     });
+
+  auth
+    .command("whoami")
+    .description("show the current context, space, and base URL (same as `krova whoami`)")
+    .option("--show-secrets", "print the full API key instead of a masked one")
+    .action(whoamiAction);
 
   auth
     .command("status")

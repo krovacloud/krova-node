@@ -2,6 +2,25 @@
 
 All notable changes to `@krovacloud/cli` are documented here.
 
+## 0.13.0
+
+### Added
+
+- App-platform commands, alongside the existing legacy Cube commands:
+  - `krova launch` deploys the current directory in one step: detects the Git remote and branch (or takes `--image`), creates/reuses the project and app, sets env from `krova.toml [env]`, `./.env` and `--env`, deploys, streams logs, waits and prints the live URL and `krova open` hint. Flags include `--name`, `--org`, `--project`, `--git`, `--branch`, `--image`, `--env`, `--env-file`, `--no-deploy`, `--no-wait`, `--yes` and `--json`. Local directory/Dockerfile upload is not on the v1 API yet.
+  - `krova deploy [app]` redeploys an existing app (optionally `--image` or `--commit`), streams logs and prints the URL.
+  - `krova apps list|get|status|open|start|stop|restart|rollback|destroy`.
+  - `krova logs -a <app> [-f]` (deployment logs; runtime app logs are not exposed by v1 yet).
+  - `krova env list|set|unset|import`.
+  - `krova domains add|list|remove` in app mode with `--app` (prints the one routing CNAME); the legacy Cube forms keep working.
+  - `krova projects list|create|get|update|delete|apps|databases`.
+  - `krova usage`, `krova billing`, `krova cap` / `krova cap set <usd>` (with confirmation), and `krova scaling` / `krova scaling on|off` (usage-based scaling switch and spend cap only; no manual resize, upgrade, downgrade or pause).
+  - `krova db create|list|get|links|link|unlink`.
+  - `krova templates list|get|deploy` for stack templates; `templates delete` still handles legacy snapshot templates.
+  - `krova backups create|restore|rm|list|get|policies|destinations` in app mode (`--app` or `krova.toml app`); legacy Cube backups and shares keep working.
+  - `krova init` writes `krova.toml` (`app`, `project`, `source`, `build`, `env`) and `krova config` shows it; `krova auth whoami` is the same check as `krova whoami`.
+- `krova.toml` / `krova.json` config with a dependency-free TOML subset reader, `.env` parsing and Git remote parsing. No new dependencies.
+
 ## 0.12.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.12.

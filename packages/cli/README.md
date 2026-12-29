@@ -53,6 +53,33 @@ krova auth logout [--context <name>]   # remove a saved context and its key from
 
 `krova whoami`, `krova auth status` and `krova context list --json` mask the API key. Add `--show-secrets` to print it in full.
 
+## App platform
+
+On an app-platform Space, `krova` deploys an app in one command and manages apps, projects, domains, env, databases, backups and usage. Legacy Cube commands keep working on legacy Spaces.
+
+```sh
+krova init                          # write krova.toml (app, project, source, build, env defaults)
+krova launch                        # detect the Git remote, create/reuse app, set env, deploy, stream logs, print URL
+krova launch --image nginx:1.27     # deploy a container image instead of a Git repo
+krova launch --name web --project shop --env NODE_ENV=production --yes
+krova deploy web                    # redeploy an existing app (--image / --commit / --message)
+krova apps list                     # list/get/status/open/start/stop/restart/rollback/destroy
+krova logs -a web -f                # deployment logs; runtime app logs are not exposed by the v1 API yet
+krova env list|set|unset|import     # -a <app>; `env set KEY VALUE`; `env import [.env]`
+krova domains add example.com --app web   # prints the one routing CNAME; list/remove with --app
+krova projects list|create|get|update|delete|apps|databases
+krova usage                         # this month's usage, overage estimate and cap (also `krova billing`)
+krova cap                           # read the spend cap; `krova cap set 40` sets it (asks first; --yes skips)
+krova scaling                       # usage-based scaling state; `krova scaling on|off [--cap <usd>]`
+krova db create cache --engine redis   # list/get/links/link/unlink
+krova templates list|get|deploy     # stack templates (legacy snapshot templates keep working)
+krova backups create|list|restore|rm --app web   # policies and destinations subcommands too
+```
+
+`krova.toml` (or `krova.json`) holds non-secret project settings: `app`, `project`, `[source]` (`type = "git"` with `provider/owner/repo/ref`, or `type = "image"` with `image`), `[build]` and `[env]` defaults. `.env` and `--env KEY=VALUE` supply secret values at launch and are never written to `krova.toml`. Local directory/Dockerfile upload is not supported by the v1 API yet: launch from a Git remote or pass `--image`.
+
+The app platform has no manual resize, upgrade, downgrade or pause: the only size controls are the usage-based scaling switch (`krova scaling on|off`) and the spend cap (`krova cap set`). `krova auth whoami` is the same check as `krova whoami`.
+
 ## Cubes
 
 ```sh
