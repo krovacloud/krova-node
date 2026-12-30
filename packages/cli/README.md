@@ -55,7 +55,7 @@ krova auth logout [--context <name>]   # remove a saved context and its key from
 
 ## App platform
 
-On an app-platform Space, `krova` deploys an app in one command and manages apps, projects, domains, env, databases, backups and usage. Legacy Cube commands keep working on legacy Spaces.
+On an app-platform Space, `krova` deploys an app in one command and manages apps, projects, domains, env, mounts, volumes, builds, databases, backups and usage. Legacy Cube commands keep working on legacy Spaces.
 
 ```sh
 krova init                          # write krova.toml (app, project, source, build, env defaults)
@@ -66,10 +66,16 @@ krova deploy web                    # redeploy an existing app (--image / --comm
 krova apps list                     # list/get/status/open/update/start/stop/restart/rollback/destroy
 krova apps update web --image nginx:1.28 --port 8080   # change the spec; applies on the next deployment
 krova apps logs web --follow        # runtime logs (--tail, --since, --until, --service, --after-line, ...)
+krova mounts list|add|update|rm web # app mounts (volumes, bind directories, inline files)
+krova volumes list web              # named volumes with their backup pointers
+krova build estimate web            # build-memory estimate and active build counts
+krova build purge-cache web         # clean the saved build cache (--idempotency-key)
 krova apps previews list|create|get|rm  # preview deployments; create prints the private link ONCE
 krova deployments list|get|cancel   # deployment history, step timeline and cancel
+krova deployments build-logs <id>   # numbered build output (--tail, --after-line)
 krova logs -a web -f                # deployment/build logs; -f follows until it finishes
-krova env list|set|unset|import     # -a <app>; `env set KEY VALUE`; `env import [.env]`
+krova env list|set|unset|import     # -a <app>; `env set KEY VALUE --secret --scope build`; `env import [.env]`
+krova env shared list|set|unset     # workspace-shared variables merged under every app
 krova domains add example.com --app web   # prints the one routing CNAME; list/remove with --app
 krova domains records example.com --app web   # app domain DNS record and verification state
 krova domains verify example.com --app web    # re-check a custom domain's DNS and route
@@ -81,7 +87,9 @@ krova db create cache --engine redis   # list/get/links/link/unlink
 krova templates list|get|deploy     # stack templates (legacy snapshot templates keep working)
 krova templates deploy postgres --database-only --confirm-requires   # database subset; confirm Cube growth
 krova templates run|retry|cancel <run-id>   # template run status, retry and cancel
-krova backups create|list|restore|rm --app web   # policies and destinations subcommands too
+krova backups create|list|restore|rm --app web   # policies, destinations, download and log subcommands too
+krova backups log <backup-id> --app web          # app backup run log
+krova backups policies run <policy-id> --app web # queue a manual run of a policy
 ```
 
 `krova.toml` (or `krova.json`) holds non-secret project settings: `app`, `project`, `[source]` (`type = "git"` with `provider/owner/repo/ref`, or `type = "image"` with `image`), `[build]` and `[env]` defaults. `.env` and `--env KEY=VALUE` supply secret values at launch and are never written to `krova.toml`. Local directory/Dockerfile upload is not supported by the v1 API yet: launch from a Git remote or pass `--image`.

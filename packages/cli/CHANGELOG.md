@@ -11,15 +11,16 @@ All notable changes to `@krovacloud/cli` are documented here.
   - `krova deploy [app]` redeploys an existing app (optionally `--image` or `--commit`), streams logs and prints the URL.
   - `krova apps list|get|status|open|update|start|stop|restart|rollback|destroy`. `apps update` changes the spec (name, project move, source, port, limits, restart policy, command/args, log limits, labels, auto-deploy, previews) and reports revision conflicts.
   - `krova apps logs [app]` reads runtime logs (`--tail`, `--after-line`, `--before-line`, `--max-chars`, `--since`, `--until`, `--service`, `--follow`). `krova logs -a <app> [-f]` remains deployment/build logs and gains the same line/time filters.
-  - `krova deployments list|get|cancel`; `get` shows the step timeline, duration, trigger, source and error.
+  - `krova mounts list|add|update|rm` manages an app's mount entries; `krova volumes list` lists its named volumes with backup pointers. `krova build estimate` shows the build-memory estimate and `krova build purge-cache` cleans the saved build cache.
+  - `krova deployments list|get|cancel`; `get` shows the step timeline, duration, trigger, source and error; `build-logs <deployment-id>` prints numbered build output (`--tail`, `--after-line`).
   - `krova apps previews list|create|get|rm` for preview deployments (create prints the private link once).
-  - `krova env list|set|unset|import`.
+  - `krova env list|set|unset|import` (`env set` takes `--secret`, `--scope` and per-key `--secret-flag`/`--scope-flag`; `env list` shows scope); `krova env shared list|set|unset` manages workspace-shared variables merged under every app.
   - `krova domains add|list|remove` in app mode with `--app` (prints the one routing CNAME); `domains records <hostname> --app <app>` and `domains verify <hostname> --app <app>` cover app domains; the legacy Cube forms keep working.
   - `krova projects list|create|get|update|delete|apps|databases`.
   - `krova usage`, `krova billing`, `krova cap` / `krova cap set <usd>` (with confirmation), and `krova scaling` / `krova scaling on|off` (usage-based scaling switch and spend cap only; no manual resize, upgrade, downgrade or pause).
   - `krova db create|list|get|links|link|unlink` (`link` and `unlink` take `--idempotency-key`).
   - `krova templates list|get|deploy` for stack templates (`deploy` takes `--confirm-requires` and `--database-only`); `templates run|retry|cancel` follow, retry and cancel a template run; `templates delete` still handles legacy snapshot templates.
-  - `krova backups create|restore|rm|list|get|policies|destinations` in app mode (`--app` or `krova.toml app`); legacy Cube backups and shares keep working.
+  - `krova backups create|restore|rm|list|get|download|log|policies|destinations` in app mode (`--app` or `krova.toml app`); `backups log` shows an app backup job's run log, `backups download` prints an app backup download link, and `backups policies run <policy-id>` queues a manual run. Legacy Cube backups and shares keep working.
   - `krova init` writes `krova.toml` (`app`, `project`, `source`, `build`, `env`) and `krova config` shows it; `krova auth whoami` is the same check as `krova whoami`.
 - `krova.toml` / `krova.json` config with a dependency-free TOML subset reader, `.env` parsing and Git remote parsing. No new dependencies.
 

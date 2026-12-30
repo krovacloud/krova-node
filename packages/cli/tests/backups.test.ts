@@ -49,7 +49,7 @@ const share = (id: string, name: string, other: string): BackupShare => ({
 const fakeClient = (backups: Backup[]) =>
   ({ backups: { list: async () => backups } }) as unknown as KrovaClient;
 
-test("backups exposes list, get, download, share, shares, accept, decline and cancel", () => {
+test("backups exposes list, get, download, log, share, shares, accept, decline and cancel", () => {
   const names = backupsCommand()
     .commands.map((c) => c.name())
     .sort();
@@ -62,6 +62,7 @@ test("backups exposes list, get, download, share, shares, accept, decline and ca
     "download",
     "get",
     "list",
+    "log",
     "policies",
     "restore",
     "rm",

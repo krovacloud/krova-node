@@ -2691,6 +2691,184 @@ export interface paths {
         };
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/backup-policies/{policyId}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a backup from a policy now (keeps the policy schedule).
+         * @description Queue a backup from a policy now (keeps the policy schedule). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    app: string;
+                    policyId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/apps/{app}/backups": {
         parameters: {
             query?: never;
@@ -3275,6 +3453,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/backups/{backupId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log.
+         * @description Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                    backupId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/apps/{app}/backups/{backupId}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run log lines for an app backup job.
+         * @description Run log lines for an app backup job. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                    backupId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/apps/{app}/backups/{backupId}/restore": {
         parameters: {
             query?: never;
@@ -3285,8 +3725,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Restore a backup (confirm: restore).
-         * @description Restore a backup (confirm: restore). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails.
+         * @description Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
@@ -3447,6 +3887,313 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/apps/{app}/build-cache/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache).
+         * @description Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/apps/{app}/build-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0).
+         * @description Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4587,8 +5334,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Env key names only.
-         * @description Env key names only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * Env key names with secret flags, scope and timestamps only.
+         * @description Env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
          */
         get: {
             parameters: {
@@ -4608,7 +5355,23 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            appId: string;
+                            keys: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            redeployRequired: boolean;
+                            revision: number;
+                        };
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -4702,8 +5465,8 @@ export interface paths {
             };
         };
         /**
-         * Merge-only env write (set/unset).
-         * @description Merge-only env write (set/unset). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * Merge-only env write (set/unset, secret and scope flags); values are never echoed.
+         * @description Merge-only env write (set/unset, secret and scope flags); values are never echoed. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
          */
         put: {
             parameters: {
@@ -4718,7 +5481,33 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Scope for every key in set when omitted from scopeFlags.
+                         * @enum {string}
+                         */
+                        scope?: "runtime" | "build" | "both";
+                        /** @description Per-key scope edits without a value. */
+                        scopeFlags?: {
+                            [key: string]: "runtime" | "build" | "both";
+                        };
+                        /** @description Mark every key in set as secret. */
+                        secret?: boolean;
+                        /** @description Per-key secret flag edits without a value. */
+                        secretFlags?: {
+                            [key: string]: boolean;
+                        };
+                        /** @description Keys to set or update (merge-only). Values are never returned. */
+                        set?: {
+                            [key: string]: string;
+                        };
+                        /** @description Key names to remove. */
+                        unset?: string[];
+                    };
+                };
+            };
             responses: {
                 /** @description Success. */
                 200: {
@@ -4726,7 +5515,26 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            appId: string;
+                            applied: {
+                                set?: string[];
+                                unset?: string[];
+                            };
+                            keys: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            redeployRequired: boolean;
+                        };
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -7214,6 +8022,637 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/apps/{app}/mounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List app mounts (volumes, directories, files).
+         * @description List app mounts (volumes, directories, files). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Add an app mount (applies on next deploy).
+         * @description Add an app mount (applies on next deploy). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/apps/{app}/mounts/{mountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an app mount and its data (confirm: true).
+         * @description Remove an app mount and its data (confirm: true). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    app: string;
+                    mountId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Update an app mount (kind is immutable).
+         * @description Update an app mount (kind is immutable). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                    app: string;
+                    mountId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/spaces/{spaceId}/apps/{app}/ports": {
@@ -10482,6 +11921,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an app's named volumes with backup pointers.
+         * @description List an app's named volumes with backup pointers. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/backup-destinations": {
         parameters: {
             query?: never;
@@ -10605,8 +12174,8 @@ export interface paths {
         };
         put?: never;
         /**
-         * Create a custom S3-compatible backup destination (secret never returned; the platform destination is created automatically and cannot be created here).
-         * @description Create a custom S3-compatible backup destination (secret never returned; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here).
+         * @description Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
@@ -10946,8 +12515,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed).
-         * @description Update a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed).
+         * @description Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
          */
         patch: {
             parameters: {
@@ -16171,6 +17740,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/deployments/{deploymentId}/build-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned).
+         * @description Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned). Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Number of recent log lines (default 200, max 500). */
+                    tail?: number;
+                    /** @description Return log lines after this line number (poll cursor). Mutually exclusive with beforeLine. */
+                    afterLine?: number;
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                    deploymentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/deployments/{deploymentId}/cancel": {
         parameters: {
             query?: never;
@@ -16507,6 +18211,359 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/env": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workspace-shared env key names with secret flags, scope and timestamps only.
+         * @description Workspace-shared env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            keys: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            redeployRequired: boolean;
+                            spaceId: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        /**
+         * Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key).
+         * @description Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Optional unique key for a safe retry. Replays return the original response for 24 hours. */
+                    "Idempotency-Key"?: string;
+                };
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description Optional description per key (null clears it). */
+                        descriptions?: {
+                            [key: string]: string | null;
+                        };
+                        /**
+                         * @description Scope for every key in set when omitted from scopeFlags.
+                         * @enum {string}
+                         */
+                        scope?: "runtime" | "build" | "both";
+                        /** @description Per-key scope edits without a value. */
+                        scopeFlags?: {
+                            [key: string]: "runtime" | "build" | "both";
+                        };
+                        /** @description Mark every key in set as secret. */
+                        secret?: boolean;
+                        /** @description Per-key secret flag edits without a value. */
+                        secretFlags?: {
+                            [key: string]: boolean;
+                        };
+                        /** @description Keys to set or update (merge-only). Values are never returned. */
+                        set?: {
+                            [key: string]: string;
+                        };
+                        /** @description Key names to remove. */
+                        unset?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            applied?: {
+                                set?: string[];
+                                unset?: string[];
+                            };
+                            keys: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            redeployRequired: boolean;
+                            spaceId: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -17506,8 +19563,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete an empty project (typed confirm = project name; last project protected).
-         * @description Delete an empty project (typed confirm = project name; last project protected). Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202).
+         * @description Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202). Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
          */
         delete: {
             parameters: {
@@ -19031,7 +21088,7 @@ export interface paths {
                     "application/json": {
                         /** @description Optional label. Trimmed; an empty or non-string value is stored as null. */
                         description?: string;
-                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.paused" | "cube.resumed" | "cube.pause_expiring" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.preview.created" | "cube.preview.revoked" | "cube.preview.expired" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed")[];
+                        events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.paused" | "cube.resumed" | "cube.pause_expiring" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.preview.created" | "cube.preview.revoked" | "cube.preview.expired" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed" | "app.created" | "app.updated" | "app.deleted" | "app.status_changed" | "app.crashlooped" | "app.rollback.completed" | "app.password.changed" | "app.quick_tunnel.started" | "app.quick_tunnel.stopped" | "app.quick_tunnel.expired" | "build.preflight.failed" | "deployment.queued" | "deployment.succeeded" | "deployment.failed" | "deployment.cancelled" | "backup.succeeded" | "backup.failed" | "domain.verified" | "domain.verification_failed" | "usage.cap_alert" | "usage.cap_reached" | "usage.cap_raised" | "project.created" | "project.updated" | "project.deleted" | "template.run.succeeded" | "template.run.partial" | "template.run.failed" | "template.run.cancelled" | "platform.update.scheduled" | "platform.update.started" | "platform.update.succeeded" | "platform.update.failed" | "platform.update.rolled_back" | "cube.autoscaled" | "cube.autoscale_limited" | "cube.autoscale_delayed" | "cube.autoscale_scheduled")[];
                         /** Format: uri */
                         url: string;
                     };
@@ -19335,10 +21392,10 @@ export interface components {
             /** @description True when Krova keeps a backup of the Cube when it deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Backups are billed by stored size. */
             backupOnDelete: boolean;
             /**
-             * @description Which rail pays for the Cube. "pool" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. "monthly" is a Cube with a flat monthly price, charged on its own monthly anniversary. "legacy" is the per-second hourly Cube that only spaces already billing by the hour can still create. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.
+             * @description Which rail pays for the Cube. "pool" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. "monthly" is a Cube with a flat monthly price, charged on its own monthly anniversary. "legacy" is the per-second hourly Cube that only spaces already billing by the hour can still create. "app" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.
              * @enum {string}
              */
-            billing: "pool" | "monthly" | "legacy";
+            billing: "pool" | "monthly" | "legacy" | "app";
             /** @description True when a cancel was requested: the Cube runs to paidThrough with no refund, then is deleted. It can be undone before then. Always false unless billing is monthly. */
             cancelAtCycleEnd: boolean;
             /** Format: date-time */

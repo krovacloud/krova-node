@@ -418,11 +418,12 @@
             "type": "boolean"
           },
           "billing": {
-            "description": "Which rail pays for the Cube. \"pool\" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. \"monthly\" is a Cube with a flat monthly price, charged on its own monthly anniversary. \"legacy\" is the per-second hourly Cube that only spaces already billing by the hour can still create. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.",
+            "description": "Which rail pays for the Cube. \"pool\" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. \"monthly\" is a Cube with a flat monthly price, charged on its own monthly anniversary. \"legacy\" is the per-second hourly Cube that only spaces already billing by the hour can still create. \"app\" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.",
             "enum": [
               "pool",
               "monthly",
-              "legacy"
+              "legacy",
+              "app"
             ],
             "type": "string"
           },
@@ -6084,6 +6085,256 @@
         ]
       }
     },
+    "/spaces/{spaceId}/apps/{app}/backup-policies/{policyId}/run": {
+      "post": {
+        "description": "Queue a backup from a policy now (keeps the policy schedule). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "policyId",
+            "required": true,
+            "schema": {
+              "example": "policyId_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "task_1",
+                    "ok": true
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Queue a backup from a policy now (keeps the policy schedule).",
+        "tags": [
+          "Backups"
+        ]
+      }
+    },
     "/spaces/{spaceId}/apps/{app}/backups": {
       "get": {
         "description": "List backups. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
@@ -6917,9 +7168,365 @@
         ]
       }
     },
+    "/spaces/{spaceId}/apps/{app}/backups/{backupId}/download": {
+      "get": {
+        "description": "Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "backupId",
+            "required": true,
+            "schema": {
+              "example": "backupId_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log.",
+        "tags": [
+          "Backups"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/apps/{app}/backups/{backupId}/log": {
+      "get": {
+        "description": "Run log lines for an app backup job. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "backupId",
+            "required": true,
+            "schema": {
+              "example": "backupId_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Run log lines for an app backup job.",
+        "tags": [
+          "Backups"
+        ]
+      }
+    },
     "/spaces/{spaceId}/apps/{app}/backups/{backupId}/restore": {
       "post": {
-        "description": "Restore a backup (confirm: restore). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -7161,9 +7768,419 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Restore a backup (confirm: restore).",
+        "summary": "Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails.",
         "tags": [
           "Backups"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/apps/{app}/build-cache/purge": {
+      "post": {
+        "description": "Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "task_1",
+                    "ok": true
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache).",
+        "tags": [
+          "Apps"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/apps/{app}/build-estimate": {
+      "get": {
+        "description": "Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0).",
+        "tags": [
+          "Apps"
         ]
       }
     },
@@ -9079,7 +10096,7 @@
     },
     "/spaces/{spaceId}/apps/{app}/env": {
       "get": {
-        "description": "Env key names only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -9105,10 +10122,57 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "example": {
-                    "items": [],
-                    "nextCursor": null
+                  "properties": {
+                    "appId": {
+                      "type": "string"
+                    },
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "redeployRequired": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    }
                   },
+                  "required": [
+                    "appId",
+                    "revision",
+                    "keys",
+                    "redeployRequired"
+                  ],
                   "type": "object"
                 }
               }
@@ -9240,13 +10304,13 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Env key names only.",
+        "summary": "Env key names with secret flags, scope and timestamps only.",
         "tags": [
           "Env"
         ]
       },
       "put": {
-        "description": "Merge-only env write (set/unset). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Merge-only env write (set/unset, secret and scope flags); values are never echoed. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -9277,15 +10341,135 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "scope": {
+                    "description": "Scope for every key in set when omitted from scopeFlags.",
+                    "enum": [
+                      "runtime",
+                      "build",
+                      "both"
+                    ],
+                    "type": "string"
+                  },
+                  "scopeFlags": {
+                    "additionalProperties": {
+                      "description": "runtime (serving container), build (build inputs only) or both.",
+                      "enum": [
+                        "runtime",
+                        "build",
+                        "both"
+                      ],
+                      "type": "string"
+                    },
+                    "description": "Per-key scope edits without a value.",
+                    "type": "object"
+                  },
+                  "secret": {
+                    "description": "Mark every key in set as secret.",
+                    "type": "boolean"
+                  },
+                  "secretFlags": {
+                    "additionalProperties": {
+                      "type": "boolean"
+                    },
+                    "description": "Per-key secret flag edits without a value.",
+                    "type": "object"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Keys to set or update (merge-only). Values are never returned.",
+                    "type": "object"
+                  },
+                  "unset": {
+                    "description": "Key names to remove.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "example": {
-                    "id": "task_1",
-                    "ok": true
+                  "properties": {
+                    "appId": {
+                      "type": "string"
+                    },
+                    "applied": {
+                      "properties": {
+                        "set": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "unset": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "redeployRequired": {
+                      "type": "boolean"
+                    }
                   },
+                  "required": [
+                    "appId",
+                    "applied",
+                    "keys",
+                    "redeployRequired"
+                  ],
                   "type": "object"
                 }
               }
@@ -9479,7 +10663,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Merge-only env write (set/unset).",
+        "summary": "Merge-only env write (set/unset, secret and scope flags); values are never echoed.",
         "tags": [
           "Env"
         ]
@@ -12905,6 +14089,911 @@
           }
         },
         "summary": "Runtime log page (structured lines with timestamps and streams; poll, no stream; 100k character cap).",
+        "tags": [
+          "Apps"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/apps/{app}/mounts": {
+      "get": {
+        "description": "List app mounts (volumes, directories, files). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "List app mounts (volumes, directories, files).",
+        "tags": [
+          "Apps"
+        ]
+      },
+      "post": {
+        "description": "Add an app mount (applies on next deploy). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "task_1",
+                    "ok": true
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Add an app mount (applies on next deploy).",
+        "tags": [
+          "Apps"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/apps/{app}/mounts/{mountId}": {
+      "delete": {
+        "description": "Remove an app mount and its data (confirm: true). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mountId",
+            "required": true,
+            "schema": {
+              "example": "mountId_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "deleted": true
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Remove an app mount and its data (confirm: true).",
+        "tags": [
+          "Apps"
+        ]
+      },
+      "patch": {
+        "description": "Update an app mount (kind is immutable). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mountId",
+            "required": true,
+            "schema": {
+              "example": "mountId_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "task_1",
+                    "ok": true
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Update an app mount (kind is immutable).",
         "tags": [
           "Apps"
         ]
@@ -17428,6 +19517,175 @@
         ]
       }
     },
+    "/spaces/{spaceId}/apps/{app}/volumes": {
+      "get": {
+        "description": "List an app's named volumes with backup pointers. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "List an app's named volumes with backup pointers.",
+        "tags": [
+          "Apps"
+        ]
+      }
+    },
     "/spaces/{spaceId}/backup-destinations": {
       "get": {
         "description": "List backup destinations, starting with the managed Krova Cloud Storage destination (kind platform, isDefault true, managed true). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
@@ -17588,7 +19846,7 @@
         ]
       },
       "post": {
-        "description": "Create a custom S3-compatible backup destination (secret never returned; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -17812,7 +20070,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Create a custom S3-compatible backup destination (secret never returned; the platform destination is created automatically and cannot be created here).",
+        "summary": "Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here).",
         "tags": [
           "Backups"
         ]
@@ -18058,7 +20316,7 @@
         ]
       },
       "patch": {
-        "description": "Update a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -18291,7 +20549,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Update a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed).",
+        "summary": "Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed).",
         "tags": [
           "Backups"
         ]
@@ -26324,6 +28582,198 @@
         ]
       }
     },
+    "/spaces/{spaceId}/deployments/{deploymentId}/build-logs": {
+      "get": {
+        "description": "Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned). Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deploymentId",
+            "required": true,
+            "schema": {
+              "example": "deploymentId_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of recent log lines (default 200, max 500).",
+            "in": "query",
+            "name": "tail",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return log lines after this line number (poll cursor). Mutually exclusive with beforeLine.",
+            "in": "query",
+            "name": "afterLine",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned).",
+        "tags": [
+          "Deployments"
+        ]
+      }
+    },
     "/spaces/{spaceId}/deployments/{deploymentId}/cancel": {
       "post": {
         "description": "Cancel a queued or running deployment. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.",
@@ -26919,6 +29369,569 @@
         "summary": "Deployment log page (build and deploy stages with timestamps; poll until done; 100k character cap).",
         "tags": [
           "Deployments"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/env": {
+      "get": {
+        "description": "Workspace-shared env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "redeployRequired": {
+                      "type": "boolean"
+                    },
+                    "spaceId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "spaceId",
+                    "keys",
+                    "redeployRequired"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Workspace-shared env key names with secret flags, scope and timestamps only.",
+        "tags": [
+          "Env"
+        ]
+      },
+      "put": {
+        "description": "Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional unique key for a safe retry. Replays return the original response for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "descriptions": {
+                    "additionalProperties": {
+                      "maxLength": 500,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "description": "Optional description per key (null clears it).",
+                    "type": "object"
+                  },
+                  "scope": {
+                    "description": "Scope for every key in set when omitted from scopeFlags.",
+                    "enum": [
+                      "runtime",
+                      "build",
+                      "both"
+                    ],
+                    "type": "string"
+                  },
+                  "scopeFlags": {
+                    "additionalProperties": {
+                      "description": "runtime (serving container), build (build inputs only) or both.",
+                      "enum": [
+                        "runtime",
+                        "build",
+                        "both"
+                      ],
+                      "type": "string"
+                    },
+                    "description": "Per-key scope edits without a value.",
+                    "type": "object"
+                  },
+                  "secret": {
+                    "description": "Mark every key in set as secret.",
+                    "type": "boolean"
+                  },
+                  "secretFlags": {
+                    "additionalProperties": {
+                      "type": "boolean"
+                    },
+                    "description": "Per-key secret flag edits without a value.",
+                    "type": "object"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Keys to set or update (merge-only). Values are never returned.",
+                    "type": "object"
+                  },
+                  "unset": {
+                    "description": "Key names to remove.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "applied": {
+                      "properties": {
+                        "set": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "unset": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "redeployRequired": {
+                      "type": "boolean"
+                    },
+                    "spaceId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "spaceId",
+                    "keys",
+                    "redeployRequired"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key).",
+        "tags": [
+          "Env"
         ]
       }
     },
@@ -28591,7 +31604,7 @@
     },
     "/spaces/{spaceId}/projects/{projectId}": {
       "delete": {
-        "description": "Delete an empty project (typed confirm = project name; last project protected). Requires the `cube` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202). Requires the `cube` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -28823,7 +31836,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Delete an empty project (typed confirm = project name; last project protected).",
+        "summary": "Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202).",
         "tags": [
           "Projects"
         ]
@@ -30988,7 +34001,45 @@
                         "member.invited",
                         "member.joined",
                         "member.removed",
-                        "member.role_changed"
+                        "member.role_changed",
+                        "app.created",
+                        "app.updated",
+                        "app.deleted",
+                        "app.status_changed",
+                        "app.crashlooped",
+                        "app.rollback.completed",
+                        "app.password.changed",
+                        "app.quick_tunnel.started",
+                        "app.quick_tunnel.stopped",
+                        "app.quick_tunnel.expired",
+                        "build.preflight.failed",
+                        "deployment.queued",
+                        "deployment.succeeded",
+                        "deployment.failed",
+                        "deployment.cancelled",
+                        "backup.succeeded",
+                        "backup.failed",
+                        "domain.verified",
+                        "domain.verification_failed",
+                        "usage.cap_alert",
+                        "usage.cap_reached",
+                        "usage.cap_raised",
+                        "project.created",
+                        "project.updated",
+                        "project.deleted",
+                        "template.run.succeeded",
+                        "template.run.partial",
+                        "template.run.failed",
+                        "template.run.cancelled",
+                        "platform.update.scheduled",
+                        "platform.update.started",
+                        "platform.update.succeeded",
+                        "platform.update.failed",
+                        "platform.update.rolled_back",
+                        "cube.autoscaled",
+                        "cube.autoscale_limited",
+                        "cube.autoscale_delayed",
+                        "cube.autoscale_scheduled"
                       ],
                       "type": "string"
                     },
@@ -31275,6 +34326,38 @@
     {
       "description": "Outbound HTTP callbacks for Cube events",
       "name": "Webhooks"
+    },
+    {
+      "description": "Apps: create, start, stop, delete, link and credentials",
+      "name": "Apps"
+    },
+    {
+      "description": "Build and deploy releases, logs and rollback",
+      "name": "Deployments"
+    },
+    {
+      "description": "Per-app and workspace-shared environment variables (names and flags only)",
+      "name": "Env"
+    },
+    {
+      "description": "Workspace usage and estimates",
+      "name": "Usage"
+    },
+    {
+      "description": "Service schedules and their runs",
+      "name": "Schedules"
+    },
+    {
+      "description": "Group apps, databases and domains",
+      "name": "Projects"
+    },
+    {
+      "description": "Base Cube capacity, scaling and platform updates",
+      "name": "Cube"
+    },
+    {
+      "description": "Stack templates and template runs",
+      "name": "Templates"
     }
   ]
 }

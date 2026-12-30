@@ -263,7 +263,10 @@ test("env set, unset and list use the merge-only PUT", async () => {
       return json(res, 200, {
         appId: "app_1",
         revision: 1,
-        keys: [{ key: "NODE_ENV", secret: false, updatedAt: "2026-12-29T00:00:00.000Z" }],
+        keys: [
+          { key: "NODE_ENV", scope: "runtime", secret: false, updatedAt: "2026-12-29T00:00:00.000Z" },
+        ],
+        redeployRequired: true,
       });
     }
     json(res, 200, {
@@ -276,11 +279,282 @@ test("env set, unset and list use the merge-only PUT", async () => {
   const krova = client();
   const listed = await krova.appPlatform.env.list("space_1", "app_1");
   assert.equal(listed.keys[0]?.key, "NODE_ENV");
+  assert.equal(listed.keys[0]?.scope, "runtime");
+  assert.equal(listed.redeployRequired, true);
   await krova.appPlatform.env.set("space_1", "app_1", "API_KEY", "secret");
   await krova.appPlatform.env.unset("space_1", "app_1", "OLD_KEY");
   assert.deepEqual(seen[1]?.body, { set: { API_KEY: "secret" } });
   assert.deepEqual(seen[2]?.body, { unset: ["OLD_KEY"] });
   assert.equal(seen[2]?.method, "PUT");
+});
+
+test("env write carries secret, scope and per-key flag maps", async () => {
+  seen.length = 0;
+  handler = (_req, res) => {
+    json(res, 200, {
+      appId: "app_1",
+      applied: { set: ["API_TOKEN"], unset: [] },
+      keys: [
+        { key: "API_TOKEN", scope: "build", secret: true, updatedAt: "2026-12-29T00:00:00.000Z" },
+      ],
+      redeployRequired: true,
+    });
+  };
+  const krova = client();
+  const result = await krova.appPlatform.env.set(
+    "space_1",
+    "app_1",
+    "API_TOKEN",
+    "t",
+    { secret: true, scope: "build", idempotencyKey: "env-1" },
+  );
+  assert.deepEqual(seen[0]?.body, {
+    set: { API_TOKEN: "t" },
+    secret: true,
+    scope: "build",
+  });
+  assert.equal(seen[0]?.headers["idempotency-key"], "env-1");
+  assert.equal(result.redeployRequired, true);
+  assert.equal(result.keys[0]?.scope, "build");
+
+  await krova.appPlatform.env.write("space_1", "app_1", {
+    set: { API_TOKEN: "t2" },
+    secret: false,
+    scope: "both",
+    secretFlags: { LEGACY_KEY: true },
+    scopeFlags: { LEGACY_KEY: "runtime" },
+  });
+  assert.deepEqual(seen[1]?.body, {
+    set: { API_TOKEN: "t2" },
+    secret: false,
+    scope: "both",
+    secretFlags: { LEGACY_KEY: true },
+    scopeFlags: { LEGACY_KEY: "runtime" },
+  });
+});
+
+test("mounts, volumes and build estimate/purge hit the app-platform routes", async () => {
+  seen.length = 0;
+  const mount = {
+    id: "mnt_1",
+    appId: "app_1",
+    kind: "volume",
+    name: "data",
+    mountPath: "/data",
+    hostPath: null,
+    content: null,
+    readOnly: false,
+    sizeLimitMb: 1024,
+    backup: { enabled: true, lastRunAt: null, policyId: "pol_1" },
+    createdAt: "2026-12-29T00:00:00.000Z",
+    updatedAt: "2026-12-29T00:00:00.000Z",
+  };
+  handler = (req, res, _body, entry) => {
+    if (entry.method === "GET" && entry.path.endsWith("/mounts")) {
+      return json(res, 200, { items: [mount], nextCursor: null });
+    }
+    if (entry.method === "GET" && entry.path.endsWith("/volumes")) {
+      return json(res, 200, { items: [mount], nextCursor: null });
+    }
+    if (entry.method === "GET" && entry.path.endsWith("/build-estimate")) {
+      return json(res, 200, {
+        estimateMb: 7600,
+        source: "table",
+        version: 1,
+        detected: { builder: "railpack", framework: "nextjs", lockfileMb: 3.2 },
+        availableMb: 6144,
+        buildLease: { vcpus: 4, ramMb: 8192, diskGb: 40 },
+        capState: {
+          appActive: 0,
+          workspaceActive: 1,
+          appLimit: 1,
+          workspaceLimit: 3,
+          cacheAvailable: true,
+        },
+        note: "Estimate from the repository type and lockfile size.",
+      });
+    }
+    if (entry.method === "POST" && entry.path.endsWith("/mounts")) {
+      return json(res, 201, { mount });
+    }
+    if (entry.method === "PATCH" && entry.path.endsWith("/mounts/mnt_1")) {
+      return json(res, 200, { mount: { ...mount, mountPath: "/data2" } });
+    }
+    if (entry.method === "DELETE" && entry.path.endsWith("/mounts/mnt_1")) {
+      return json(res, 200, { deleted: true, id: "mnt_1" });
+    }
+    if (entry.method === "POST" && entry.path.endsWith("/build-cache/purge")) {
+      return json(res, 202, { appId: "app_1", state: "purging", jobId: "job_cache" });
+    }
+    json(res, 404, { error: "not found", code: "not_found" });
+  };
+  const krova = client();
+
+  const mounts = await krova.appPlatform.mounts.list("space_1", "app_1");
+  assert.equal(mounts[0]?.backup?.policyId, "pol_1");
+  const created = await krova.appPlatform.mounts.create(
+    "space_1",
+    "app_1",
+    { kind: "volume", name: "data", mountPath: "/data", sizeLimitMb: 1024 },
+    { idempotencyKey: "mount-1" },
+  );
+  assert.equal(created.mount.id, "mnt_1");
+  assert.deepEqual(seen.at(-1)?.body, {
+    kind: "volume",
+    name: "data",
+    mountPath: "/data",
+    sizeLimitMb: 1024,
+  });
+  assert.equal(seen.at(-1)?.headers["idempotency-key"], "mount-1");
+  const updated = await krova.appPlatform.mounts.update("space_1", "app_1", "mnt_1", {
+    mountPath: "/data2",
+    readOnly: true,
+  });
+  assert.equal(updated.mount.mountPath, "/data2");
+  assert.deepEqual(seen.at(-1)?.body, { mountPath: "/data2", readOnly: true });
+  assert.equal(seen.at(-1)?.method, "PATCH");
+  const removed = await krova.appPlatform.mounts.delete("space_1", "app_1", "mnt_1", {
+    confirm: true,
+    revision: 3,
+    idempotencyKey: "mount-del",
+  });
+  assert.deepEqual(removed, { deleted: true, id: "mnt_1" });
+  assert.deepEqual(seen.at(-1)?.body, { confirm: true, revision: 3 });
+  assert.equal(seen.at(-1)?.method, "DELETE");
+
+  const volumes = await krova.appPlatform.volumes.list("space_1", "app_1");
+  assert.equal(volumes[0]?.kind, "volume");
+  assert.equal(seen.at(-1)?.path, "/api/v1/spaces/space_1/apps/app_1/volumes");
+
+  const estimate = await krova.appPlatform.build.estimate("space_1", "app_1");
+  assert.equal(estimate.estimateMb, 7600);
+  assert.equal(estimate.capState?.cacheAvailable, true);
+  const purged = await krova.appPlatform.build.purgeCache("space_1", "app_1", {
+    idempotencyKey: "purge-1",
+  });
+  assert.ok("jobId" in purged && purged.state === "purging");
+  assert.equal(seen.at(-1)?.headers["idempotency-key"], "purge-1");
+});
+
+test("deployment build logs, space env, app backup download/log and policy run hit the routes", async () => {
+  seen.length = 0;
+  handler = (req, res, _body, entry) => {
+    if (entry.method === "GET" && entry.path.endsWith("/build-logs")) {
+      return json(res, 200, {
+        deploymentId: "dep_1",
+        buildId: "bld_1",
+        stream: "build",
+        lines: [{ line: 1, at: "2026-12-29T00:00:00.000Z", text: "Building..." }],
+        truncated: false,
+        nextAfterLine: 1,
+        totalBytes: 12,
+        complete: false,
+        retentionHours: 720,
+      });
+    }
+    if (entry.method === "GET" && entry.path === "/api/v1/spaces/space_1/env") {
+      return json(res, 200, {
+        spaceId: "space_1",
+        keys: [
+          {
+            key: "SHARED_KEY",
+            scope: "build",
+            secret: false,
+            description: "shared value",
+            updatedAt: "2026-12-29T00:00:00.000Z",
+          },
+        ],
+        redeployRequired: true,
+      });
+    }
+    if (entry.method === "PUT" && entry.path === "/api/v1/spaces/space_1/env") {
+      return json(res, 200, {
+        spaceId: "space_1",
+        applied: { set: ["SHARED_KEY"], unset: [] },
+        keys: [],
+        redeployRequired: true,
+      });
+    }
+    if (entry.method === "GET" && entry.path.endsWith("/backups/bkp_1/download")) {
+      return json(res, 200, {
+        url: "https://storage.example/bkp_1.age",
+        expiresAt: "2026-12-29T00:15:00.000Z",
+        filename: "web-volume-20261229-bkp_1.age",
+        sizeBytes: 2048,
+      });
+    }
+    if (entry.method === "GET" && entry.path.endsWith("/backups/bkp_1/log")) {
+      return json(res, 200, {
+        backupId: "bkp_1",
+        lines: [
+          {
+            sequence: 1,
+            level: "info",
+            message: "backup started",
+            createdAt: "2026-12-29T00:00:00.000Z",
+          },
+        ],
+      });
+    }
+    if (entry.method === "POST" && entry.path.endsWith("/backup-policies/pol_1/run")) {
+      return json(res, 202, { backupId: "bkp_2", id: "bkp_2", status: "queued" });
+    }
+    json(res, 404, { error: "not found", code: "not_found" });
+  };
+  const krova = client();
+
+  const buildLogs = await krova.deployments.buildLogs("space_1", "dep_1", {
+    tail: 50,
+    afterLine: 10,
+  });
+  assert.equal(buildLogs.deploymentId, "dep_1");
+  assert.equal(buildLogs.lines[0]?.text, "Building...");
+  const buildLogQuery = new URLSearchParams(seen.at(-1)?.query);
+  assert.equal(buildLogQuery.get("tail"), "50");
+  assert.equal(buildLogQuery.get("afterLine"), "10");
+
+  const spaceEnv = await krova.appPlatform.spaceEnv.list("space_1");
+  assert.equal(spaceEnv.keys[0]?.scope, "build");
+  assert.equal(spaceEnv.keys[0]?.description, "shared value");
+  assert.equal(spaceEnv.redeployRequired, true);
+  await krova.appPlatform.spaceEnv.set("space_1", "SHARED_KEY", "v", {
+    secret: true,
+    scope: "build",
+    description: "shared value",
+    idempotencyKey: "shared-1",
+  });
+  assert.deepEqual(seen.at(-1)?.body, {
+    set: { SHARED_KEY: "v" },
+    secret: true,
+    scope: "build",
+    descriptions: { SHARED_KEY: "shared value" },
+  });
+  assert.equal(seen.at(-1)?.headers["idempotency-key"], "shared-1");
+  await krova.appPlatform.spaceEnv.write("space_1", {
+    unset: ["OLD_SHARED"],
+    secretFlags: { SHARED_KEY: false },
+    scopeFlags: { SHARED_KEY: "both" },
+  });
+  assert.deepEqual(seen.at(-1)?.body, {
+    unset: ["OLD_SHARED"],
+    secretFlags: { SHARED_KEY: false },
+    scopeFlags: { SHARED_KEY: "both" },
+  });
+  await krova.appPlatform.spaceEnv.unset("space_1", "SHARED_KEY");
+  assert.deepEqual(seen.at(-1)?.body, { unset: ["SHARED_KEY"] });
+
+  const download = await krova.appPlatform.backups.download("space_1", "app_1", "bkp_1");
+  assert.equal(download.filename, "web-volume-20261229-bkp_1.age");
+  assert.equal(download.sizeBytes, 2048);
+  const log = await krova.appPlatform.backups.log("space_1", "app_1", "bkp_1");
+  assert.equal(log.lines[0]?.message, "backup started");
+  const run = await krova.appPlatform.backupPolicies.run("space_1", "app_1", "pol_1", {
+    idempotencyKey: "policy-run-1",
+  });
+  assert.equal(run.backupId, "bkp_2");
+  assert.equal(run.status, "queued");
+  assert.equal(seen.at(-1)?.method, "POST");
+  assert.equal(seen.at(-1)?.headers["idempotency-key"], "policy-run-1");
 });
 
 test("domains add, list, verify and delete", async () => {

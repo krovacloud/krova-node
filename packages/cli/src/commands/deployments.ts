@@ -184,6 +184,45 @@ export function deploymentsCommand(): Command {
     });
 
   cmd
+    .command("build-logs")
+    .argument("<deployment-id>", "the deployment ID (see `krova deployments list`)")
+    .option("--tail <n>", "number of recent build log lines, 1 to 500 (default 100)")
+    .option("--after-line <n>", "return lines after this line number (poll cursor)")
+    .description("show a deployment's build logs (numbered build output, newest last)")
+    .action(async (deploymentId: string, opts, c: Command) => {
+      const parse = (raw: unknown, flag: string, min: number, max: number): number => {
+        const text = String(raw ?? "").trim();
+        const n = Number(text);
+        if (!/^\d+$/.test(text) || !Number.isSafeInteger(n) || n < min || n > max) {
+          throw new Error(`${flag} must be a whole number from ${min} to ${max} (got "${String(raw)}")`);
+        }
+        return n;
+      };
+      const tail =
+        opts.tail !== undefined ? parse(opts.tail, "--tail", 1, 500) : undefined;
+      const afterLine =
+        opts.afterLine !== undefined
+          ? parse(opts.afterLine, "--after-line", 0, Number.MAX_SAFE_INTEGER)
+          : undefined;
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const page = await client.deployments.buildLogs(space, deploymentId, {
+        ...(tail !== undefined ? { tail } : {}),
+        ...(afterLine !== undefined ? { afterLine } : {}),
+      });
+      if (rt.json) return printJSON(page);
+      if (page.lines.length === 0) {
+        process.stdout.write(`No build logs for deployment ${deploymentId}.\n`);
+        return;
+      }
+      for (const line of page.lines) process.stdout.write(`${line.text}\n`);
+      if (page.truncated) {
+        process.stderr.write("(build log page truncated; lower --tail)\n");
+      }
+    });
+
+  cmd
     .command("cancel")
     .argument("<deployment-id>", "the deployment ID (see `krova deployments list`)")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")

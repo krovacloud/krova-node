@@ -65,8 +65,12 @@ export interface ComposeAppSource {
 
 export type AppSource = GitAppSource | ImageAppSource | ComposeAppSource;
 
+/** Where an env variable is visible: the serving container, build inputs, or both. */
+export type AppEnvScope = "runtime" | "build" | "both";
+
 export interface AppEnvKey {
   key: string;
+  scope: AppEnvScope;
   secret: boolean;
   updatedAt: string;
 }
@@ -153,6 +157,51 @@ export interface AppPort {
   expose: boolean;
 }
 
+export type AppMountKind = "volume" | "bind" | "file";
+
+export interface AppMountBackup {
+  enabled: boolean;
+  lastRunAt: string | null;
+  policyId: string;
+}
+
+export interface AppMount {
+  id: string;
+  appId: string;
+  kind: AppMountKind | string;
+  name: string | null;
+  mountPath: string;
+  hostPath: string | null;
+  content: string | null;
+  readOnly: boolean;
+  sizeLimitMb: number | null;
+  backup: AppMountBackup | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateAppMountInput {
+  kind: AppMountKind;
+  mountPath: string;
+  /** Named volume name (`kind: "volume"`) or relative file path (`kind: "file"`). */
+  name?: string;
+  /** Relative data path (`kind: "bind"`) or relative file path (`kind: "file"`). */
+  path?: string;
+  /** Data path for a bind mount; the `path` field is preferred. */
+  hostPath?: string;
+  content?: string;
+  readOnly?: boolean;
+  sizeLimitMb?: number | null;
+  /** Reject the write unless the app is still on this revision. */
+  revision?: number;
+}
+
+export type UpdateAppMountInput = Partial<Omit<CreateAppMountInput, "kind">>;
+
+export interface AppMountWriteResult {
+  mount: AppMount;
+}
+
 export interface App extends AppSummary {
   port?: number | null;
   ports?: AppPort[];
@@ -169,7 +218,8 @@ export interface App extends AppSummary {
   envKeys?: AppEnvKey[];
   domains?: AppDomain[];
   labels?: Record<string, string>;
-  volumes?: unknown[];
+  mounts?: AppMount[];
+  volumes?: AppMount[];
   currentRelease?: AppReleaseSummary | null;
   inFlightDeployment?: { id: string; status: string; phase: string | null } | null;
   passwordEnabled?: boolean;
@@ -437,12 +487,41 @@ export interface DeploymentLogsOptions extends Omit<AppLogsOptions, "service"> {
   limit?: number;
 }
 
+export interface BuildLogLine {
+  line: number;
+  at: string;
+  text: string;
+}
+
+export interface BuildLogPage {
+  buildId: string;
+  complete: boolean;
+  lines: BuildLogLine[];
+  nextAfterLine: number;
+  retentionHours: number;
+  stream: "build" | string;
+  totalBytes: number;
+  truncated: boolean;
+}
+
+export interface DeploymentBuildLogs extends BuildLogPage {
+  deploymentId: string;
+}
+
+export interface BuildLogsOptions {
+  /** Number of recent lines (1 to 500; default 100). */
+  tail?: number;
+  /** Return lines after this line number (poll cursor). */
+  afterLine?: number;
+}
+
 // ── Env ──────────────────────────────────────────────────────────────────────
 
 export interface AppEnv {
   appId: string;
   revision: number;
   keys: AppEnvKey[];
+  redeployRequired: boolean;
 }
 
 export interface AppEnvWriteResult {
@@ -455,7 +534,91 @@ export interface AppEnvWriteResult {
 export interface WriteEnvInput {
   set?: Record<string, string>;
   unset?: string[];
+  /** Mark every key in `set` as secret (or explicitly not secret). */
+  secret?: boolean;
+  /** Per-key secret flag edits without a value. */
+  secretFlags?: Record<string, boolean>;
+  /** Scope for every key in `set` when it is not in `scopeFlags`. */
+  scope?: AppEnvScope;
+  /** Per-key scope edits without a value. */
+  scopeFlags?: Record<string, AppEnvScope>;
 }
+
+export interface SpaceEnvKey {
+  key: string;
+  scope: AppEnvScope;
+  secret: boolean;
+  description: string | null;
+  updatedAt: string;
+}
+
+export interface SpaceEnv {
+  spaceId: string;
+  keys: SpaceEnvKey[];
+  redeployRequired: boolean;
+}
+
+export interface SpaceEnvWriteResult {
+  spaceId: string;
+  applied: { set: string[]; unset: string[] };
+  keys: SpaceEnvKey[];
+  redeployRequired: boolean;
+}
+
+export interface WriteSpaceEnvInput {
+  set?: Record<string, string>;
+  unset?: string[];
+  /** Mark every key in `set` as secret (or explicitly not secret). */
+  secret?: boolean;
+  /** Per-key secret flag edits without a value. */
+  secretFlags?: Record<string, boolean>;
+  /** Scope for every key in `set` when it is not in `scopeFlags`. */
+  scope?: AppEnvScope;
+  /** Per-key scope edits without a value. */
+  scopeFlags?: Record<string, AppEnvScope>;
+  /** Optional description per key; `null` clears it. */
+  descriptions?: Record<string, string | null>;
+}
+
+// ── Builds ──────────────────────────────────────────────────────────────────
+
+export interface BuildEstimateCapState {
+  appActive: number;
+  workspaceActive: number;
+  appLimit: number;
+  workspaceLimit: number;
+  cacheAvailable: boolean;
+}
+
+export interface BuildEstimateDetected {
+  builder: string;
+  framework: string;
+  lockfileMb?: number;
+}
+
+export interface BuildEstimate {
+  availableMb: number;
+  buildLease: { vcpus: number; ramMb: number; diskGb: number };
+  detected: BuildEstimateDetected;
+  estimateMb: number | null;
+  note: string;
+  source: "table" | "measured" | "none" | string;
+  version: number;
+  capState: BuildEstimateCapState | null;
+}
+
+export interface BuildCachePurgeQueued {
+  appId: string;
+  state: "purging" | string;
+  jobId: string;
+}
+
+export interface BuildCachePurgeSkipped {
+  purged: false;
+  reason: "no_cache" | string;
+}
+
+export type BuildCachePurgeResult = BuildCachePurgeQueued | BuildCachePurgeSkipped;
 
 // ── Usage, capacity, spend cap ──────────────────────────────────────────────
 
@@ -677,6 +840,31 @@ export interface CreateBackupInput {
 export interface BackupQueued {
   backupId: string;
   status: string;
+}
+
+export interface BackupPolicyRunResult {
+  backupId: string;
+  id: string;
+  status: string;
+}
+
+export interface AppBackupDownload {
+  url: string;
+  expiresAt: string;
+  filename: string;
+  sizeBytes: number | null;
+}
+
+export interface AppBackupLogLine {
+  sequence: number;
+  level: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface AppBackupLog {
+  backupId: string;
+  lines: AppBackupLogLine[];
 }
 
 export interface BackupRestoreQueued {
@@ -1363,6 +1551,107 @@ export class AppPlatform {
       ),
   };
 
+  // ── Mounts and volumes ───────────────────────────────────────────────────
+
+  readonly mounts = {
+    /** Every mount of an app (volumes, bind directories and inline files). */
+    list: async (spaceId: string, appId: string): Promise<AppMount[]> => {
+      const body = await this.request<CursorPage<AppMount>>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/mounts`,
+      );
+      return body.items ?? [];
+    },
+
+    /** Add a mount. It applies on the next deploy. */
+    create: (
+      spaceId: string,
+      appId: string,
+      body: CreateAppMountInput,
+      opts?: RequestOptions,
+    ): Promise<AppMountWriteResult> =>
+      this.request<AppMountWriteResult>(
+        "POST",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/mounts`,
+        {
+          body,
+          ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+
+    /** Change a mount's path, flags or content (`kind` is immutable). */
+    update: (
+      spaceId: string,
+      appId: string,
+      mountId: string,
+      body: UpdateAppMountInput,
+      opts?: RequestOptions,
+    ): Promise<AppMountWriteResult> =>
+      this.request<AppMountWriteResult>(
+        "PATCH",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/mounts/${segment(mountId)}`,
+        {
+          body,
+          ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+
+    /** Remove a mount. Requires `confirm: true`. */
+    delete: (
+      spaceId: string,
+      appId: string,
+      mountId: string,
+      opts: { confirm: true; revision?: number; idempotencyKey?: string },
+    ): Promise<{ deleted: boolean; id: string }> =>
+      this.request<{ deleted: boolean; id: string }>(
+        "DELETE",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/mounts/${segment(mountId)}`,
+        {
+          body: {
+            confirm: opts.confirm === true,
+            ...(opts.revision !== undefined ? { revision: opts.revision } : {}),
+          },
+          ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+  };
+
+  readonly volumes = {
+    /** The app's named volume mounts, each with its backup pointer. */
+    list: async (spaceId: string, appId: string): Promise<AppMount[]> => {
+      const body = await this.request<CursorPage<AppMount>>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/volumes`,
+      );
+      return body.items ?? [];
+    },
+  };
+
+  // ── Builds ───────────────────────────────────────────────────────────────
+
+  readonly build = {
+    /** Versioned build-memory estimate for the app's repository. */
+    estimate: (spaceId: string, appId: string): Promise<BuildEstimate> =>
+      this.request<BuildEstimate>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/build-estimate`,
+      ),
+
+    /** Clean the app's saved build cache on every host; `purged: false` means there was none. */
+    purgeCache: (
+      spaceId: string,
+      appId: string,
+      opts?: RequestOptions,
+    ): Promise<BuildCachePurgeResult> =>
+      this.request<BuildCachePurgeResult>(
+        "POST",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/build-cache/purge`,
+        {
+          ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+  };
+
   // ── Deployments ──────────────────────────────────────────────────────────
 
   readonly deployments = {
@@ -1490,6 +1779,18 @@ export class AppPlatform {
         `/spaces/${segment(spaceId)}/deployments/${segment(deploymentId)}/logs`,
         { query: { ...opts } },
       ),
+
+    /** Build log page for a deployment: numbered lines, newest last, capped at 500 lines. */
+    buildLogs: (
+      spaceId: string,
+      deploymentId: string,
+      opts: BuildLogsOptions = {},
+    ): Promise<DeploymentBuildLogs> =>
+      this.request<DeploymentBuildLogs>(
+        "GET",
+        `/spaces/${segment(spaceId)}/deployments/${segment(deploymentId)}/build-logs`,
+        { query: { ...opts } },
+      ),
   };
 
   // ── Env ──────────────────────────────────────────────────────────────────
@@ -1518,9 +1819,18 @@ export class AppPlatform {
       appId: string,
       key: string,
       value: string,
-      opts?: RequestOptions,
+      opts?: RequestOptions & { secret?: boolean; scope?: AppEnvScope },
     ): Promise<AppEnvWriteResult> =>
-      this.env.write(spaceId, appId, { set: { [key]: value } }, opts),
+      this.env.write(
+        spaceId,
+        appId,
+        {
+          set: { [key]: value },
+          ...(opts?.secret !== undefined ? { secret: opts.secret } : {}),
+          ...(opts?.scope !== undefined ? { scope: opts.scope } : {}),
+        },
+        opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
+      ),
 
     unset: (
       spaceId: string,
@@ -1535,6 +1845,46 @@ export class AppPlatform {
       values: Record<string, string>,
       opts?: RequestOptions,
     ): Promise<AppEnvWriteResult> => this.env.write(spaceId, appId, { set: values }, opts),
+  };
+
+  /** Workspace-shared env variables, merged under every app's own values (the app wins). */
+  readonly spaceEnv = {
+    list: (spaceId: string): Promise<SpaceEnv> =>
+      this.request<SpaceEnv>("GET", `/spaces/${segment(spaceId)}/env`),
+
+    write: (
+      spaceId: string,
+      body: WriteSpaceEnvInput,
+      opts?: RequestOptions,
+    ): Promise<SpaceEnvWriteResult> =>
+      this.request<SpaceEnvWriteResult>("PUT", `/spaces/${segment(spaceId)}/env`, {
+        body,
+        ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+      }),
+
+    set: (
+      spaceId: string,
+      key: string,
+      value: string,
+      opts?: RequestOptions & { secret?: boolean; scope?: AppEnvScope; description?: string | null },
+    ): Promise<SpaceEnvWriteResult> =>
+      this.spaceEnv.write(
+        spaceId,
+        {
+          set: { [key]: value },
+          ...(opts?.secret !== undefined ? { secret: opts.secret } : {}),
+          ...(opts?.scope !== undefined ? { scope: opts.scope } : {}),
+          ...(opts?.description !== undefined ? { descriptions: { [key]: opts.description } } : {}),
+        },
+        opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
+      ),
+
+    unset: (
+      spaceId: string,
+      key: string,
+      opts?: RequestOptions,
+    ): Promise<SpaceEnvWriteResult> =>
+      this.spaceEnv.write(spaceId, { unset: [key] }, opts),
   };
 
   // ── Domains ──────────────────────────────────────────────────────────────
@@ -1923,6 +2273,20 @@ export class AppPlatform {
         `/spaces/${segment(spaceId)}/apps/${segment(appId)}/backups/${segment(backupId)}`,
       ),
 
+    /** Short-lived (15 min) download link for a succeeded app backup. */
+    download: (spaceId: string, appId: string, backupId: string): Promise<AppBackupDownload> =>
+      this.request<AppBackupDownload>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/backups/${segment(backupId)}/download`,
+      ),
+
+    /** Run log lines for an app backup job (up to 500, oldest first). */
+    log: (spaceId: string, appId: string, backupId: string): Promise<AppBackupLog> =>
+      this.request<AppBackupLog>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/backups/${segment(backupId)}/log`,
+      ),
+
     delete: (
       spaceId: string,
       appId: string,
@@ -2008,6 +2372,21 @@ export class AppPlatform {
       this.request<{ deleted: boolean; id: string }>(
         "DELETE",
         `/spaces/${segment(spaceId)}/apps/${segment(appId)}/backup-policies/${segment(policyId)}`,
+        {
+          ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+
+    /** Queue a backup from this policy now; the policy's own schedule is kept. */
+    run: (
+      spaceId: string,
+      appId: string,
+      policyId: string,
+      opts?: RequestOptions,
+    ): Promise<BackupPolicyRunResult> =>
+      this.request<BackupPolicyRunResult>(
+        "POST",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/backup-policies/${segment(policyId)}/run`,
         {
           ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
         },

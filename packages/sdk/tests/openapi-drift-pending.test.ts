@@ -157,6 +157,22 @@ test("pointers broader than one operation or one schema field are refused", asyn
   }
 });
 
+test("the top-level tags list can be pending as a whole, never one entry", async () => {
+  const withTags = structuredClone(live) as typeof live & { tags?: unknown };
+  withTags.tags = [{ name: "Apps", description: "App platform" }];
+
+  const r = await run(withTags, ["/tags"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes("/tags"), "names the skipped pointer");
+
+  const drift = await run(withTags, null);
+  assert.equal(drift.code, 1);
+
+  const tooDeep = await run(withTags, ["/tags/0"]);
+  assert.equal(tooDeep.code, 2);
+  assert.match(tooDeep.stderr, /too broad/);
+});
+
 test("a schema's whole required list can be pending, so a new response field can be both added and required", async () => {
   const withRequired = structuredClone(live) as typeof live;
   (withRequired.components.schemas.Space as Record<string, unknown>).required = ["id"];

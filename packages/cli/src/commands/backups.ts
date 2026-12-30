@@ -184,28 +184,66 @@ export function backupsCommand(): Command {
     printKeyValue(backupPairs(backup));
   });
 
-  cmd
-    .command("download")
-    .argument("<backup>", "backup name or ID")
-    .description("print a link to download the backup's .cube archive (valid for 15 minutes)")
-    .action(async (ref: string, _opts, c: Command) => {
-      const rt = getRuntime(c);
-      const client = makeClient(rt.res);
-      const space = await resolveSpace(rt);
-      const link = await client.backups.download(space, await resolveBackup(client, space, ref));
+  appBackupOptions(
+    cmd
+      .command("download")
+      .argument("<backup>", "backup name or ID (or app backup ID with --app)")
+      .description("print a link to download the backup's .cube archive (valid for 15 minutes)"),
+  ).action(async (ref: string, opts, c: Command) => {
+    const rt = getRuntime(c);
+    const client = makeClient(rt.res);
+    const space = await resolveSpace(rt);
+    if (isAppMode(opts)) {
+      const app = await appForBackups(client, space, opts);
+      const link = await client.appPlatform.backups.download(space, app.id, ref);
       if (rt.json) return printJSON(link);
-      if (!link) throw new Error("the API returned no download link");
       printKeyValue([
         ["URL", link.url ?? ""],
         ["File", link.filename ?? ""],
         ["Size (bytes)", link.sizeBytes == null ? "" : String(link.sizeBytes)],
         ["Expires", link.expiresAt ?? ""],
       ]);
-      // The link needs no further authentication, and the archive is the whole disk.
       process.stderr.write(
         "Anyone with this link can download the archive until it expires. Do not paste it anywhere shared.\n"
       );
-    });
+      return;
+    }
+    const link = await client.backups.download(space, await resolveBackup(client, space, ref));
+    if (rt.json) return printJSON(link);
+    if (!link) throw new Error("the API returned no download link");
+    printKeyValue([
+      ["URL", link.url ?? ""],
+      ["File", link.filename ?? ""],
+      ["Size (bytes)", link.sizeBytes == null ? "" : String(link.sizeBytes)],
+      ["Expires", link.expiresAt ?? ""],
+    ]);
+    // The link needs no further authentication, and the archive is the whole disk.
+    process.stderr.write(
+      "Anyone with this link can download the archive until it expires. Do not paste it anywhere shared.\n"
+    );
+  });
+
+  appBackupOptions(
+    cmd
+      .command("log")
+      .argument("<backup-id>", "the app backup ID (see `krova backups list --app <app>`)")
+      .description("show the run log of an app backup (use --app or krova.toml app)"),
+  ).action(async (backupId: string, opts, c: Command) => {
+    const rt = getRuntime(c);
+    const client = makeClient(rt.res);
+    const space = await resolveSpace(rt);
+    const app = await appForBackups(client, space, opts);
+    const log = await client.appPlatform.backups.log(space, app.id, backupId);
+    if (rt.json) return printJSON(log);
+    if (log.lines.length === 0) {
+      process.stdout.write(`No log lines for backup ${backupId}.\n`);
+      return;
+    }
+    printTable(
+      ["SEQUENCE", "LEVEL", "MESSAGE", "CREATED"],
+      log.lines.map((l) => [String(l.sequence), l.level, l.message, l.createdAt]),
+    );
+  });
 
   cmd
     .command("share")
@@ -508,6 +546,29 @@ export function backupsCommand(): Command {
     );
     if (rt.json) return printJSON(policy);
     process.stdout.write(`Updated backup policy ${policy.id} for ${app.name}\n`);
+  });
+
+  appBackupOptions(
+    policies
+      .command("run")
+      .argument("<policy-id>", "the policy ID")
+      .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+      .description("run a backup policy now (the schedule is kept)"),
+  ).action(async (policyId: string, opts, c: Command) => {
+    const rt = getRuntime(c);
+    const client = makeClient(rt.res);
+    const space = await resolveSpace(rt);
+    const app = await appForBackups(client, space, opts);
+    const result = await client.appPlatform.backupPolicies.run(
+      space,
+      app.id,
+      policyId,
+      opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
+    );
+    if (rt.json) return printJSON(result);
+    process.stdout.write(
+      `Backup ${result.backupId} queued from policy ${policyId} for ${app.name} (${result.status})\n`,
+    );
   });
 
   appBackupOptions(

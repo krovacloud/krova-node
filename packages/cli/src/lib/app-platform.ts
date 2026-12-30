@@ -169,6 +169,19 @@ export async function optionalProjectFilter(
   return (await resolveProject(client, spaceId, ref)).id;
 }
 
+/** Resolve an app from a positional arg, `--app`, or krova.toml, narrowed by `--project`. */
+export async function resolveAppFromCommand(
+  client: KrovaClient,
+  spaceId: string,
+  arg: string | undefined,
+  opts: { app?: unknown; project?: unknown },
+): Promise<AppSummary> {
+  const config = loadLocalConfigSafe() ?? {};
+  const projectId = await optionalProjectFilter(client, spaceId, opts.project, config);
+  const ref = appRefFrom(arg, opts.app, config);
+  return resolveApp(client, spaceId, ref, { ...(projectId ? { projectId } : {}) });
+}
+
 export function appUrl(app: Pick<AppSummary, "defaultUrl" | "hostnames">): string | null {
   if (app.defaultUrl) return app.defaultUrl;
   const host = app.hostnames?.[0];

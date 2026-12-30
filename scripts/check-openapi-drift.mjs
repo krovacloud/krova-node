@@ -40,8 +40,9 @@
 // Pointers must be narrow: `/paths/<path>/<method>` or deeper, or
 // `/components/schemas/<Schema>/properties/<field>` or deeper, or
 // `/components/schemas/<Schema>/required` (a new response field that is also
-// listed as required moves that one array). Anything broader
-// (a whole schema, a whole path, the root) would hide too much and exits 2.
+// listed as required moves that one array), or `/tags` (display metadata
+// only; it never shapes a generated type). Anything broader (a whole schema,
+// a whole path, the root) would hide too much and exits 2.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -90,9 +91,13 @@ const checkNarrow = (pointer, keys) => {
     keys[0] === "components" && keys[1] === "schemas" && keys[3] === "properties" && keys.length >= 5;
   const requiredSet =
     keys[0] === "components" && keys[1] === "schemas" && keys[3] === "required" && keys.length === 4;
-  if (operation || field || requiredSet) return;
+  // The top-level tag list carries only display names and descriptions; it
+  // never feeds the generated SDK types, so a new/documented tag is pending as
+  // a whole rather than hiding an operation or a schema field.
+  const tagList = keys.length === 1 && keys[0] === "tags";
+  if (operation || field || requiredSet || tagList) return;
   console.error(
-    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, /components/schemas/<Schema>/properties/<field> or deeper, or /components/schemas/<Schema>/required.`,
+    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, /components/schemas/<Schema>/properties/<field> or deeper, /components/schemas/<Schema>/required, or /tags.`,
   );
   process.exit(2);
 };

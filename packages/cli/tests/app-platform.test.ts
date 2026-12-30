@@ -144,6 +144,9 @@ let projects: Array<Record<string, unknown>> = [];
 let apps: FakeApp[] = [];
 let deployments: Array<Record<string, unknown>> = [];
 let env: Record<string, string> = {};
+let envMeta: Record<string, { secret: boolean; scope: string }> = {};
+let sharedEnv: Record<string, { value: string; secret: boolean; scope: string; description: string | null }> = {};
+let mounts: Array<Record<string, unknown>> = [];
 let backups: Array<Record<string, unknown>> = [];
 let policies: Array<Record<string, unknown>> = [];
 let previews: Array<Record<string, unknown>> = [];
@@ -181,6 +184,9 @@ function reset(): void {
   apps = [];
   deployments = [];
   env = {};
+  envMeta = {};
+  sharedEnv = {};
+  mounts = [];
   backups = [];
   policies = [];
   previews = [];
@@ -224,8 +230,25 @@ function addApp(partial: Partial<FakeApp> & { name: string; projectId?: string }
   return app;
 }
 
-function envKeysOf(): Array<{ key: string; secret: boolean; updatedAt: string }> {
-  return Object.keys(env).map((key) => ({ key, secret: /SECRET|TOKEN|PASSWORD|KEY/.test(key), updatedAt: now }));
+function envKeysOf(): Array<{ key: string; scope: string; secret: boolean; updatedAt: string }> {
+  return Object.keys(env).map((key) => ({
+    key,
+    scope: envMeta[key]?.scope ?? "runtime",
+    secret: envMeta[key]?.secret ?? /SECRET|TOKEN|PASSWORD|KEY/.test(key),
+    updatedAt: now,
+  }));
+}
+
+function sharedEnvKeys() {
+  return Object.entries(sharedEnv)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, v]) => ({
+      key,
+      scope: v.scope,
+      secret: v.secret,
+      description: v.description,
+      updatedAt: now,
+    }));
 }
 
 function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameters<Parameters<MockApi["on"]>[0]>[1], bodyText: string) {
@@ -547,6 +570,20 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       verify: null,
     });
   }
+  const buildLogsMatch = /^\/deployments\/([^/]+)\/build-logs$/.exec(path);
+  if (method === "GET" && buildLogsMatch) {
+    return ok({
+      deploymentId: buildLogsMatch[1],
+      buildId: "bld_1",
+      stream: "build",
+      lines: [{ line: 1, at: now, text: "Cloning repository..." }],
+      truncated: false,
+      nextAfterLine: 1,
+      totalBytes: 22,
+      complete: true,
+      retentionHours: 720,
+    });
+  }
   const logsMatch = /^\/deployments\/([^/]+)\/logs$/.exec(path);
   if (method === "GET" && logsMatch) {
     return ok({
@@ -629,12 +666,54 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
   if (envMatch) {
     const app = apps.find((a) => a.id === envMatch[1]);
     if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
-    if (method === "GET") return ok({ appId: app.id, revision: app.revision, keys: envKeysOf() });
+    if (method === "GET") {
+      return ok({
+        appId: app.id,
+        revision: app.revision,
+        keys: envKeysOf(),
+        redeployRequired: true,
+      });
+    }
     if (method === "PUT") {
       const set = (body?.set ?? {}) as Record<string, string>;
       const unset = Array.isArray(body?.unset) ? (body.unset as string[]) : [];
       for (const [key, value] of Object.entries(set)) env[key] = value;
-      for (const key of unset) delete env[key];
+      for (const key of unset) {
+        delete env[key];
+        delete envMeta[key];
+      }
+      if (typeof body?.secret === "boolean") {
+        for (const key of Object.keys(set)) {
+          envMeta[key] = {
+            secret: body.secret,
+            scope: envMeta[key]?.scope ?? "runtime",
+          };
+        }
+      }
+      if (typeof body?.scope === "string") {
+        for (const key of Object.keys(set)) {
+          envMeta[key] = {
+            secret: envMeta[key]?.secret ?? /SECRET|TOKEN|PASSWORD|KEY/.test(key),
+            scope: body.scope,
+          };
+        }
+      }
+      if (body?.secretFlags && typeof body.secretFlags === "object") {
+        for (const [key, flag] of Object.entries(body.secretFlags as Record<string, boolean>)) {
+          envMeta[key] = {
+            secret: flag,
+            scope: envMeta[key]?.scope ?? "runtime",
+          };
+        }
+      }
+      if (body?.scopeFlags && typeof body.scopeFlags === "object") {
+        for (const [key, scope] of Object.entries(body.scopeFlags as Record<string, string>)) {
+          envMeta[key] = {
+            secret: envMeta[key]?.secret ?? /SECRET|TOKEN|PASSWORD|KEY/.test(key),
+            scope,
+          };
+        }
+      }
       app.envKeys = envKeysOf();
       return ok({
         appId: app.id,
@@ -643,6 +722,127 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
         redeployRequired: true,
       });
     }
+  }
+  if (path === "/env") {
+    if (method === "GET") {
+      return ok({ spaceId: "space_1", keys: sharedEnvKeys(), redeployRequired: true });
+    }
+    if (method === "PUT") {
+      const set = (body?.set ?? {}) as Record<string, string>;
+      const unset = Array.isArray(body?.unset) ? (body.unset as string[]) : [];
+      for (const [key, value] of Object.entries(set)) {
+        const current = sharedEnv[key];
+        sharedEnv[key] = {
+          value,
+          secret:
+            (body?.secretFlags as Record<string, boolean> | undefined)?.[key] ??
+            (typeof body?.secret === "boolean" ? body.secret : undefined) ??
+            current?.secret ??
+            /SECRET|TOKEN|PASSWORD|KEY/.test(key),
+          scope:
+            (body?.scopeFlags as Record<string, string> | undefined)?.[key] ??
+            (typeof body?.scope === "string" ? body.scope : undefined) ??
+            current?.scope ??
+            "runtime",
+          description: current?.description ?? null,
+        };
+      }
+      for (const key of unset) delete sharedEnv[key];
+      if (body?.descriptions && typeof body.descriptions === "object") {
+        for (const [key, value] of Object.entries(body.descriptions as Record<string, string | null>)) {
+          if (sharedEnv[key]) sharedEnv[key].description = value;
+        }
+      }
+      return ok({
+        spaceId: "space_1",
+        applied: { set: Object.keys(set), unset },
+        keys: sharedEnvKeys(),
+        redeployRequired: true,
+      });
+    }
+  }
+  const mountsMatch = /^\/apps\/([^/]+)\/mounts$/.exec(path);
+  if (mountsMatch) {
+    const app = apps.find((a) => a.id === mountsMatch[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    if (method === "GET") {
+      return ok({ items: mounts.filter((m) => m.appId === app.id), nextCursor: null });
+    }
+    if (method === "POST") {
+      const mount = {
+        id: newId("mnt"),
+        appId: app.id,
+        kind: body?.kind,
+        name: body?.name ?? null,
+        mountPath: body?.mountPath,
+        hostPath: body?.path ?? body?.hostPath ?? null,
+        content: body?.content ?? null,
+        readOnly: body?.readOnly ?? body?.kind === "file",
+        sizeLimitMb: body?.sizeLimitMb ?? null,
+        backup: body?.kind === "volume" ? { enabled: true, lastRunAt: null, policyId: "pol_1" } : null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mounts.push(mount);
+      return ok({ mount }, 201);
+    }
+  }
+  const mountOne = /^\/apps\/([^/]+)\/mounts\/([^/]+)$/.exec(path);
+  if (mountOne) {
+    const mount = mounts.find((m) => m.appId === mountOne[1] && m.id === mountOne[2]);
+    if (!mount) return ok({ error: "not found", code: "mount_not_found" }, 404);
+    if (method === "PATCH") {
+      if (body?.mountPath !== undefined) mount.mountPath = body.mountPath;
+      if (body?.name !== undefined) mount.name = body.name;
+      if (body?.path !== undefined) {
+        if (mount.kind === "file") mount.name = body.path;
+        else mount.hostPath = body.path;
+      }
+      if (body?.content !== undefined) mount.content = body.content;
+      if (body?.readOnly !== undefined) mount.readOnly = body.readOnly;
+      if (body?.sizeLimitMb !== undefined) mount.sizeLimitMb = body.sizeLimitMb;
+      mount.updatedAt = now;
+      return ok({ mount });
+    }
+    if (method === "DELETE") {
+      if (body?.confirm !== true) {
+        return ok({ error: "confirm required", code: "confirmation_required" }, 400);
+      }
+      mounts = mounts.filter((m) => m !== mount);
+      return ok({ deleted: true, id: mount.id as string });
+    }
+  }
+  const volumesMatch = /^\/apps\/([^/]+)\/volumes$/.exec(path);
+  if (method === "GET" && volumesMatch) {
+    const app = apps.find((a) => a.id === volumesMatch[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    return ok({
+      items: mounts.filter((m) => m.appId === app.id && m.kind === "volume"),
+      nextCursor: null,
+    });
+  }
+  const buildEstimate = /^\/apps\/([^/]+)\/build-estimate$/.exec(path);
+  if (method === "GET" && buildEstimate) {
+    return ok({
+      estimateMb: 7600,
+      source: "table",
+      version: 1,
+      detected: { builder: "railpack", framework: "nextjs", lockfileMb: 3.2 },
+      availableMb: 6144,
+      buildLease: { vcpus: 4, ramMb: 8192, diskGb: 40 },
+      capState: {
+        appActive: 0,
+        workspaceActive: 0,
+        appLimit: 1,
+        workspaceLimit: 3,
+        cacheAvailable: true,
+      },
+      note: "Estimate from the repository type and lockfile size.",
+    });
+  }
+  const buildCachePurge = /^\/apps\/([^/]+)\/build-cache\/purge$/.exec(path);
+  if (method === "POST" && buildCachePurge) {
+    return ok({ appId: buildCachePurge[1], state: "purging", jobId: "job_cache" }, 202);
   }
   const domainsMatch = /^\/apps\/([^/]+)\/domains$/.exec(path);
   if (domainsMatch) {
@@ -716,6 +916,41 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
   const backupRestore = /^\/apps\/([^/]+)\/backups\/([^/]+)\/restore$/.exec(path);
   if (method === "POST" && backupRestore) {
     return ok({ restoreId: "rs_1", status: "queued" }, 202);
+  }
+  const backupDownload = /^\/apps\/([^/]+)\/backups\/([^/]+)\/download$/.exec(path);
+  if (method === "GET" && backupDownload) {
+    return ok({
+      url: `https://storage.example/${backupDownload[2]}.age`,
+      expiresAt: "2026-12-29T00:15:00.000Z",
+      filename: `web-volume-20261229-${backupDownload[2]}.age`,
+      sizeBytes: 2048,
+    });
+  }
+  const backupLog = /^\/apps\/([^/]+)\/backups\/([^/]+)\/log$/.exec(path);
+  if (method === "GET" && backupLog) {
+    return ok({
+      backupId: backupLog[2],
+      lines: [
+        { sequence: 1, level: "info", message: "backup started", createdAt: now },
+        { sequence: 2, level: "info", message: "backup finished", createdAt: now },
+      ],
+    });
+  }
+  const policyRun = /^\/apps\/([^/]+)\/backup-policies\/([^/]+)\/run$/.exec(path);
+  if (method === "POST" && policyRun) {
+    const backup = {
+      id: "bkp_2",
+      appId: policyRun[1],
+      appName: "web",
+      status: "queued",
+      targetKind: "volume_archive",
+      policyId: policyRun[2],
+      destinationId: "dst_1",
+      sizeBytes: null,
+      createdAt: now,
+    };
+    backups.push(backup);
+    return ok({ backupId: "bkp_2", id: "bkp_2", status: "queued" }, 202);
   }
   const backupOne = /^\/apps\/([^/]+)\/backups\/([^/]+)$/.exec(path);
   if (backupOne) {
@@ -1448,4 +1683,244 @@ test("krova templates deploy flags and template run commands", async () => {
   assert.match(cancel.stdout, /run_1 cancelled/);
   const cancelReq = requests.find((r) => r.method === "POST" && r.path === "/template-runs/run_1/cancel");
   assert.deepEqual(cancelReq?.body, { confirm: true });
+});
+
+test("krova env set sends secret and scope flags; env shared manages workspace variables", async () => {
+  reset();
+  addApp({ name: "web" });
+  const set = await runCli(api.baseUrl, [
+    "env",
+    "set",
+    "API_TOKEN",
+    "secret-value",
+    "-a",
+    "web",
+    "--secret",
+    "--scope",
+    "build",
+  ]);
+  assert.equal(set.code, 0, set.stderr);
+  assert.doesNotMatch(set.stdout, /secret-value/);
+  const put = requests.find((r) => r.method === "PUT" && r.path === "/apps/app_1/env");
+  assert.deepEqual(put?.body, {
+    set: { API_TOKEN: "secret-value" },
+    secret: true,
+    scope: "build",
+  });
+
+  const flagSet = await runCli(api.baseUrl, [
+    "env",
+    "set",
+    "OTHER",
+    "v",
+    "-a",
+    "web",
+    "--secret-flag",
+    "LEGACY_KEY=false",
+    "--scope-flag",
+    "LEGACY_KEY=both",
+    "--json",
+  ]);
+  assert.equal(flagSet.code, 0, flagSet.stderr);
+  const flagPut = requests.find(
+    (r) => r.method === "PUT" && r.path === "/apps/app_1/env" && JSON.stringify(r.body).includes("secretFlags"),
+  );
+  assert.deepEqual(flagPut?.body, {
+    set: { OTHER: "v" },
+    secretFlags: { LEGACY_KEY: false },
+    scopeFlags: { LEGACY_KEY: "both" },
+  });
+
+  const list = await runCli(api.baseUrl, ["env", "list", "-a", "web"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /KEY\s+SCOPE\s+SECRET\s+UPDATED/);
+  assert.match(list.stdout, /API_TOKEN\s+build\s+yes/);
+
+  const sharedSet = await runCli(api.baseUrl, [
+    "env",
+    "shared",
+    "set",
+    "SHARED_KEY",
+    "shared-value",
+    "--secret",
+    "--scope",
+    "both",
+    "--description",
+    "shared desc",
+  ]);
+  assert.equal(sharedSet.code, 0, sharedSet.stderr);
+  assert.doesNotMatch(sharedSet.stdout, /shared-value/);
+  const sharedPut = requests.find((r) => r.method === "PUT" && r.path === "/env");
+  assert.deepEqual(sharedPut?.body, {
+    set: { SHARED_KEY: "shared-value" },
+    secret: true,
+    scope: "both",
+    descriptions: { SHARED_KEY: "shared desc" },
+  });
+
+  const sharedList = await runCli(api.baseUrl, ["env", "shared", "list"]);
+  assert.equal(sharedList.code, 0, sharedList.stderr);
+  assert.match(sharedList.stdout, /SHARED_KEY\s+both\s+yes\s+shared desc/);
+
+  const sharedUnset = await runCli(api.baseUrl, ["env", "shared", "unset", "SHARED_KEY"]);
+  assert.equal(sharedUnset.code, 0, sharedUnset.stderr);
+  assert.equal("SHARED_KEY" in sharedEnv, false);
+  assert.ok(
+    requests.some(
+      (r) =>
+        r.method === "PUT" &&
+        r.path === "/env" &&
+        JSON.stringify(r.body) === JSON.stringify({ unset: ["SHARED_KEY"] }),
+    ),
+  );
+});
+
+test("krova mounts, volumes and build estimate/purge", async () => {
+  reset();
+  addApp({ name: "web" });
+  const add = await runCli(api.baseUrl, [
+    "mounts",
+    "add",
+    "web",
+    "--kind",
+    "volume",
+    "--name",
+    "data",
+    "--mount-path",
+    "/data",
+    "--size-limit-mb",
+    "512",
+  ]);
+  assert.equal(add.code, 0, add.stderr);
+  assert.match(add.stdout, /Added volume mount \/data to web \(mnt_1\)/);
+  const created = requests.find((r) => r.method === "POST" && r.path === "/apps/app_1/mounts");
+  assert.deepEqual(created?.body, {
+    kind: "volume",
+    mountPath: "/data",
+    name: "data",
+    sizeLimitMb: 512,
+  });
+
+  const list = await runCli(api.baseUrl, ["mounts", "list", "web"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /mnt_1\s+volume\s+\/data\s+data/);
+
+  const volumes = await runCli(api.baseUrl, ["volumes", "list", "web"]);
+  assert.equal(volumes.code, 0, volumes.stderr);
+  assert.match(volumes.stdout, /mnt_1\s+volume\s+\/data\s+data/);
+  assert.ok(requests.some((r) => r.method === "GET" && r.path === "/apps/app_1/volumes"));
+
+  const update = await runCli(api.baseUrl, [
+    "mounts",
+    "update",
+    "web",
+    "mnt_1",
+    "--mount-path",
+    "/data2",
+    "--read-only",
+    "on",
+  ]);
+  assert.equal(update.code, 0, update.stderr);
+  const patched = requests.find((r) => r.method === "PATCH" && r.path === "/apps/app_1/mounts/mnt_1");
+  assert.deepEqual(patched?.body, { mountPath: "/data2", readOnly: true });
+
+  const estimate = await runCli(api.baseUrl, ["build", "estimate", "web"]);
+  assert.equal(estimate.code, 0, estimate.stderr);
+  assert.match(estimate.stdout, /Estimate\s+7600 MB/);
+  assert.match(estimate.stdout, /Framework\s+nextjs/);
+  assert.match(estimate.stdout, /Cache\s+available/);
+
+  const estimateJson = await runCli(api.baseUrl, ["build", "estimate", "web", "--json"]);
+  assert.equal(estimateJson.code, 0, estimateJson.stderr);
+  assert.equal(JSON.parse(estimateJson.stdout).estimateMb, 7600);
+
+  const purge = await runCli(api.baseUrl, ["build", "purge-cache", "web"]);
+  assert.equal(purge.code, 0, purge.stderr);
+  assert.match(purge.stdout, /Build cache purge queued for web \(job job_cache\)/);
+  assert.ok(requests.some((r) => r.method === "POST" && r.path === "/apps/app_1/build-cache/purge"));
+
+  const rm = await runCli(api.baseUrl, ["mounts", "rm", "web", "mnt_1", "--yes"]);
+  assert.equal(rm.code, 0, rm.stderr);
+  assert.match(rm.stdout, /Removed mount mnt_1 from web/);
+  assert.equal(mounts.length, 0);
+  const deleted = requests.find((r) => r.method === "DELETE" && r.path === "/apps/app_1/mounts/mnt_1");
+  assert.deepEqual(deleted?.body, { confirm: true });
+});
+
+test("krova deployments build-logs and app backup download/log/policy run", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  deployments.push({
+    id: "dep_1",
+    appId: "app_1",
+    appName: "web",
+    status: "succeeded",
+    phase: "done",
+    source: {},
+    message: null,
+    timings: { queuedAt: now, startedAt: now, finishedAt: now },
+    error: null,
+    releaseId: null,
+    createdAt: now,
+  });
+  backups.push({
+    id: "bkp_1",
+    appId: "app_1",
+    appName: "web",
+    status: "succeeded",
+    targetKind: "volume_archive",
+    policyId: null,
+    destinationId: "dst_1",
+    sizeBytes: 2048,
+    createdAt: now,
+    startedAt: now,
+    finishedAt: now,
+    expiresAt: null,
+    error: null,
+  });
+  policies.push({
+    id: "pol_1",
+    appId: "app_1",
+    destinationId: "dst_1",
+    targetKind: "volume_archive",
+    cron: "0 3 * * *",
+    timezone: null,
+    keepDaily: 7,
+    keepWeekly: 4,
+    keepMonthly: 0,
+    enabled: true,
+    lastRunAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const buildLogs = await runCli(api.baseUrl, [
+    "deployments",
+    "build-logs",
+    "dep_1",
+    "--tail",
+    "50",
+    "--after-line",
+    "0",
+  ]);
+  assert.equal(buildLogs.code, 0, buildLogs.stderr);
+  assert.match(buildLogs.stdout, /Cloning repository\.\.\./);
+  assert.ok(
+    requests.some((r) => r.method === "GET" && r.path === "/deployments/dep_1/build-logs?tail=50&afterLine=0"),
+  );
+
+  const download = await runCli(api.baseUrl, ["backups", "download", "bkp_1", "--app", "web"]);
+  assert.equal(download.code, 0, download.stderr);
+  assert.match(download.stdout, /https:\/\/storage\.example\/bkp_1\.age/);
+  assert.match(download.stdout, /web-volume-20261229-bkp_1\.age/);
+
+  const log = await runCli(api.baseUrl, ["backups", "log", "bkp_1", "--app", "web"]);
+  assert.equal(log.code, 0, log.stderr);
+  assert.match(log.stdout, /backup started/);
+  assert.match(log.stdout, /backup finished/);
+
+  const run = await runCli(api.baseUrl, ["backups", "policies", "run", "pol_1", "--app", "web"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /Backup bkp_2 queued from policy pol_1 for web \(queued\)/);
+  assert.ok(requests.some((r) => r.method === "POST" && r.path === "/apps/app_1/backup-policies/pol_1/run"));
 });
