@@ -589,6 +589,131 @@ test("backups, policies, destinations, templates, previews, schedules, access to
   assert.ok(seen.some((s) => s.path.endsWith("/template-runs/run_1")));
 });
 
+test("apps logs and ports carry the runtime-log query and structured page", async () => {
+  seen.length = 0;
+  handler = (req, res, _body, entry) => {
+    if (entry.path.endsWith("/ports")) {
+      return json(res, 200, {
+        items: [{ id: "port_1", containerPort: 3000, service: "web", primary: true, protocol: "tcp", expose: true }],
+        nextCursor: null,
+      });
+    }
+    if (entry.path.endsWith("/logs")) {
+      return json(res, 200, {
+        appId: "app_1",
+        lines: [
+          { line: 4, at: "2026-12-29T00:00:04.000Z", stream: "stderr", service: "web", text: "boom" },
+        ],
+        nextLine: 5,
+        oldestLine: 1,
+        newestLine: 4,
+        maxLine: 4,
+        reset: false,
+        truncated: false,
+        done: true,
+        retentionHours: 24,
+      });
+    }
+    json(res, 404, { error: "not found", code: "not_found" });
+  };
+  const krova = client();
+  const logs = await krova.apps.logs("space_1", "app_1", {
+    tail: 10,
+    afterLine: 3,
+    maxChars: 5000,
+    since: "1h",
+    until: "2026-12-29T00:05:00.000Z",
+    service: "web",
+  });
+  assert.equal(logs.lines[0]?.stream, "stderr");
+  assert.equal(logs.lines[0]?.service, "web");
+  assert.equal(logs.nextLine, 5);
+  const query = new URLSearchParams(seen[0]?.query);
+  assert.equal(query.get("tail"), "10");
+  assert.equal(query.get("afterLine"), "3");
+  assert.equal(query.get("maxChars"), "5000");
+  assert.equal(query.get("since"), "1h");
+  assert.equal(query.get("until"), "2026-12-29T00:05:00.000Z");
+  assert.equal(query.get("service"), "web");
+  assert.equal(seen[0]?.method, "GET");
+  assert.equal(seen[0]?.path, "/api/v1/spaces/space_1/apps/app_1/logs");
+
+  const ports = await krova.apps.ports("space_1", "app_1");
+  assert.equal(ports[0]?.containerPort, 3000);
+  assert.equal(seen[1]?.path, "/api/v1/spaces/space_1/apps/app_1/ports");
+});
+
+test("template deploy flags, run detail and cancel; preview create fields", async () => {
+  seen.length = 0;
+  handler = (req, res, _body, entry) => {
+    if (entry.path.endsWith("/templates/postgres/deploy")) {
+      return json(res, 202, { templateRunId: "run_1", projectId: "prj_1", state: "queued", links: {} });
+    }
+    if (entry.path.endsWith("/template-runs/run_1/cancel")) {
+      return json(res, 202, { templateRunId: "run_1", state: "cancelled" });
+    }
+    if (entry.path.endsWith("/template-runs/run_1")) {
+      return json(res, 200, {
+        id: "run_1",
+        projectId: "prj_1",
+        templateSlug: "postgres",
+        templateVersion: "1",
+        state: "succeeded",
+        attempt: 1,
+        inputs: { names: ["password"] },
+        services: [],
+        error: null,
+        createdBy: null,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: "2026-12-29T00:00:00.000Z",
+      });
+    }
+    if (entry.path.endsWith("/previews")) {
+      return json(res, 201, {
+        preview: { id: "prv_1", ref: "main", refType: "branch" },
+        link: "https://x/?krova_token=t",
+      });
+    }
+    json(res, 404, { error: "not found", code: "not_found" });
+  };
+  const krova = client();
+  await krova.appPlatform.templates.deploy("space_1", "prj_1", "postgres", {
+    inputs: { password: "x" },
+    databaseOnly: true,
+    confirmRequires: true,
+  });
+  assert.deepEqual(seen[0]?.body, {
+    inputs: { password: "x" },
+    databaseOnly: true,
+    confirmRequires: true,
+  });
+  const run = await krova.appPlatform.templates.run("space_1", "run_1");
+  assert.deepEqual(run.inputs, { names: ["password"] });
+  const cancelled = await krova.appPlatform.templates.cancelRun("space_1", "run_1", {
+    confirm: true,
+    idempotencyKey: "cancel-1",
+  });
+  assert.equal(cancelled.state, "cancelled");
+  assert.deepEqual(seen[2]?.body, { confirm: true });
+  assert.equal(seen[2]?.headers["idempotency-key"], "cancel-1");
+
+  const preview = await krova.appPlatform.previews.create(
+    "space_1",
+    "app_1",
+    { ref: "main", refType: "branch", port: 8080, ttlSeconds: 600, deploy: false },
+    { idempotencyKey: "prv-1" },
+  );
+  assert.equal(preview.link, "https://x/?krova_token=t");
+  assert.deepEqual(seen[3]?.body, {
+    ref: "main",
+    refType: "branch",
+    port: 8080,
+    ttlSeconds: 600,
+    deploy: false,
+  });
+});
+
 test("bearer auth and 429 retries work in the app-platform transport", async () => {
   let attempts = 0;
   handler = (_req, res) => {

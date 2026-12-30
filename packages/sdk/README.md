@@ -328,7 +328,9 @@ const app = await krova.apps.create(space.id, {
 await krova.appPlatform.env.write(space.id, app.id, { set: { NODE_ENV: "production" } });
 const queued = await krova.deployments.create(space.id, app.id, { message: "first deploy" });
 const deployment = await krova.deployments.get(space.id, queued.deploymentId);
-const logs = await krova.deployments.logs(space.id, queued.deploymentId, { limit: 100 });
+const logs = await krova.deployments.logs(space.id, queued.deploymentId, { tail: 100 });
+const runtime = await krova.apps.logs(space.id, app.id, { tail: 200, since: "1h", service: "web" });
+const ports = await krova.apps.ports(space.id, app.id);
 
 // Projects group apps and databases.
 const project = await krova.projects.create(space.id, { name: "Shop" });
@@ -340,14 +342,14 @@ const cap = await krova.appPlatform.spendCap.get(space.id);
 await krova.appPlatform.usageScaling.set(space.id, { enabled: true, spendCapUsd: 25 });
 ```
 
-- `apps`: `list/listPage/create/get/update/delete/start/stop/restart/rollback/usage`. `delete` takes the app name as the typed confirmation; `stop` and `rollback` require `{ confirm: true }`.
-- `deployments`: `list/listPage/listForApp/listForAppPage/create/get/cancel/logs`.
+- `apps`: `list/listPage/create/get/update/delete/start/stop/restart/rollback/usage/ports/logs`. `delete` takes the app name as the typed confirmation; `stop` and `rollback` require `{ confirm: true }`. `apps.logs` reads the structured runtime log page (`tail`, `afterLine`, `beforeLine`, `maxChars`, `since`, `until`, `service`); `apps.update` takes a partial spec plus the current `revision`.
+- `deployments`: `list/listPage/listForApp/listForAppPage/create/get/cancel/logs`. Deployment objects carry the detail fields (`steps`, `currentStep`, `failedStep`, `timings.durationMs`, `trigger`, `actor`, `sourceDetail`, `release`, `verify*`, `error*`).
 - `env`: `list/write/set/unset/import` (merge-only; values are never returned by reads).
 - `domains`: `list/listPage/add/delete/verify`. `databases`: `credentials/rotatePassword/enableExternalAccess/disableExternalAccess/listLinks/listLinksPage/link/unlink` (documented credentials, password rotation and external access are session/OAuth only and are refused for API keys).
-- `backups`, `backupPolicies`, `backupDestinations`: app backups (create/get/list/delete/restore), retention policies and destination listing/management. `templates`: catalogue `list/get`, `deploy`, `run`, `retryRun`. `previews`: `list/create/get/delete/rotateLink/revokeLink`. `schedules`: `list/create/update/delete/run/runs`.
+- `backups`, `backupPolicies`, `backupDestinations`: app backups (create/get/list/delete/restore), retention policies and destination listing/management. `templates`: catalogue `list/get`, `deploy` (`inputs`, `databaseOnly`, `confirmRequires`), `run`, `retryRun`, `cancelRun`. `previews`: `list/create/get/delete/rotateLink/revokeLink` (`create` takes `ref`, `refType`, `port`, `ttlSeconds`, `deploy`). `schedules`: `list/create/update/delete/run/runs`.
 - `usage.get` and `capacity.get/history` are read-only; `spendCap.get/set` and `usageScaling.set` are the only size controls (there is no manual resize, upgrade, downgrade or pause on the app platform).
 - `accessTokens.create` mints a short-lived terminal/files token; `files` covers `roots/list/read/write/mkdir/rename/delete/download` (scoped keys only; hosted MCP never exposes them).
-- The app-platform routes are not in the deployed OpenAPI snapshot yet; these helpers carry typed response shapes and use the same auth, error codes and retry policy until the snapshot is refreshed.
+- The app-platform routes are in the committed OpenAPI snapshot ahead of the API deploy (listed in `openapi-pending.json`); these helpers keep typed response shapes and the same auth, error codes and retry policy.
 
 ### Domains, snapshots & TCP mappings
 

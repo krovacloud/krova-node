@@ -220,6 +220,7 @@ export function dbCommand(): Command {
     .option("--env-key <key>", "env variable to inject (default: DATABASE_URL or the engine's usual key)")
     .option("--redeploy", "also deploy the target app after linking")
     .option("--project <project>", "project the apps belong to")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("link a database into an app's environment on its next deploy")
     .action(async (dbRef: string, targetRef: string, opts, c: Command) => {
       const rt = getRuntime(c);
@@ -229,11 +230,16 @@ export function dbCommand(): Command {
       const projectId = await optionalProjectFilter(client, space, opts.project, config);
       const db = await resolveApp(client, space, dbRef, { ...(projectId ? { projectId } : {}) });
       const target = await resolveApp(client, space, targetRef, { ...(projectId ? { projectId } : {}) });
-      const result = await client.appPlatform.databases.link(space, db.id, {
-        targetAppId: target.id,
-        ...(typeof opts.envKey === "string" && opts.envKey ? { envKey: opts.envKey } : {}),
-        ...(opts.redeploy ? { redeploy: true } : {}),
-      });
+      const result = await client.appPlatform.databases.link(
+        space,
+        db.id,
+        {
+          targetAppId: target.id,
+          ...(typeof opts.envKey === "string" && opts.envKey ? { envKey: opts.envKey } : {}),
+          ...(opts.redeploy ? { redeploy: true } : {}),
+        },
+        opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
+      );
       if (rt.json) return printJSON(result);
       process.stdout.write(
         `Linked ${db.name} into ${target.name} as ${result.link.envKey} (link ${result.link.id}). It applies on the app's next deploy${result.redeployJobId ? ` (redeploy ${result.redeployJobId} queued)` : ""}.\n`,
@@ -245,6 +251,7 @@ export function dbCommand(): Command {
     .argument("<database>", "database name or ID")
     .argument("<link-id>", "link ID (see `krova db links`)")
     .option("--project <project>", "project the database belongs to")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .description("remove a database link from an app")
     .action(async (dbRef: string, linkId: string, opts, c: Command) => {
       const rt = getRuntime(c);
@@ -253,7 +260,12 @@ export function dbCommand(): Command {
       const config = loadKrovaConfig()?.config ?? {};
       const projectId = await optionalProjectFilter(client, space, opts.project, config);
       const db = await resolveApp(client, space, dbRef, { ...(projectId ? { projectId } : {}) });
-      const result = await client.appPlatform.databases.unlink(space, db.id, linkId);
+      const result = await client.appPlatform.databases.unlink(
+        space,
+        db.id,
+        linkId,
+        opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
+      );
       if (rt.json) return printJSON(result);
       process.stdout.write(`Unlinked ${result.id} from ${db.name}. The env key is removed on the next deploy.\n`);
     });

@@ -146,6 +146,7 @@ let deployments: Array<Record<string, unknown>> = [];
 let env: Record<string, string> = {};
 let backups: Array<Record<string, unknown>> = [];
 let policies: Array<Record<string, unknown>> = [];
+let previews: Array<Record<string, unknown>> = [];
 let spendCap = {
   usageBasedScalingEnabled: false,
   spendCapUsd: 25,
@@ -182,6 +183,7 @@ function reset(): void {
   env = {};
   backups = [];
   policies = [];
+  previews = [];
   spendCap = {
     usageBasedScalingEnabled: false,
     spendCapUsd: 25,
@@ -273,6 +275,16 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       { templateRunId: "run_1", projectId: projectDeploy[1], state: "queued", links: {} },
       202,
     );
+  }
+  const templateRunAction = /^\/template-runs\/([^/]+)\/(retry|cancel)$/.exec(path);
+  if (method === "POST" && templateRunAction) {
+    if (templateRunAction[2] === "cancel") {
+      if (body?.confirm !== true) {
+        return ok({ error: "confirm required", code: "confirmation_required" }, 409);
+      }
+      return ok({ templateRunId: templateRunAction[1], state: "cancelled" }, 202);
+    }
+    return ok({ templateRunId: templateRunAction[1], state: "deploying", attempt: 2 }, 202);
   }
   const templateRunMatch = /^\/template-runs\/([^/]+)$/.exec(path);
   if (method === "GET" && templateRunMatch) {
@@ -429,8 +441,27 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
     if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
     if (method === "GET") return ok(app);
     if (method === "PATCH") {
+      if (body?.name === "conflict") {
+        return ok(
+          { error: "revision conflict", code: "revision_conflict", currentRevision: app.revision + 5 },
+          409,
+        );
+      }
+      if (body?.revision !== undefined && body.revision !== app.revision) {
+        return ok(
+          { error: "revision conflict", code: "revision_conflict", currentRevision: app.revision },
+          409,
+        );
+      }
       if (body?.source) app.source = body.source as Record<string, unknown>;
+      if (body?.name !== undefined) app.name = String(body.name);
+      if (body?.projectId !== undefined) app.projectId = String(body.projectId);
       if (body?.port !== undefined) app.port = body.port;
+      if (body?.limits !== undefined) app.limits = body.limits;
+      if (body?.restartPolicy !== undefined) app.restartPolicy = body.restartPolicy;
+      if (body?.labels !== undefined) app.labels = body.labels;
+      if (body?.autoDeploy !== undefined) app.autoDeploy = body.autoDeploy;
+      if (body?.preview !== undefined) app.preview = body.preview;
       app.revision += 1;
       app.updatedAt = now;
       return ok({ ...app, applied: false, note: "Changes take effect on the next deployment." });
@@ -484,6 +515,22 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       );
     }
   }
+  if (method === "GET" && path === "/deployments") {
+    let items = deployments;
+    const appFilter = url.searchParams.get("app");
+    const statusFilter = url.searchParams.get("status");
+    if (appFilter) items = items.filter((d) => d.appId === appFilter);
+    if (statusFilter) items = items.filter((d) => d.status === statusFilter);
+    return ok({ items, nextCursor: null });
+  }
+  const deploymentCancel = /^\/deployments\/([^/]+)\/cancel$/.exec(path);
+  if (method === "POST" && deploymentCancel) {
+    const deployment = deployments.find((d) => d.id === deploymentCancel[1]);
+    if (!deployment) return ok({ error: "not found", code: "deployment_not_found" }, 404);
+    deployment.status = "cancelled";
+    deployment.phase = "cancelled";
+    return ok({ deploymentId: deployment.id, status: "cancelled" }, 202);
+  }
   const deploymentMatch = /^\/deployments\/([^/]+)$/.exec(path);
   if (method === "GET" && deploymentMatch) {
     const deployment = deployments.find((d) => d.id === deploymentMatch[1]);
@@ -494,7 +541,11 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       const app = apps.find((a) => a.id === deployment.appId);
       if (app) app.status = "running";
     }
-    return ok({ ...deployment, verify: null });
+    return ok({
+      ...deployment,
+      ...(deployment.steps ? {} : { steps: [{ key: "publish", label: "Publish", state: "done" }] }),
+      verify: null,
+    });
   }
   const logsMatch = /^\/deployments\/([^/]+)\/logs$/.exec(path);
   if (method === "GET" && logsMatch) {
@@ -507,6 +558,72 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       truncated: false,
       nextAfterLine: 2,
     });
+  }
+  const appLogsMatch = /^\/apps\/([^/]+)\/logs$/.exec(path);
+  if (method === "GET" && appLogsMatch) {
+    const app = apps.find((a) => a.id === appLogsMatch[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    const afterLine = Number(url.searchParams.get("afterLine") ?? 0);
+    const lines = [
+      { line: 1, at: now, stream: "stdout", service: "web", text: "app listening on :3000" },
+      { line: 2, at: now, stream: "stderr", service: "web", text: "app warning" },
+    ].filter((line) => line.line > afterLine);
+    return ok({
+      appId: app.id,
+      lines,
+      nextLine: 3,
+      oldestLine: 1,
+      newestLine: 2,
+      maxLine: 2,
+      reset: false,
+      truncated: false,
+      done: true,
+      retentionHours: 24,
+    });
+  }
+  const appPortsMatch = /^\/apps\/([^/]+)\/ports$/.exec(path);
+  if (method === "GET" && appPortsMatch) {
+    return ok({
+      items: [
+        { id: "port_1", containerPort: 3000, service: "web", primary: true, protocol: "tcp", expose: true },
+      ],
+      nextCursor: null,
+    });
+  }
+  const appPreviews = /^\/apps\/([^/]+)\/previews$/.exec(path);
+  if (appPreviews) {
+    const app = apps.find((a) => a.id === appPreviews[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    if (method === "GET") {
+      return ok({ items: previews.filter((p) => p.baseAppId === app.id), nextCursor: null });
+    }
+    if (method === "POST") {
+      const preview = {
+        id: newId("prv"),
+        baseAppId: app.id,
+        ref: String(body?.ref ?? ""),
+        refType: String(body?.refType ?? "branch"),
+        status: "deploying",
+        hostname: "prv.a00.2sc.dev",
+        link: { id: "pl_1", state: "ready", expiresAt: now, updatedAt: now },
+        expiresAt: now,
+        createdAt: now,
+        readyAt: null,
+        deployment: null,
+      };
+      previews.push(preview);
+      return ok({ preview, link: "https://prv.a00.2sc.dev/?krova_token=secret" }, 201);
+    }
+  }
+  const previewOne = /^\/apps\/previews\/([^/]+)$/.exec(path);
+  if (previewOne) {
+    const preview = previews.find((p) => p.id === previewOne[1]);
+    if (!preview) return ok({ error: "not found", code: "preview_not_found" }, 404);
+    if (method === "GET") return ok({ preview });
+    if (method === "DELETE") {
+      previews = previews.filter((p) => p !== preview);
+      return ok({ deleted: true, id: preview.id });
+    }
   }
   const envMatch = /^\/apps\/([^/]+)\/env$/.exec(path);
   if (envMatch) {
@@ -555,6 +672,14 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
         201,
       );
     }
+  }
+  const domainVerify = /^\/apps\/([^/]+)\/domains\/([^/]+)\/verify$/.exec(path);
+  if (method === "POST" && domainVerify) {
+    const app = apps.find((a) => a.id === domainVerify[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    const domain = (app.domains ?? []).find((d) => d.id === domainVerify[2]);
+    if (!domain) return ok({ error: "not found", code: "domain_not_found" }, 404);
+    return ok({ domainId: domain.id, status: "pending" }, 202);
   }
   const domainDelete = /^\/apps\/([^/]+)\/domains\/([^/]+)$/.exec(path);
   if (method === "DELETE" && domainDelete) {
@@ -1089,4 +1214,238 @@ test("krova backups create/list/restore/policies/destinations", async () => {
   const dest = await runCli(api.baseUrl, ["backups", "destinations", "list"]);
   assert.equal(dest.code, 0, dest.stderr);
   assert.match(dest.stdout, /dst_1\s+s3/);
+});
+
+test("krova apps update changes the spec and reports revision conflicts", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  const updated = await runCli(api.baseUrl, [
+    "apps",
+    "update",
+    "web",
+    "--name",
+    "web-next",
+    "--image",
+    "nginx:1.28",
+    "--port",
+    "8080",
+    "--restart-policy",
+    "always",
+    "--label",
+    "env=prod",
+    "--auto-deploy",
+    "on",
+    "--previews",
+    "on",
+    "--preview-ttl",
+    "3600",
+    "--json",
+  ]);
+  assert.equal(updated.code, 0, updated.stderr);
+  const out = JSON.parse(updated.stdout);
+  assert.equal(out.name, "web-next");
+  assert.equal(out.revision, 2);
+  const patch = requests.find((r) => r.method === "PATCH" && r.path === "/apps/app_1");
+  assert.deepEqual(patch?.body, {
+    revision: 1,
+    name: "web-next",
+    source: { type: "image", image: "nginx:1.28" },
+    port: 8080,
+    restartPolicy: "always",
+    labels: { env: "prod" },
+    autoDeploy: true,
+    preview: { enabled: true, defaultTtlSeconds: 3600 },
+  });
+  assert.equal(apps[0]?.name, "web-next");
+
+  const empty = await runCli(api.baseUrl, ["apps", "update", "web-next"]);
+  assert.equal(empty.code, 1);
+  assert.match(empty.stderr, /nothing to update/);
+
+  const conflict = await runCli(api.baseUrl, ["apps", "update", "web-next", "--name", "conflict"]);
+  assert.equal(conflict.code, 1);
+  assert.match(conflict.stderr, /changed while you were editing it/);
+  assert.match(conflict.stderr, /current revision/);
+});
+
+test("krova apps logs reads runtime logs with the API filters", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  const json = await runCli(api.baseUrl, [
+    "apps",
+    "logs",
+    "web",
+    "--tail",
+    "10",
+    "--since",
+    "1h",
+    "--service",
+    "web",
+    "--json",
+  ]);
+  assert.equal(json.code, 0, json.stderr);
+  const out = JSON.parse(json.stdout);
+  assert.equal(out.appId, "app_1");
+  assert.equal(out.lines[0].stream, "stdout");
+  assert.match(out.lines[1].text, /app warning/);
+  const req = requests.find((r) => r.method === "GET" && r.path.startsWith("/apps/app_1/logs"));
+  assert.equal(req?.path, "/apps/app_1/logs?tail=10&since=1h&service=web");
+
+  const text = await runCli(api.baseUrl, ["apps", "logs", "web"]);
+  assert.equal(text.code, 0, text.stderr);
+  assert.match(text.stdout, /app listening on :3000/);
+
+  const bad = await runCli(api.baseUrl, ["apps", "logs", "web", "--after-line", "5", "--before-line", "10"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /cannot be combined/);
+
+  const tooMany = await runCli(api.baseUrl, ["apps", "logs", "web", "--tail", "501"]);
+  assert.equal(tooMany.code, 1);
+  assert.match(tooMany.stderr, /--tail/);
+});
+
+test("krova deployments list/get/cancel show truthful detail and cancel", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  deployments.push(
+    {
+      id: "dep_ok",
+      appId: "app_1",
+      appName: "web",
+      status: "succeeded",
+      phase: null,
+      source: { type: "git", owner: "acme", repo: "site" },
+      message: null,
+      timings: { queuedAt: now, startedAt: now, finishedAt: now },
+      error: null,
+      releaseId: "rel_1",
+      createdAt: now,
+      sourceDetail: { kind: "git", provider: "github", repository: "acme/site", branch: "main", commit: "abcdef0123", shortCommit: "abcdef0" },
+      steps: [
+        { key: "build", label: "Build", state: "done" },
+        { key: "publish", label: "Publish", state: "done" },
+      ],
+    },
+    {
+      id: "dep_queued",
+      appId: "app_1",
+      appName: "web",
+      status: "queued",
+      phase: "queued",
+      source: {},
+      message: null,
+      timings: { queuedAt: now, startedAt: null, finishedAt: null },
+      error: null,
+      releaseId: null,
+      createdAt: now,
+    },
+  );
+  const list = await runCli(api.baseUrl, ["deployments", "list", "--app", "web"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /dep_ok\s+web\s+succeeded/);
+  assert.match(list.stdout, /dep_queued/);
+
+  const get = await runCli(api.baseUrl, ["deployments", "get", "dep_ok"]);
+  assert.equal(get.code, 0, get.stderr);
+  assert.match(get.stdout, /git acme\/site abcdef0/);
+  assert.match(get.stdout, /done\s+Build/);
+
+  const getJson = await runCli(api.baseUrl, ["deployments", "get", "dep_ok", "--json"]);
+  assert.equal(getJson.code, 0, getJson.stderr);
+  assert.equal(JSON.parse(getJson.stdout).steps.length, 2);
+
+  const cancel = await runCli(api.baseUrl, ["deployments", "cancel", "dep_queued", "--yes"]);
+  assert.equal(cancel.code, 0, cancel.stderr);
+  assert.match(cancel.stdout, /dep_queued cancelled/);
+  assert.equal(deployments.find((d) => d.id === "dep_queued")?.status, "cancelled");
+});
+
+test("krova apps previews list/create/get/rm", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  const create = await runCli(api.baseUrl, [
+    "apps",
+    "previews",
+    "create",
+    "web",
+    "--ref",
+    "feature-x",
+    "--ttl-seconds",
+    "600",
+    "--json",
+  ]);
+  assert.equal(create.code, 0, create.stderr);
+  const created = JSON.parse(create.stdout);
+  assert.equal(created.preview.ref, "feature-x");
+  assert.equal(created.link, "https://prv.a00.2sc.dev/?krova_token=secret");
+  const post = requests.find((r) => r.method === "POST" && r.path === "/apps/app_1/previews");
+  assert.deepEqual(post?.body, { ref: "feature-x", ttlSeconds: 600 });
+
+  const list = await runCli(api.baseUrl, ["apps", "previews", "list", "web"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /prv_1\s+feature-x\s+branch\s+deploying/);
+
+  const get = await runCli(api.baseUrl, ["apps", "previews", "get", "prv_1"]);
+  assert.equal(get.code, 0, get.stderr);
+  assert.match(get.stdout, /feature-x/);
+
+  const rm = await runCli(api.baseUrl, ["apps", "previews", "rm", "prv_1", "--yes"]);
+  assert.equal(rm.code, 0, rm.stderr);
+  assert.match(rm.stdout, /Deleted preview prv_1/);
+  assert.equal(previews.length, 0);
+});
+
+test("krova domains records and verify work for an app domain", async () => {
+  reset();
+  addApp({ name: "web" });
+  const add = await runCli(api.baseUrl, ["domains", "add", "example.com", "--app", "web"]);
+  assert.equal(add.code, 0, add.stderr);
+
+  const records = await runCli(api.baseUrl, ["domains", "records", "example.com", "--app", "web", "--json"]);
+  assert.equal(records.code, 0, records.stderr);
+  const out = JSON.parse(records.stdout);
+  assert.equal(out.hostname, "example.com");
+  assert.equal(out.records[0].type, "CNAME");
+  assert.equal(out.records[0].value, "cube.krova.cloud");
+  assert.equal(out.verified, false);
+  assert.equal(out.tls.state, "pending");
+
+  const verify = await runCli(api.baseUrl, ["domains", "verify", "example.com", "--app", "web", "--json"]);
+  assert.equal(verify.code, 0, verify.stderr);
+  assert.equal(JSON.parse(verify.stdout).status, "pending");
+  assert.ok(requests.some((r) => r.method === "POST" && r.path === "/apps/app_1/domains/dom_1/verify"));
+});
+
+test("krova templates deploy flags and template run commands", async () => {
+  reset();
+  const deploy = await runCli(api.baseUrl, [
+    "templates",
+    "deploy",
+    "postgres",
+    "--project",
+    "Default",
+    "--database-only",
+    "--confirm-requires",
+    "--no-wait",
+    "--json",
+  ]);
+  assert.equal(deploy.code, 0, deploy.stderr);
+  const posted = requests.find(
+    (r) => r.method === "POST" && /\/projects\/prj_default\/templates\/postgres\/deploy$/.test(r.path),
+  );
+  assert.deepEqual(posted?.body, { confirmRequires: true, databaseOnly: true });
+
+  const run = await runCli(api.baseUrl, ["templates", "run", "run_1"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /State\s+succeeded/);
+
+  const retry = await runCli(api.baseUrl, ["templates", "retry", "run_1"]);
+  assert.equal(retry.code, 0, retry.stderr);
+  assert.match(retry.stdout, /retry queued \(attempt 2/);
+
+  const cancel = await runCli(api.baseUrl, ["templates", "cancel", "run_1", "--yes"]);
+  assert.equal(cancel.code, 0, cancel.stderr);
+  assert.match(cancel.stdout, /run_1 cancelled/);
+  const cancelReq = requests.find((r) => r.method === "POST" && r.path === "/template-runs/run_1/cancel");
+  assert.deepEqual(cancelReq?.body, { confirm: true });
 });

@@ -8,6 +8,7 @@ import { dbCommand } from "./commands/db.js";
 import { envCommand } from "./commands/env.js";
 import { configCommand, initCommand } from "./commands/init.js";
 import { deployCommand, launchCommand } from "./commands/launch.js";
+import { deploymentsCommand } from "./commands/deployments.js";
 import { logsCommand } from "./commands/logs.js";
 import { projectsCommand } from "./commands/projects.js";
 import { imagesCommand, pricingCommand, regionsCommand } from "./commands/catalog.js";
@@ -78,6 +79,7 @@ export function buildProgram(): Command {
   program.addCommand(launchCommand());
   program.addCommand(deployCommand());
   program.addCommand(appsCommand());
+  program.addCommand(deploymentsCommand());
   program.addCommand(logsCommand());
   program.addCommand(envCommand());
   program.addCommand(projectsCommand());

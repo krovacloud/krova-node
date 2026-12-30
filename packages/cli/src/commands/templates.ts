@@ -166,6 +166,8 @@ export function templatesCommand(): Command {
     .argument("<slug>", "the stack template slug (see `krova templates list`)")
     .option("--project <project>", "project to deploy into (default: krova.toml project, else Default)")
     .option("--input <key=value>", "template input value; repeatable", collectOption)
+    .option("--confirm-requires", "confirm growing the Cube to the template's required size (billed hourly above the included block)")
+    .option("--database-only", "deploy only the database services of a services-kind template")
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
     .option("--no-wait", "return after queueing the template run")
     .option("--wait-timeout <seconds>", "give up waiting after this many seconds (default 900)")
@@ -177,11 +179,16 @@ export function templatesCommand(): Command {
       const config = loadKrovaConfig()?.config ?? {};
       const project = await resolveTargetProject(client, space, opts.project, config);
       const inputs = parseTemplateInputs(opts.input as string[] | undefined);
+      const body = {
+        ...(Object.keys(inputs).length ? { inputs } : {}),
+        ...(opts.confirmRequires ? { confirmRequires: true } : {}),
+        ...(opts.databaseOnly ? { databaseOnly: true } : {}),
+      };
       const deploy = await client.appPlatform.templates.deploy(
         space,
         project.id,
         slug,
-        Object.keys(inputs).length ? { inputs } : {},
+        body,
         opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
       );
       if (opts.wait === false) {
@@ -213,6 +220,87 @@ export function templatesCommand(): Command {
         process.stdout.write(`Error: ${run.error.code ?? ""} ${run.error.message ?? ""}\n`);
       }
       if (run.state === "failed" || run.state === "partial") process.exitCode = 1;
+    });
+
+  cmd
+    .command("run")
+    .argument("<run-id>", "the template run ID (from `krova templates deploy`)")
+    .description("show one template run's state, per-service apps and error")
+    .action(async (runId: string, _opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const run = await client.appPlatform.templates.run(space, runId);
+      if (rt.json) return printJSON(run);
+      printKeyValue([
+        ["ID", run.id],
+        ["Project", run.projectId],
+        ["Template", `${run.templateSlug}@${run.templateVersion}`],
+        ["State", run.state],
+        ["Attempt", String(run.attempt)],
+        ["Created", run.createdAt],
+        ["Started", run.startedAt ?? "—"],
+        ["Finished", run.finishedAt ?? "—"],
+      ]);
+      if (run.services?.length) {
+        process.stdout.write("\nServices\n");
+        printTable(
+          ["SERVICE", "KIND", "STATUS", "APP", "ERROR"],
+          run.services.map((s) => [
+            s.serviceKey,
+            s.kind,
+            s.status,
+            s.appId ?? "",
+            s.errorCode ?? "",
+          ]),
+        );
+      }
+      if (run.error) {
+        process.stdout.write(`\nError: ${[run.error.code, run.error.message].filter(Boolean).join(" ")}\n`);
+      }
+      if (run.state === "failed" || run.state === "partial") process.exitCode = 1;
+    });
+
+  cmd
+    .command("retry")
+    .argument("<run-id>", "the failed or partial template run ID")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .description("retry a failed or partial template run")
+    .action(async (runId: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const result = await client.appPlatform.templates.retryRun(
+        space,
+        runId,
+        opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
+      );
+      if (rt.json) return printJSON(result);
+      process.stdout.write(
+        `Template run ${result.templateRunId} retry queued (attempt ${result.attempt}, state ${result.state})\n`,
+      );
+    });
+
+  cmd
+    .command("cancel")
+    .argument("<run-id>", "the queued or deploying template run ID")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .option("-y, --yes", "skip the confirmation prompt")
+    .description("cancel a queued or deploying template run")
+    .action(async (runId: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      if (shouldConfirm(opts)) {
+        const ok = await confirm(`Cancel template run ${runId}? [y/N] `);
+        if (!ok) return printAborted(rt.json);
+      }
+      const result = await client.appPlatform.templates.cancelRun(space, runId, {
+        confirm: true,
+        ...(opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : {}),
+      });
+      if (rt.json) return printJSON(result);
+      process.stdout.write(`Template run ${result.templateRunId} ${result.state}\n`);
     });
 
   cmd

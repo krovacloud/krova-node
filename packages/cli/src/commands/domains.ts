@@ -97,7 +97,7 @@ function printRecords(records: PrintableRecord[], withState = false): void {
 
 /** `krova domains` — manage a Cube's custom domains. */
 export function domainsCommand(): Command {
-  const cmd = new Command("domains").description("manage a Cube's custom domains");
+  const cmd = new Command("domains").description("manage a Cube's or an app-platform app's custom domains");
 
   cmd
     .command("list")
@@ -252,14 +252,70 @@ export function domainsCommand(): Command {
 
   cmd
     .command("records")
-    .argument("<cube>", "cube name or ID")
-    .argument("<domain-id>", "the domain mapping ID (see `krova domains list`)")
-    .description("show the DNS records a domain needs, and whether they resolve yet")
-    .action(async (cubeRef: string, mappingId: string, _opts, c: Command) => {
+    .argument("[cube-or-domain]", "legacy: Cube name or ID; app-platform: the domain hostname or ID")
+    .argument("[domain-id]", "legacy: the domain mapping ID (see `krova domains list`)")
+    .option("-a, --app <app>", "app-platform: the app the domain belongs to")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .description("show the DNS records a domain needs, and whether they resolve yet (legacy `records <cube> <domain-id>` or `records <hostname> --app <app>`)")
+    .action(async (cubeOrDomain: string | undefined, mappingId: string | undefined, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
+      const appMode = opts.app !== undefined || opts.project !== undefined;
+      if (appMode) {
+        const wanted = (cubeOrDomain ?? "").trim();
+        if (!wanted) {
+          throw new Error("pass the domain hostname or ID: `krova domains records <domain> --app <app>`");
+        }
+        const config = loadKrovaConfig()?.config ?? {};
+        const projectId = await optionalProjectFilter(client, space, opts.project, config);
+        const ref = appRefFrom(undefined, opts.app, config);
+        const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+        const domains = await client.appPlatform.domains.list(space, app.id);
+        const domain = domains.find(
+          (d) => d.id === wanted || d.hostname.toLowerCase() === wanted.toLowerCase(),
+        );
+        if (!domain) {
+          throw new Error(`no domain "${wanted}" on app ${app.name} (see \`krova domains list --app ${app.name}\`)`);
+        }
+        const active = domain.status === "active";
+        const records = [
+          {
+            id: "routing",
+            type: "CNAME",
+            name: domain.hostname,
+            value: "cube.krova.cloud",
+            purpose: "routing",
+            satisfied: active,
+            state: active ? "found" : "unknown",
+            detail: domain.status,
+          },
+        ];
+        const out = {
+          domainId: domain.id,
+          hostname: domain.hostname,
+          records,
+          verified: active,
+          lastCheckedAt: null,
+          tls: { state: active ? "active" : "pending", expiresAt: null },
+        };
+        if (rt.json) return printJSON(out);
+        process.stdout.write(`${domain.hostname} — status ${domain.status}\n`);
+        printRecords(
+          records.map((r) => ({ ...r, host: r.name, mustBeGrey: false, detail: r.state === "found" ? undefined : r.detail })),
+          true,
+        );
+        if (!active) {
+          process.stdout.write(
+            `\nAfter publishing it, re-check with: krova domains verify ${domain.hostname} --app ${app.name}\n`,
+          );
+        }
+        return;
+      }
+      if (!cubeOrDomain || !mappingId) {
+        throw new Error("legacy domains records needs <cube> and <domain-id> (or use --app for an app-platform app)");
+      }
+      const id = await resolveCube(client, space, cubeOrDomain);
       const out = await client.domains.records(space, id, mappingId);
       if (rt.json) return printJSON(out);
       process.stdout.write(
@@ -269,6 +325,39 @@ export function domainsCommand(): Command {
       if (!out.summary.complete) {
         process.stdout.write("\nDNS changes can take a few minutes to spread.\n");
       }
+    });
+
+  cmd
+    .command("verify")
+    .argument("<domain>", "domain hostname or ID (see `krova domains list --app <app>`)")
+    .option("-a, --app <app>", "app-platform: the app the domain belongs to")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .description("app-platform: re-check a custom domain's DNS and route")
+    .action(async (wanted: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const config = loadKrovaConfig()?.config ?? {};
+      const projectId = await optionalProjectFilter(client, space, opts.project, config);
+      const ref = appRefFrom(undefined, opts.app, config);
+      const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+      const domains = await client.appPlatform.domains.list(space, app.id);
+      const domain = domains.find(
+        (d) =>
+          d.id === wanted.trim() || d.hostname.toLowerCase() === wanted.trim().toLowerCase(),
+      );
+      if (!domain) {
+        throw new Error(`no domain "${wanted}" on app ${app.name} (see \`krova domains list --app ${app.name}\`)`);
+      }
+      if (domain.kind === "default") {
+        throw new Error(`the default domain ${domain.hostname} does not need verification`);
+      }
+      const result = await client.appPlatform.domains.verify(space, app.id, domain.id, {
+        ...(opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : {}),
+      });
+      if (rt.json) return printJSON(result);
+      process.stdout.write(`Verification queued for ${domain.hostname} (status ${result.status})\n`);
     });
 
   cmd

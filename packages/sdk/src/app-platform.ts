@@ -7,9 +7,9 @@
  * `{ error, code, details? }` on refusal, like the rest of the v1 API; cursor
  * lists return `{ items, nextCursor }`.
  *
- * The app-platform contract is not in the committed OpenAPI snapshot yet (it
- * lives in the krova-cloud repo and has not deployed), so this module carries
- * hand-written types and a small fetch transport that matches the rest of the
+ * The app-platform routes are now in the committed OpenAPI snapshot (ahead of
+ * the API deploy, listed in openapi-pending.json), but the helpers keep their
+ * hand-written types and small fetch transport that matches the rest of the
  * SDK: same base URL, auth scheme, error mapping and retry policy.
  */
 import { KrovaError, krovaErrorFrom } from "./error.js";
@@ -80,6 +80,10 @@ export interface AppDomain {
   status: string;
   url: string;
   port: number | null;
+  /** The container port the hostname routes to. */
+  containerPort?: number | null;
+  appPortId?: string | null;
+  service?: string | null;
   renameCount: number;
   renamedAt: string | null;
   createdAt: string | null;
@@ -123,7 +127,10 @@ export interface AppSummary {
   kind: AppKind | string;
   status: AppStatus;
   health: string | null;
+  statusReason?: string | null;
   revision: number;
+  autoDeploy?: boolean;
+  triggerTags?: string[];
   projectId: string;
   projectName: string | null;
   projectSlug: string | null;
@@ -137,11 +144,28 @@ export interface AppSummary {
   lastDeployment?: AppDeploymentSummary | null;
 }
 
+export interface AppPort {
+  id: string;
+  containerPort: number;
+  service: string | null;
+  primary: boolean;
+  protocol: string;
+  expose: boolean;
+}
+
 export interface App extends AppSummary {
   port?: number | null;
+  ports?: AppPort[];
   limits?: { vcpu?: number | null; ramMb?: number | null };
   healthCheck?: Record<string, unknown> | null;
   restartPolicy?: string | null;
+  command?: string | null;
+  args?: string[];
+  pidsLimit?: number | null;
+  stopGraceSeconds?: number | null;
+  logMaxSizeMb?: number | null;
+  logMaxFiles?: number | null;
+  appliedRevision?: number | null;
   envKeys?: AppEnvKey[];
   domains?: AppDomain[];
   labels?: Record<string, string>;
@@ -170,6 +194,11 @@ export interface CreateAppInput {
   engineVersion?: string;
 }
 
+export interface AppPreviewSettings {
+  enabled: boolean;
+  defaultTtlSeconds?: number;
+}
+
 export interface UpdateAppInput {
   revision: number;
   name?: string;
@@ -179,8 +208,33 @@ export interface UpdateAppInput {
   limits?: { vcpu?: number; ramMb?: number };
   healthCheck?: Record<string, unknown> | null;
   restartPolicy?: string;
+  command?: string | null;
+  args?: string[] | null;
+  pidsLimit?: number | null;
+  stopGraceSeconds?: number;
+  logMaxSizeMb?: number;
+  logMaxFiles?: number;
   labels?: Record<string, string>;
-  preview?: Record<string, unknown>;
+  autoDeploy?: boolean;
+  triggerTags?: string[];
+  preview?: AppPreviewSettings | null;
+}
+
+export interface AppLogsOptions {
+  /** Number of recent lines (1 to 500; default 200). */
+  tail?: number;
+  /** Return lines after this line number (poll cursor). Cannot be combined with beforeLine. */
+  afterLine?: number;
+  /** Return lines before this line number (load older). Cannot be combined with afterLine. */
+  beforeLine?: number;
+  /** Character cap on the returned page (1 to 100000; default 100000). */
+  maxChars?: number;
+  /** 15m, 1h, 6h, 24h or an ISO 8601 timestamp. */
+  since?: string;
+  /** ISO 8601 timestamp. */
+  until?: string;
+  /** Compose service name (app runtime logs only). */
+  service?: string;
 }
 
 export interface DeleteAppResult {
@@ -216,6 +270,69 @@ export interface AppListOptions {
 
 // ── Deployments ──────────────────────────────────────────────────────────────
 
+export interface DeploymentStep {
+  key: "build" | "publish" | "start" | "verify" | "live" | string;
+  label: string;
+  state: "pending" | "current" | "done" | "failed" | "skipped" | string;
+}
+
+export interface DeploymentActor {
+  kind: string;
+  label: string;
+  userId: string | null;
+  name: string | null;
+}
+
+export interface DeploymentTrigger {
+  kind: string;
+  label: string;
+  repository: string | null;
+  branch: string | null;
+  commit: string | null;
+  via: string | null;
+}
+
+export interface DeploymentSourceDetail {
+  kind: string;
+  provider: string | null;
+  repository: string | null;
+  branch: string | null;
+  commit: string | null;
+  shortCommit: string | null;
+  image: string | null;
+  digest: string | null;
+  shortDigest: string | null;
+}
+
+export interface DeploymentRelease {
+  id: string;
+  number: number;
+  imageDigest: string | null;
+  shortDigest: string | null;
+  imageRef: string | null;
+  sourceCommit: string | null;
+  shortCommit: string | null;
+}
+
+export interface DeploymentErrorDetail {
+  code: string;
+  message: string;
+  title: string;
+  body: string;
+  action: string | null;
+  nextStep: { action: string; label: string } | null;
+}
+
+export interface DeploymentVerify {
+  state: string;
+  hostname: string | null;
+  via: string | null;
+  attempts: number;
+  lastHttpStatus: number | null;
+  lastErrorCode: string | null;
+  durationMs: number | null;
+}
+
 export interface Deployment {
   id: string;
   appId: string;
@@ -224,16 +341,47 @@ export interface Deployment {
   phase: string | null;
   source: Record<string, unknown>;
   message: string | null;
+  durationMs?: number | null;
   timings: {
     queuedAt: string;
     startedAt: string | null;
     finishedAt: string | null;
+    durationMs?: number | null;
   };
-  error: { code?: string; message?: string; stage?: string; why?: unknown } | null;
+  steps?: DeploymentStep[];
+  currentStep?: string | null;
+  failedStep?: string | null;
+  trigger?: DeploymentTrigger;
+  actor?: DeploymentActor;
+  sourceDetail?: DeploymentSourceDetail;
+  release?: DeploymentRelease | null;
+  releaseNumber?: number | null;
+  rollbackOf?: { deploymentId: string; releaseNumber: number | null } | null;
+  attempt?: number;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  error:
+    | {
+        code?: string;
+        message?: string;
+        stage?: string;
+        why?: unknown;
+        title?: string;
+        body?: string;
+        action?: string | null;
+        nextStep?: { action: string; label: string } | null;
+      }
+    | null;
   releaseId: string | null;
   servedProbeAt?: string | null;
+  verifyState?: string | null;
+  verifyHostname?: string | null;
+  verifyVia?: string | null;
+  verifyAttempts?: number;
+  verifyLastHttpStatus?: number | null;
+  verifyLastErrorCode?: string | null;
+  verify?: DeploymentVerify | Record<string, unknown> | null;
   createdAt: string;
-  verify?: unknown;
 }
 
 export interface CreateDeploymentInput {
@@ -250,19 +398,43 @@ export interface DeploymentQueued {
   createdAt: string;
 }
 
-export interface DeploymentLogLine {
+export interface LogLine {
   line: number;
-  at: string;
-  stream: string;
+  at: string | null;
+  stream: "stdout" | "stderr" | "system" | "combined" | string;
   text: string;
+  service?: string;
+  phase?: string;
+  stage?: "build" | "deploy" | string;
 }
 
-export interface DeploymentLogs {
-  deploymentId: string;
-  lines: DeploymentLogLine[];
+export interface LogPage {
+  lines: LogLine[];
+  nextLine?: number;
+  oldestLine?: number;
+  newestLine?: number;
+  maxLine?: number;
+  reset?: boolean;
   truncated: boolean;
-  nextAfterLine: number | null;
-  retentionHours?: number;
+  done?: boolean;
+  retentionHours?: number | null;
+}
+
+export type DeploymentLogLine = LogLine;
+
+export interface DeploymentLogs extends LogPage {
+  deploymentId: string;
+  /** Legacy alias for the next line cursor; new servers return `nextLine`. */
+  nextAfterLine?: number | null;
+}
+
+export interface AppLogs extends LogPage {
+  appId: string;
+}
+
+export interface DeploymentLogsOptions extends Omit<AppLogsOptions, "service"> {
+  /** Legacy alias for `tail`; the API prefers `tail` when both are sent. */
+  limit?: number;
 }
 
 // ── Env ──────────────────────────────────────────────────────────────────────
@@ -588,6 +760,12 @@ export interface BackupDestinationTestResult {
 
 // ── Templates ────────────────────────────────────────────────────────────────
 
+export interface TemplateRequires {
+  vcpu: number;
+  ramMb: number;
+  diskGb: number;
+}
+
 export interface AppTemplateSummary {
   slug: string;
   name: string;
@@ -596,9 +774,15 @@ export interface AppTemplateSummary {
   summary: string;
   icon: string | null;
   tags: string[];
-  requires: { vcpu: number; ramMb: number; diskGb: number };
+  requires: TemplateRequires;
+  heavy?: boolean;
+  shortfall?: TemplateRequires;
+  cube?: { vcpus: number; ramMb: number; diskGb: number } | null;
+  kind?: string;
   serviceCount: number;
   services: Array<Record<string, unknown>>;
+  inputs?: unknown;
+  stack?: Record<string, unknown>;
   fitsCurrentCube: boolean;
 }
 
@@ -609,12 +793,17 @@ export interface AppTemplateDetail extends Omit<AppTemplateSummary, "fitsCurrent
   screenshots: unknown[];
   source: unknown;
   inputs: unknown;
+  fitsCurrentCube: boolean;
   readyForCube: Record<string, unknown>;
 }
 
 export interface DeployTemplateInput {
   inputs?: Record<string, unknown>;
   names?: Record<string, string>;
+  /** Deploy only the database services of a services-kind template. */
+  databaseOnly?: boolean;
+  /** Confirm growing the Cube to the template's required size when it exceeds the current Cube. */
+  confirmRequires?: boolean;
 }
 
 export interface DeployTemplateResult {
@@ -641,6 +830,7 @@ export interface TemplateRun {
   templateVersion: string;
   state: string;
   attempt: number;
+  inputs?: unknown;
   services: TemplateRunService[];
   error: { code?: string; message?: string } | null;
   createdBy: string | null;
@@ -653,6 +843,11 @@ export interface TemplateRetryResult {
   templateRunId: string;
   state: string;
   attempt: number;
+}
+
+export interface TemplateCancelResult {
+  templateRunId: string;
+  state: string;
 }
 
 // ── Previews ─────────────────────────────────────────────────────────────────
@@ -681,7 +876,10 @@ export interface AppPreview {
 export interface CreateAppPreviewInput {
   ref: string;
   refType?: "branch" | "tag" | "image";
+  port?: number;
   ttlSeconds?: number;
+  /** Set false to create the preview without running its first deployment. */
+  deploy?: boolean;
 }
 
 export interface CreateAppPreviewResult {
@@ -1142,6 +1340,27 @@ export class AppPlatform {
         `/spaces/${segment(spaceId)}/apps/${segment(appId)}/usage`,
         { query: { ...(opts?.month ? { month: opts.month } : {}) } },
       ),
+
+    /** Exposed container ports of an app, primary first. */
+    ports: async (spaceId: string, appId: string): Promise<AppPort[]> => {
+      const body = await this.request<CursorPage<AppPort>>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/ports`,
+      );
+      return body.items ?? [];
+    },
+
+    /** Runtime log page for an app, newest last. Poll with `afterLine`; there is no stream. */
+    logs: (
+      spaceId: string,
+      appId: string,
+      opts: AppLogsOptions = {},
+    ): Promise<AppLogs> =>
+      this.request<AppLogs>(
+        "GET",
+        `/spaces/${segment(spaceId)}/apps/${segment(appId)}/logs`,
+        { query: { ...opts } },
+      ),
   };
 
   // ── Deployments ──────────────────────────────────────────────────────────
@@ -1264,7 +1483,7 @@ export class AppPlatform {
     logs: (
       spaceId: string,
       deploymentId: string,
-      opts: { limit?: number; afterLine?: number } = {},
+      opts: DeploymentLogsOptions = {},
     ): Promise<DeploymentLogs> =>
       this.request<DeploymentLogs>(
         "GET",
@@ -1927,6 +2146,21 @@ export class AppPlatform {
         `/spaces/${segment(spaceId)}/template-runs/${segment(runId)}/retry`,
         {
           ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        },
+      ),
+
+    /** Cancel a queued or deploying template run. Requires `confirm: true`. */
+    cancelRun: (
+      spaceId: string,
+      runId: string,
+      opts: { confirm: true; idempotencyKey?: string },
+    ): Promise<TemplateCancelResult> =>
+      this.request<TemplateCancelResult>(
+        "POST",
+        `/spaces/${segment(spaceId)}/template-runs/${segment(runId)}/cancel`,
+        {
+          body: { confirm: opts.confirm === true },
+          ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
         },
       ),
   };
