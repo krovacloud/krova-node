@@ -98,7 +98,11 @@ export function initCommand(): Command {
           config.source
             ? config.source.type === "git"
               ? `${config.source.provider}:${config.source.owner}/${config.source.repo}@${config.source.ref}`
-              : `${config.source.image}`
+              : config.source.type === "image"
+                ? config.source.image
+                : config.source.type === "drop"
+                  ? `archive ${config.source.filename}`
+                  : "compose"
             : "(none yet — pass --image or push to a Git remote before `krova launch`)",
         ],
       ]);

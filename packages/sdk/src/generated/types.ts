@@ -236,6 +236,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The Krova Apps single-plan pricing block: $5 base block, hourly overage above it, prepay, promo, auto-scaling settings, ceilings (CPU and RAM are configuration/hardware upper bounds; disk is the hard 500 GB maximum per workspace, never more), spend cap and rate version. */
+                            appPlatform: components["schemas"]["AppPlatformPricing"];
                             /** @description The five sizes a Cube with `billing: monthly` comes in, with the flat monthly price of each. */
                             cubeSizes: components["schemas"]["CubeSizeClass"][];
                             currency: string;
@@ -315,7 +317,7 @@ export interface paths {
         };
         /**
          * Resolve the space this API key is scoped to
-         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug (null for a space with no plan, once the Sandbox Pool has launched); `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. `pool` is the space's Sandbox Pool (null when it has none), separate from `plan`: a plan gives credit and features, never a pool. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, `includedUsageRemainingUsd` is always null for it, and `pool` is left out.
+         * @description Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug (null for a space with no plan, once the Sandbox Pool has launched); `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. `pool` is the space's Sandbox Pool (null when it has none), separate from `plan`: a plan gives credit and features, never a pool. `productMode` is `legacy` or `app_platform`, and `cube` carries the workspace's base Cube (`{id, state, sold: {vcpus, ramMb, diskGb}}`) or null when it has none. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, `includedUsageRemainingUsd` is always null for it, and `pool` is left out.
          */
         get: {
             parameters: {
@@ -485,7 +487,7 @@ export interface paths {
         put?: never;
         /**
          * Create a draft app, compose stack or database (optional port).
-         * @description Create a draft app, compose stack or database (optional port). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create an app with a `git`, `image`, `compose` or uploaded-archive `drop` source. The `drop` source takes `archiveKey`, `filename`, `bytes`, `sha256` and optional `contentType` and `build` (archiveKey comes from the console upload flow; there is no public v1 presign upload route). Database apps use `kind: "database"` with `engine`; compose apps use `source.type: "compose"` or `compose` YAML. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
@@ -499,7 +501,97 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        autoDeploy?: boolean;
+                        compose?: string | {
+                            gateway?: {
+                                [key: string]: unknown;
+                            };
+                            yaml?: string;
+                        };
+                        /**
+                         * @description Database engine when kind is database.
+                         * @enum {string}
+                         */
+                        engine?: "postgres" | "redis" | "mysql" | "mariadb" | "mongo";
+                        engineVersion?: string;
+                        envKeys?: {
+                            key: string;
+                            secret?: boolean;
+                        }[];
+                        /** @description Health check settings: type (http, tcp, command or none), path or port, command, interval, timeout, retries and start period. */
+                        healthCheck?: {
+                            [key: string]: unknown;
+                        };
+                        /** @enum {string} */
+                        kind?: "app" | "compose" | "database";
+                        labels?: {
+                            [key: string]: string;
+                        };
+                        limits?: {
+                            /** @description Per-workspace disk ceiling is 500 GB (hard maximum), shared by rootfs and data disk. */
+                            diskGb?: number;
+                            ramMb?: number;
+                            vcpu?: number;
+                        };
+                        name: string;
+                        port?: number;
+                        projectId?: string;
+                        /** @enum {string} */
+                        restartPolicy?: "no" | "always" | "on-failure" | "unless-stopped";
+                        /** @description Where the app comes from. `git` uses provider, owner, repo and ref; `image` uses an image reference; `drop` is an uploaded zip/tar.gz archive whose `archiveKey` comes from the console upload flow (there is no public v1 presign upload route); `compose` uses YAML or a Git compose source. Templates deploy through the template deploy route, not as an app source. */
+                        source?: {
+                            /** @description Builder settings: type (nixpacks, dockerfile, static, railpack or buildpacks), paths, publish directory, build args, secrets and timeout. */
+                            build?: {
+                                [key: string]: unknown;
+                            };
+                            owner: string;
+                            provider: string;
+                            ref: string;
+                            repo: string;
+                            /** @enum {string} */
+                            type: "git";
+                        } | {
+                            /** @description Storage key of the uploaded archive. No public v1 presign route exists; the console upload flow writes the object and returns this key. */
+                            archiveKey: string;
+                            /** @description Builder settings as for a git source; defaults to nixpacks. */
+                            build?: {
+                                [key: string]: unknown;
+                            };
+                            /** @description Declared archive size in bytes, up to 100 MiB; verified against the stored object. */
+                            bytes: number;
+                            contentType?: string;
+                            filename: string;
+                            /** @description Lowercase hex SHA-256 of the uploaded archive. */
+                            sha256: string;
+                            /** @enum {string} */
+                            type: "drop";
+                        } | {
+                            image: string;
+                            /** @enum {string} */
+                            type: "image";
+                        } | {
+                            /** @description Optional gateway service and target port. */
+                            gateway?: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            mode?: "paste" | "git";
+                            owner?: string;
+                            path?: string;
+                            provider?: string;
+                            ref?: string;
+                            repo?: string;
+                            /** @enum {string} */
+                            type: "compose";
+                            yaml?: string;
+                        };
+                        triggerTags?: string[];
+                    };
+                };
+            };
             responses: {
                 /** @description Success. */
                 200: {
@@ -679,7 +771,44 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** @description A preview app of a base app with its source identity, link metadata and PR fields. Env values are never included. */
+                            preview: {
+                                baseAppId: string | null;
+                                /** @description Checked-out commit SHA for a commit or pull request preview. */
+                                commitSha: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                deployment: {
+                                    commitSha: string | null;
+                                    id: string;
+                                    status: string;
+                                } | null;
+                                /** Format: date-time */
+                                expiresAt: string | null;
+                                hostname: string | null;
+                                id: string;
+                                link: {
+                                    /** Format: date-time */
+                                    expiresAt: string;
+                                    id: string;
+                                    state: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                } | null;
+                                /** @description GitHub pull request number for a `pr` preview. */
+                                pullRequestNumber: number | null;
+                                pullRequestUrl: string | null;
+                                /** Format: date-time */
+                                readyAt: string | null;
+                                ref: string;
+                                /** @enum {string} */
+                                refType: "branch" | "tag" | "commit" | "image" | "pr";
+                                /** @enum {string} */
+                                status: "ready" | "deploying" | "failed" | "stopped" | "deleted";
+                                title: string | null;
+                            };
+                        };
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -1290,8 +1419,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Sold size, overage estimate, cap (money fields need billing.view).
-         * @description Sold size, overage estimate, cap (money fields need billing.view). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view.
+         * @description Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
          */
         get: {
             parameters: {
@@ -1704,7 +1833,7 @@ export interface paths {
         head?: never;
         /**
          * Update spec fields incl. port (requires revision).
-         * @description Update spec fields incl. port (requires revision). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update an app with the current `revision`. `source` accepts the same `git`, `image`, `compose` and uploaded-archive `drop` shapes as create, including `archiveKey`, `filename`, `bytes` and `sha256` for a drop source; `gitToken` changes the per-source clone token. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
          */
         patch: {
             parameters: {
@@ -1719,7 +1848,109 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Container start arguments; null clears them. */
+                        args?: string[] | null;
+                        autoDeploy?: boolean;
+                        /** @description Builder settings and timeoutSeconds (60 to 7200). */
+                        build?: {
+                            [key: string]: unknown;
+                        };
+                        /** @description Build-time secrets merged by key; write-only. */
+                        buildSecrets?: {
+                            [key: string]: string;
+                        };
+                        /** @description Container start command override; null clears it. */
+                        command?: string | null;
+                        compose?: string | {
+                            gateway?: {
+                                [key: string]: unknown;
+                            };
+                            yaml?: string;
+                        };
+                        /** @description Per-source Git token; null clears the stored token. */
+                        gitToken?: string | null;
+                        /** @description Health check settings: type (http, tcp, command or none), path or port, command, interval, timeout, retries and start period. */
+                        healthCheck?: {
+                            [key: string]: unknown;
+                        };
+                        labels?: {
+                            [key: string]: string;
+                        };
+                        limits?: {
+                            /** @description Per-workspace disk ceiling is 500 GB (hard maximum), shared by rootfs and data disk. */
+                            diskGb?: number;
+                            ramMb?: number;
+                            vcpu?: number;
+                        };
+                        logMaxFiles?: number;
+                        logMaxSizeMb?: number;
+                        name?: string;
+                        pidsLimit?: number | null;
+                        port?: number;
+                        /** @description Preview settings: enabled, defaultTtlSeconds and related fields; null clears them. */
+                        preview?: {
+                            [key: string]: unknown;
+                        } | null;
+                        projectId?: string;
+                        /** @enum {string} */
+                        restartPolicy?: "no" | "always" | "on-failure" | "unless-stopped";
+                        /** @description Current app revision from GET; a stale revision is refused with revision_conflict. */
+                        revision: number;
+                        /** @description Where the app comes from. `git` uses provider, owner, repo and ref; `image` uses an image reference; `drop` is an uploaded zip/tar.gz archive whose `archiveKey` comes from the console upload flow (there is no public v1 presign upload route); `compose` uses YAML or a Git compose source. Templates deploy through the template deploy route, not as an app source. */
+                        source?: {
+                            /** @description Builder settings: type (nixpacks, dockerfile, static, railpack or buildpacks), paths, publish directory, build args, secrets and timeout. */
+                            build?: {
+                                [key: string]: unknown;
+                            };
+                            owner: string;
+                            provider: string;
+                            ref: string;
+                            repo: string;
+                            /** @enum {string} */
+                            type: "git";
+                        } | {
+                            /** @description Storage key of the uploaded archive. No public v1 presign route exists; the console upload flow writes the object and returns this key. */
+                            archiveKey: string;
+                            /** @description Builder settings as for a git source; defaults to nixpacks. */
+                            build?: {
+                                [key: string]: unknown;
+                            };
+                            /** @description Declared archive size in bytes, up to 100 MiB; verified against the stored object. */
+                            bytes: number;
+                            contentType?: string;
+                            filename: string;
+                            /** @description Lowercase hex SHA-256 of the uploaded archive. */
+                            sha256: string;
+                            /** @enum {string} */
+                            type: "drop";
+                        } | {
+                            image: string;
+                            /** @enum {string} */
+                            type: "image";
+                        } | {
+                            /** @description Optional gateway service and target port. */
+                            gateway?: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            mode?: "paste" | "git";
+                            owner?: string;
+                            path?: string;
+                            provider?: string;
+                            ref?: string;
+                            repo?: string;
+                            /** @enum {string} */
+                            type: "compose";
+                            yaml?: string;
+                        };
+                        stopGraceSeconds?: number;
+                        triggerTags?: string[];
+                    };
+                };
+            };
             responses: {
                 /** @description Success. */
                 200: {
@@ -5678,6 +5909,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/env/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned).
+         * @description Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Export template format: `dotenv` (default, `.env.example` lines with empty values) or `json` (names mapped to empty strings). */
+                    format?: "dotenv" | "json";
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            appId: string;
+                            /** @description Names-only template: empty values plus scope/secret/updated comments in dotenv format. Values are never included. */
+                            content: string;
+                            /** @enum {string} */
+                            format: "dotenv" | "json";
+                            keys: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/apps/{app}/external-access": {
         parameters: {
             query?: never;
@@ -8024,6 +8406,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d.
+         * @description Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Metrics range: 1h, 6h, 24h or 7d (default 1h). */
+                    range?: "1h" | "6h" | "24h" | "7d";
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/apps/{app}/mounts": {
         parameters: {
             query?: never;
@@ -8814,7 +9329,48 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: {
+                                baseAppId: string | null;
+                                /** @description Checked-out commit SHA for a commit or pull request preview. */
+                                commitSha: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                deployment: {
+                                    commitSha: string | null;
+                                    id: string;
+                                    status: string;
+                                } | null;
+                                /** Format: date-time */
+                                expiresAt: string | null;
+                                hostname: string | null;
+                                id: string;
+                                link: {
+                                    /** Format: date-time */
+                                    expiresAt: string;
+                                    id: string;
+                                    state: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                } | null;
+                                /** @description GitHub pull request number for a `pr` preview. */
+                                pullRequestNumber: number | null;
+                                pullRequestUrl: string | null;
+                                /** Format: date-time */
+                                readyAt: string | null;
+                                ref: string;
+                                /** @enum {string} */
+                                refType: "branch" | "tag" | "commit" | "image" | "pr";
+                                /** @enum {string} */
+                                status: "ready" | "deploying" | "failed" | "stopped" | "deleted";
+                                title: string | null;
+                            }[];
+                            limits: {
+                                perApp: number;
+                                perSpace: number;
+                            };
+                            nextCursor: string | null;
+                        };
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -8910,7 +9466,7 @@ export interface paths {
         put?: never;
         /**
          * Create a preview deployment and its private link (link shown once).
-         * @description Create a preview deployment and its private link (link shown once). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a preview from a branch, tag, commit (40-hex SHA), pull request (`refType: "pr"`, optional `commitSha`) or image tag (`image`, Docker-image base apps only). Pull request previews are keyed `pr:<number>` and idempotent by head SHA: the same SHA returns the live preview, a new SHA updates and redeploys it. Preview `env` overrides set/unset variables and secret/scope flags without exposing values, and persist across updates to the same preview. The link is shown once; rotate or revoke it through the link route. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
@@ -8925,7 +9481,29 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Optional 40-hex head SHA for a pull request preview only. */
+                        commitSha?: string;
+                        /** @default true */
+                        deploy?: boolean;
+                        /** @description Per-preview environment overrides: set/unset keys, secret and scope flags. Values are write-only and never returned; only key names and flags appear in responses and audit. */
+                        env?: unknown;
+                        port?: number;
+                        /** @description Branch name, tag name, 40-hex commit SHA, positive pull request number or image tag according to refType. */
+                        ref: string;
+                        /**
+                         * @description Preview source type: branch (default), tag, commit, image tag or pull request. Git types need a Git base app; image needs a Docker-image base app.
+                         * @default branch
+                         * @enum {string}
+                         */
+                        refType?: "branch" | "tag" | "commit" | "image" | "pr";
+                        /** @description Preview lifetime in seconds (5 minutes to 7 days); defaults to the app's preview setting or 24 hours. */
+                        ttlSeconds?: number;
+                    };
+                };
+            };
             responses: {
                 /** @description Success. */
                 200: {
@@ -8933,7 +9511,62 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            deploymentId?: string;
+                            envKeys?: {
+                                /** @example DATABASE_URL */
+                                key: string;
+                                /**
+                                 * @description runtime (serving container), build (build inputs only) or both.
+                                 * @enum {string}
+                                 */
+                                scope: "runtime" | "build" | "both";
+                                secret: boolean;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            /** @description Private preview link shown once at creation; null on an idempotent replay. */
+                            link: string | null;
+                            linkShownOnce?: boolean;
+                            /** @description A preview app of a base app with its source identity, link metadata and PR fields. Env values are never included. */
+                            preview: {
+                                baseAppId: string | null;
+                                /** @description Checked-out commit SHA for a commit or pull request preview. */
+                                commitSha: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                deployment: {
+                                    commitSha: string | null;
+                                    id: string;
+                                    status: string;
+                                } | null;
+                                /** Format: date-time */
+                                expiresAt: string | null;
+                                hostname: string | null;
+                                id: string;
+                                link: {
+                                    /** Format: date-time */
+                                    expiresAt: string;
+                                    id: string;
+                                    state: string;
+                                    /** Format: date-time */
+                                    updatedAt: string;
+                                } | null;
+                                /** @description GitHub pull request number for a `pr` preview. */
+                                pullRequestNumber: number | null;
+                                pullRequestUrl: string | null;
+                                /** Format: date-time */
+                                readyAt: string | null;
+                                ref: string;
+                                /** @enum {string} */
+                                refType: "branch" | "tag" | "commit" | "image" | "pr";
+                                /** @enum {string} */
+                                status: "ready" | "deploying" | "failed" | "stopped" | "deleted";
+                                title: string | null;
+                            };
+                            /** @description True when a pull request update reused and redeployed the live preview for a new head SHA. */
+                            updated?: boolean;
+                        };
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -14617,7 +15250,7 @@ export interface paths {
                         };
                         /** @description Shortcut for a disposable Cube. It deletes itself after 24 hours, and automatic snapshots and the backup kept on delete are off. Anything else you send in the same request wins over the shortcut, but a sandbox must still delete itself: keep the 24-hour deadline, or send deleteWhenStopped true or idleAction "delete" in place of it. On a PATCH, false makes the Cube permanent: the auto-delete is removed and automatic snapshots and the backup kept on delete are turned back on. false can't be sent with deleteAfter, deleteWhenStopped true or idleAction "delete". A response shows true when the Cube will delete itself in any of those ways. */
                         sandbox?: boolean;
-                        /** @description The id of a completed snapshot to create the Cube from, instead of from a fresh image. The new Cube boots the snapshot's image with the snapshot's disk contents, so `image` can't be sent with it (400). `resources.diskGb` is optional and can't be smaller than the source Cube's disk. `userData` can't be sent with it (400), because the new Cube starts from the snapshot's disk and never runs it. The snapshot must be in this space and `complete` (422 if not; 404 if it isn't in this space). A clone reads the source Cube's disk, so the caller needs `cube.manage` as well as `cube.create` (403 without it), and access to the snapshot's source Cube. A source Cube that Krova has suspended can't be cloned (403). The plan, create-rate and credit checks of a normal create apply, and `Idempotency-Key` works as on a normal create. The new Cube's `sshUser` is the source Cube's. Any snapshot can be the source; mark a manual one as a template with PATCH .../snapshots/{snapshotId} to find it again with GET /spaces/{spaceId}/templates. */
+                        /** @description The id of a completed snapshot to create the Cube from, instead of from a fresh image. The new Cube boots the snapshot's image with the snapshot's disk contents, so `image` can't be sent with it (400). `resources.diskGb` is optional and can't be smaller than the source Cube's disk. `userData` can't be sent with it (400), because the new Cube starts from the snapshot's disk and never runs it. The snapshot must be in this space and `complete` (422 if not; 404 if it isn't in this space). A clone reads the source Cube's disk, so the caller needs `cube.manage` as well as `cube.create` (403 without it), and access to the snapshot's source Cube. A source Cube that Krova has suspended can't be cloned (403). The plan, create-rate and credit checks of a normal create apply, and `Idempotency-Key` works as on a normal create. The new Cube's `sshUser` is the source Cube's. Any snapshot can be the source; mark a manual one as a template with PATCH .../snapshots/{snapshotId} to find it again with GET /spaces/{spaceId}/templates. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: "wrong_product_mode"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy. */
                         snapshotId?: string;
                         /** @description SSH public key written to the Cube login user's authorized_keys at boot (~/.ssh/authorized_keys for the ubuntu or debian user; /root/.ssh/authorized_keys on Cubes created before the default-user change). GET /cubes/{cubeId}/ssh reports the login user for a given Cube. Must start with ssh-ed25519, ssh-rsa, ecdsa-sha2-*, ssh-dss, or sk-*@openssh.com. */
                         sshPublicKey: string;
@@ -14709,7 +15342,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Initiate a .cube archive import (browser-side multipart upload) */
+        /**
+         * Initiate a .cube archive import (browser-side multipart upload)
+         * @description Starts an upload of a .cube archive holding a legacy Cube's rootfs. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: "wrong_product_mode"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -14913,7 +15549,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish a .cube import: complete the upload and start creating the Cube */
+        /**
+         * Finish a .cube import: complete the upload and start creating the Cube
+         * @description Completes the upload and creates the imported legacy Cube. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: "wrong_product_mode"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -16632,7 +17271,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a Cube from a snapshot
-         * @description Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted. A suspended Cube is refused with 403.
+         * @description Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted. A suspended Cube is refused with 403. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: "wrong_product_mode"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.
          */
         post: {
             parameters: {
@@ -16818,7 +17457,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a snapshot */
+        /**
+         * Create a snapshot
+         * @description Creates a snapshot of a legacy Cube's rootfs. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: "wrong_product_mode"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -17363,6 +18005,268 @@ export interface paths {
                 429: components["responses"]["RateLimited"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist).
+         * @description Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist). Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Filter by project id. */
+                    projectId?: string;
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/databases/{databaseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One database app without credentials, connection string or allowlist.
+         * @description One database app without credentials, connection string or allowlist. Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    databaseId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18218,6 +19122,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/docs/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search public Krova docs (top 3 title/url/snippet hits).
+         * @description Search public Krova docs (top 3 title/url/snippet hits). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Search text. */
+                    q?: string;
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/env": {
         parameters: {
             query?: never;
@@ -18564,6 +19600,140 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{spaceId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent customer-visible event names and targets (no actor emails or IPs).
+         * @description Recent customer-visible event names and targets (no actor emails or IPs). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Filter events by app id. */
+                    appId?: string;
+                    /** @description Maximum items to return. */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -20865,16 +22035,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Template list */
+                /** @description Template list: in an app-platform workspace the stack template catalogue ({items, nextCursor}); in a legacy workspace the snapshot templates ({templates, pagination}). */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            pagination: components["schemas"]["Pagination"];
-                            templates: components["schemas"]["Snapshot"][];
-                        };
+                        "application/json": components["schemas"]["AppTemplateList"] | components["schemas"]["SnapshotTemplateList"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -20932,7 +22099,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["AppTemplateDetail"];
                     };
                 };
                 /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
@@ -21088,6 +22255,7 @@ export interface paths {
                     "application/json": {
                         /** @description Optional label. Trimmed; an empty or non-string value is stored as null. */
                         description?: string;
+                        /** @description Events to subscribe to. A Krova Apps (app_platform) workspace accepts the 41 app-platform events listed at https://krova.cloud/docs/webhooks in eight groups (apps, backups, usage, domains, projects, templates, platform updates, workspace Cube); any other value is refused with 400. A legacy workspace also accepts its legacy Cube, snapshot, Nest and transfer events. */
                         events: ("cube.created" | "cube.running" | "cube.stopped" | "cube.paused" | "cube.resumed" | "cube.pause_expiring" | "cube.error" | "cube.deleted" | "cube.expiring" | "cube.cold_restarted" | "cube.transfer.started" | "cube.transfer.completed" | "cube.transfer.failed" | "cube.preview.created" | "cube.preview.revoked" | "cube.preview.expired" | "cube.resize.started" | "cube.resize.completed" | "cube.resize.failed" | "resource.alert.memory" | "resource.alert.cpu" | "resource.alert.disk" | "domain.alert.error_4xx" | "domain.alert.error_5xx" | "cube.space_transferred" | "cube.space_transfer.requested" | "cube.space_transfer.accepted" | "cube.space_transfer.declined" | "cube.space_transfer.cancelled" | "cube.space_transfer.expired" | "snapshot.created" | "snapshot.restored" | "snapshot.deleted" | "snapshot.pinned" | "snapshot.promoted_to_backup" | "snapshot.exported" | "backup.created" | "backup.deleted" | "backup.redeployed" | "backup.share.requested" | "backup.share.accepted" | "backup.share.declined" | "backup.share.canceled" | "backup.share.expired" | "domain.added" | "domain.active" | "domain.removed" | "tcp_mapping.added" | "tcp_mapping.removed" | "tcp_mapping.updated" | "hosting.provisioned" | "hosting.suspended" | "hosting.unsuspended" | "hosting.deleted" | "hosting.plan_changed" | "hosting.renewed" | "hosting.cancellation_scheduled" | "hosting.suspended_for_non_payment" | "hosting.deleted_after_recovery" | "member.invited" | "member.joined" | "member.removed" | "member.role_changed" | "app.created" | "app.updated" | "app.deleted" | "app.status_changed" | "app.crashlooped" | "app.rollback.completed" | "app.password.changed" | "app.quick_tunnel.started" | "app.quick_tunnel.stopped" | "app.quick_tunnel.expired" | "build.preflight.failed" | "deployment.queued" | "deployment.succeeded" | "deployment.failed" | "deployment.cancelled" | "backup.succeeded" | "backup.failed" | "domain.verified" | "domain.verification_failed" | "usage.cap_alert" | "usage.cap_reached" | "usage.cap_raised" | "project.created" | "project.updated" | "project.deleted" | "template.run.succeeded" | "template.run.partial" | "template.run.failed" | "template.run.cancelled" | "platform.update.scheduled" | "platform.update.started" | "platform.update.succeeded" | "platform.update.failed" | "platform.update.rolled_back" | "cube.autoscaled" | "cube.autoscale_limited" | "cube.autoscale_delayed" | "cube.autoscale_scheduled")[];
                         /** Format: uri */
                         url: string;
@@ -21235,6 +22403,462 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Krova Apps single-plan pricing: the $5 base block, hourly overage above it, prepay, promo, auto-scaling settings, ceilings, spend cap and rate version. ceilings.vcpu and ceilings.ramGb are configuration and hardware upper bounds; ceilings.diskGb is the hard maximum disk allowance per workspace: 500 GB, never more.
+         * @example {
+         *       "autoScaling": {
+         *         "bootCeilingVcpus": 16,
+         *         "customerControl": "usage_based_scaling_switch_and_spend_cap_only",
+         *         "diskShrinkEnabled": false,
+         *         "diskShrinkNote": "disk only grows; shrink is not enabled yet",
+         *         "enabledByDefault": false,
+         *         "noManualResize": true,
+         *         "ramShrinkEnabled": false,
+         *         "ramShrinkNote": "off until tested; then once daily in the 02:00–05:00 UTC window",
+         *         "restartCopy": "brief restart; about 30–60 seconds until apps serve (estimated; measured before launch)",
+         *         "steps": {
+         *           "diskGb": [
+         *             5,
+         *             10
+         *           ],
+         *           "ramGb": [
+         *             1,
+         *             2
+         *           ],
+         *           "vcpu": [
+         *             1,
+         *             2
+         *           ]
+         *         }
+         *       },
+         *       "ceilings": {
+         *         "diskGb": 500,
+         *         "ramGb": 128,
+         *         "vcpu": 32
+         *       },
+         *       "formula": "$5 + 730×[0.0043·max(vCPU−1,0) + 0.0017·max(RAM−2,0) + 0.0002·max(disk−10,0)]",
+         *       "included": {
+         *         "buildMinutes": 15,
+         *         "buildsPerApp": 1,
+         *         "buildsPerWorkspace": 3
+         *       },
+         *       "overage": {
+         *         "carryForwardUsd": 0.5,
+         *         "diskGbPerHour": 0.0002,
+         *         "ramGbPerHour": 0.0017,
+         *         "usageBasedScalingDefault": false,
+         *         "vcpuPerHour": 0.0043
+         *       },
+         *       "plan": {
+         *         "alwaysOn": true,
+         *         "baseUsdMonth": 5,
+         *         "features": "all",
+         *         "included": {
+         *           "diskGb": 10,
+         *           "ramGb": 2,
+         *           "vcpu": 1
+         *         },
+         *         "noFreePlan": true,
+         *         "running": "24/7"
+         *       },
+         *       "prepay": {
+         *         "months12": {
+         *           "appliesTo": "base_block_only",
+         *           "entryUsd": 50,
+         *           "multiplier": 0.8333
+         *         },
+         *         "months24": {
+         *           "appliesTo": "base_block_only",
+         *           "entryUsd": 95,
+         *           "multiplier": 0.7917
+         *         }
+         *       },
+         *       "promo": {
+         *         "active": true,
+         *         "cardRequired": true,
+         *         "firstMonthOnly": true,
+         *         "firstMonthUsd": 1,
+         *         "onePerCustomer": true,
+         *         "priceShownAtCheckout": true,
+         *         "thenUsdMonth": 5
+         *       },
+         *       "ratesVersion": "v2",
+         *       "saveOffers": [
+         *         {
+         *           "kind": "half_2",
+         *           "months": 2,
+         *           "offPct": 50
+         *         },
+         *         {
+         *           "kind": "heavy_40_3",
+         *           "minBillUsd": 12.5,
+         *           "months": 3,
+         *           "offPct": 40
+         *         }
+         *       ],
+         *       "spendCap": {
+         *         "alertsPct": [
+         *           50,
+         *           80,
+         *           100
+         *         ],
+         *         "defaultOverageUsd": 25,
+         *         "maxUsd": 1000,
+         *         "minUsd": 0,
+         *         "stopNoticeHours": 24
+         *       }
+         *     }
+         */
+        AppPlatformPricing: {
+            autoScaling: {
+                bootCeilingVcpus: number;
+                customerControl: string;
+                diskShrinkEnabled: boolean;
+                diskShrinkNote: string;
+                enabledByDefault: boolean;
+                noManualResize: boolean;
+                ramShrinkEnabled: boolean;
+                ramShrinkNote: string;
+                restartCopy: string;
+                steps: {
+                    [key: string]: unknown;
+                };
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description Configuration/hardware bounds for vcpu and ramGb, not guaranteed sellable capacity; diskGb is the hard maximum disk allowance per workspace: 500 GB, never more. */
+            ceilings: {
+                diskGb: number;
+                ramGb: number;
+                vcpu: number;
+            };
+            formula: string;
+            included: {
+                buildMinutes: number;
+                buildsPerApp: number;
+                buildsPerWorkspace: number;
+            };
+            overage: {
+                carryForwardUsd: number;
+                diskGbPerHour: number;
+                ramGbPerHour: number;
+                usageBasedScalingDefault: boolean;
+                vcpuPerHour: number;
+            };
+            plan: {
+                alwaysOn: boolean;
+                baseUsdMonth: number;
+                features: string;
+                included: {
+                    diskGb: number;
+                    ramGb: number;
+                    vcpu: number;
+                };
+                noFreePlan: boolean;
+                running: string;
+            };
+            prepay: {
+                months12: {
+                    [key: string]: unknown;
+                };
+                months24: {
+                    [key: string]: unknown;
+                };
+            };
+            promo: {
+                active: boolean;
+                cardRequired: boolean;
+                firstMonthOnly: boolean;
+                firstMonthUsd: number;
+                onePerCustomer: boolean;
+                priceShownAtCheckout: boolean;
+                thenUsdMonth: number;
+            };
+            ratesVersion: string;
+            saveOffers: {
+                kind: string;
+                minBillUsd?: number;
+                months: number;
+                offPct: number;
+            }[];
+            spendCap: {
+                alertsPct: number[];
+                defaultOverageUsd: number;
+                maxUsd: number;
+                minUsd: number;
+                stopNoticeHours: number;
+            };
+        };
+        /**
+         * @description A stack template detail: every summary field plus description, license, links, screenshots, source, readyForCube and the full service definitions (limits and env key names only; never secrets).
+         * @example {
+         *       "category": "tool",
+         *       "cube": {
+         *         "diskGb": 20,
+         *         "ramMb": 4096,
+         *         "vcpus": 2
+         *       },
+         *       "description": "Self-hosted workflow automation with a linked Postgres database.",
+         *       "fitsCurrentCube": true,
+         *       "heavy": false,
+         *       "icon": "/app-templates/n8n.svg",
+         *       "inputs": [
+         *         {
+         *           "generated": false,
+         *           "key": "admin_email",
+         *           "label": "Admin email",
+         *           "required": true,
+         *           "secret": false
+         *         }
+         *       ],
+         *       "kind": "services",
+         *       "license": "Sustainable Use License",
+         *       "links": [
+         *         {
+         *           "label": "Docs",
+         *           "url": "https://docs.n8n.io/"
+         *         }
+         *       ],
+         *       "name": "n8n",
+         *       "readyForCube": {
+         *         "cube": {
+         *           "diskGb": 20,
+         *           "ramMb": 4096,
+         *           "vcpus": 2
+         *         },
+         *         "fits": true,
+         *         "reasons": [],
+         *         "requires": {
+         *           "diskGb": 10,
+         *           "ramMb": 2048,
+         *           "vcpu": 1
+         *         }
+         *       },
+         *       "requires": {
+         *         "diskGb": 10,
+         *         "ramMb": 2048,
+         *         "vcpu": 1
+         *       },
+         *       "screenshots": [],
+         *       "serviceCount": 2,
+         *       "services": [
+         *         {
+         *           "engine": "postgres",
+         *           "kind": "database"
+         *         },
+         *         {
+         *           "kind": "app"
+         *         }
+         *       ],
+         *       "shortfall": null,
+         *       "slug": "n8n",
+         *       "source": "built_in",
+         *       "summary": "Self-hosted workflow automation.",
+         *       "tags": [
+         *         "automation"
+         *       ],
+         *       "version": 1
+         *     }
+         */
+        AppTemplateDetail: {
+            category: string;
+            /** @description The workspace Cube's sold size {vcpus, ramMb, diskGb}, or null when it has no Cube. */
+            cube: {
+                [key: string]: unknown;
+            } | null;
+            description: string | null;
+            fitsCurrentCube: boolean;
+            /** @description True when the template needs a heavier Cube than the base block. */
+            heavy: boolean;
+            icon: string | null;
+            inputs: {
+                default?: string;
+                generated: boolean;
+                key: string;
+                label: string;
+                required: boolean;
+                secret: boolean;
+            }[];
+            /** @enum {string} */
+            kind: "services" | "compose-stack";
+            license: string | null;
+            links: {
+                [key: string]: unknown;
+            }[] | null;
+            name: string;
+            readyForCube: {
+                [key: string]: unknown;
+            };
+            requires: {
+                diskGb: number;
+                ramMb: number;
+                vcpu: number;
+            };
+            screenshots: string[];
+            serviceCount: number;
+            services: {
+                [key: string]: unknown;
+            }[];
+            /** @description The extra {vcpu, ramMb, diskGb} needed beyond the current Cube, or null when it fits. */
+            shortfall: {
+                [key: string]: unknown;
+            } | null;
+            slug: string;
+            source: string;
+            /** @description Compose-stack summary: files, gateway, limits, serviceCount and services. Present only on compose-stack templates. */
+            stack?: {
+                [key: string]: unknown;
+            };
+            summary: string;
+            tags: string[];
+            version: number;
+        };
+        /**
+         * @description The app-platform stack template catalogue page: `items` are AppTemplateSummary objects and `nextCursor` is null when no further page exists.
+         * @example {
+         *       "items": [
+         *         {
+         *           "category": "tool",
+         *           "cube": {
+         *             "diskGb": 20,
+         *             "ramMb": 4096,
+         *             "vcpus": 2
+         *           },
+         *           "fitsCurrentCube": true,
+         *           "heavy": false,
+         *           "icon": "/app-templates/n8n.svg",
+         *           "inputs": [
+         *             {
+         *               "generated": false,
+         *               "key": "admin_email",
+         *               "label": "Admin email",
+         *               "required": true,
+         *               "secret": false
+         *             }
+         *           ],
+         *           "kind": "services",
+         *           "name": "n8n",
+         *           "requires": {
+         *             "diskGb": 10,
+         *             "ramMb": 2048,
+         *             "vcpu": 1
+         *           },
+         *           "serviceCount": 2,
+         *           "services": [
+         *             {
+         *               "engine": "postgres",
+         *               "kind": "database"
+         *             },
+         *             {
+         *               "kind": "app"
+         *             }
+         *           ],
+         *           "shortfall": null,
+         *           "slug": "n8n",
+         *           "summary": "Self-hosted workflow automation.",
+         *           "tags": [
+         *             "automation"
+         *           ],
+         *           "version": 1
+         *         }
+         *       ],
+         *       "nextCursor": null
+         *     }
+         */
+        AppTemplateList: {
+            items: components["schemas"]["AppTemplateSummary"][];
+            nextCursor: string | null;
+        };
+        /**
+         * @description A published stack template summary: identity, category, required capacity against the workspace Cube, kind, service count and inputs. Secrets never appear; inputs carry required/secret/generated flags only.
+         * @example {
+         *       "category": "tool",
+         *       "cube": {
+         *         "diskGb": 20,
+         *         "ramMb": 4096,
+         *         "vcpus": 2
+         *       },
+         *       "fitsCurrentCube": true,
+         *       "heavy": false,
+         *       "icon": "/app-templates/n8n.svg",
+         *       "inputs": [
+         *         {
+         *           "generated": false,
+         *           "key": "admin_email",
+         *           "label": "Admin email",
+         *           "required": true,
+         *           "secret": false
+         *         }
+         *       ],
+         *       "kind": "services",
+         *       "name": "n8n",
+         *       "requires": {
+         *         "diskGb": 10,
+         *         "ramMb": 2048,
+         *         "vcpu": 1
+         *       },
+         *       "serviceCount": 2,
+         *       "services": [
+         *         {
+         *           "engine": "postgres",
+         *           "kind": "database"
+         *         },
+         *         {
+         *           "kind": "app"
+         *         }
+         *       ],
+         *       "shortfall": null,
+         *       "slug": "n8n",
+         *       "summary": "Self-hosted workflow automation.",
+         *       "tags": [
+         *         "automation"
+         *       ],
+         *       "version": 1
+         *     }
+         */
+        AppTemplateSummary: {
+            category: string;
+            /** @description The workspace Cube's sold size {vcpus, ramMb, diskGb}, or null when it has no Cube. */
+            cube: {
+                [key: string]: unknown;
+            } | null;
+            fitsCurrentCube: boolean;
+            /** @description True when the template needs a heavier Cube than the base block. */
+            heavy: boolean;
+            icon: string | null;
+            inputs: {
+                default?: string;
+                generated: boolean;
+                key: string;
+                label: string;
+                required: boolean;
+                secret: boolean;
+            }[];
+            /** @enum {string} */
+            kind: "services" | "compose-stack";
+            name: string;
+            requires: {
+                diskGb: number;
+                ramMb: number;
+                vcpu: number;
+            };
+            serviceCount: number;
+            services: {
+                [key: string]: unknown;
+            }[];
+            /** @description The extra {vcpu, ramMb, diskGb} needed beyond the current Cube, or null when it fits. */
+            shortfall: {
+                [key: string]: unknown;
+            } | null;
+            slug: string;
+            /** @description Compose-stack summary: files, gateway, limits, serviceCount and services. Present only on compose-stack templates. */
+            stack?: {
+                [key: string]: unknown;
+            };
+            summary: string;
+            tags: string[];
+            version: number;
+        };
         /**
          * @example {
          *       "completedAt": "2026-01-01T00:00:00Z",
@@ -21392,7 +23016,7 @@ export interface components {
             /** @description True when Krova keeps a backup of the Cube when it deletes it for you (deleteAfter, deleteWhenStopped or idle delete). Backups are billed by stored size. */
             backupOnDelete: boolean;
             /**
-             * @description Which rail pays for the Cube. "pool" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. "monthly" is a Cube with a flat monthly price, charged on its own monthly anniversary. "legacy" is the per-second hourly Cube that only spaces already billing by the hour can still create. "app" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.
+             * @description Which rail pays for the Cube. "pool" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. "monthly" is a Cube with a flat monthly price, charged on its own monthly anniversary. "legacy" is the per-second hourly Cube that only spaces already billing by the hour can still create. "app" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself.
              * @enum {string}
              */
             billing: "pool" | "monthly" | "legacy" | "app";
@@ -21945,16 +23569,34 @@ export interface components {
             status: string;
         };
         /**
+         * @description Legacy workspace template list: snapshot templates with `isTemplate` true plus pagination. App-platform workspaces receive `AppTemplateList` instead.
+         * @example {
+         *       "pagination": {
+         *         "limit": 10,
+         *         "page": 1,
+         *         "total": 0,
+         *         "totalPages": 0
+         *       },
+         *       "templates": []
+         *     }
+         */
+        SnapshotTemplateList: {
+            pagination: components["schemas"]["Pagination"];
+            templates: components["schemas"]["Snapshot"][];
+        };
+        /**
          * @example {
          *       "apiKey": {
          *         "expiresAt": null,
          *         "name": "ci"
          *       },
          *       "createdAt": "2026-01-01T00:00:00Z",
+         *       "cube": null,
          *       "id": "ck9w3p0n5h2rj8t4yq6dbxe7",
          *       "name": "Personal",
          *       "plan": null,
          *       "pool": null,
+         *       "productMode": "legacy",
          *       "tier": "cube_lite"
          *     }
          */
@@ -21970,6 +23612,17 @@ export interface components {
             } | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description The workspace's base Cube in app-platform mode, or null when it has none. `sold` is the Cube's currently allocated size. */
+            cube: {
+                id: string;
+                sold: {
+                    diskGb: number;
+                    ramMb: number;
+                    vcpus: number;
+                };
+                /** @description The workspace Cube's state (for example provisioning, starting, running, stopped or error). */
+                state: string;
+            } | null;
             id: string;
             name: string;
             /** @description The space's Cube plan, or null when it is not on one. `tier` is unchanged and still the plan slug. */
@@ -21988,6 +23641,11 @@ export interface components {
             } | null;
             /** @description The space's Sandbox Pool, or null when it has none. It is separate from `plan`: a plan gives credit and features, never a pool and never a disk. Left out for an API key limited to one Cube, which sees only the plan's identity. */
             pool?: components["schemas"]["Pool"] | null;
+            /**
+             * @description The workspace product mode: `legacy` for the original Cube product, or `app_platform` for Krova Apps. `cube` carries the workspace's base Cube in app-platform mode.
+             * @enum {string}
+             */
+            productMode: "legacy" | "app_platform";
             /** @description The plan slug. Null for a space with no plan once the Sandbox Pool has launched. */
             tier: string | null;
         };
@@ -22036,11 +23694,11 @@ export interface components {
         /**
          * @example {
          *       "createdAt": "2026-01-01T00:00:00Z",
-         *       "description": "Cube state changes",
+         *       "description": "App and deploy events",
          *       "enabled": true,
          *       "events": [
-         *         "cube.running",
-         *         "cube.stopped"
+         *         "app.created",
+         *         "deployment.succeeded"
          *       ],
          *       "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
          *       "updatedAt": "2026-01-01T00:00:00Z",
@@ -22086,11 +23744,11 @@ export interface components {
         /**
          * @example {
          *       "createdAt": "2026-01-01T00:00:00Z",
-         *       "description": "Cube state changes",
+         *       "description": "App and deploy events",
          *       "enabled": true,
          *       "events": [
-         *         "cube.running",
-         *         "cube.stopped"
+         *         "app.created",
+         *         "deployment.succeeded"
          *       ],
          *       "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
          *       "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",

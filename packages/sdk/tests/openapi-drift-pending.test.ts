@@ -142,12 +142,13 @@ test("a malformed pending file is an error, never a silent pass", async () => {
   assert.match(r.stderr, /not a JSON Pointer/);
 });
 
-test("pointers broader than one operation or one schema field are refused", async () => {
+test("pointers broader than one operation, schema, example or schema field are refused", async () => {
   for (const broad of [
     "/paths/~1space",
     "/paths",
-    "/components/schemas/Space",
+    "/components/schemas",
     "/components/schemas/Space/properties",
+    "/components/schemas/Space/type",
     "/info",
     "/paths/~1space/parameters",
   ]) {
@@ -155,6 +156,32 @@ test("pointers broader than one operation or one schema field are refused", asyn
     assert.equal(r.code, 2, `${broad} must exit 2`);
     assert.match(r.stderr, /too broad/);
   }
+});
+
+test("a schema the live API does not serve yet can be pending as a whole", async () => {
+  const withNew = structuredClone(live) as typeof live & { components: { schemas: Record<string, unknown> } };
+  withNew.components.schemas.NewThing = { type: "object", properties: { id: { type: "string" } } };
+  const pointer = "/components/schemas/NewThing";
+
+  const r = await run(withNew, [pointer]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(pointer), "names the skipped pointer");
+
+  const drift = await run(withNew, null);
+  assert.equal(drift.code, 1);
+});
+
+test("one schema's example can be pending without hiding its shape", async () => {
+  const withExample = structuredClone(live) as typeof live & { components: { schemas: Record<string, unknown> } };
+  (withExample.components.schemas.Space as Record<string, unknown>).example = { id: "space_1" };
+  const pointer = "/components/schemas/Space/example";
+
+  const r = await run(withExample, [pointer]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(pointer), "names the skipped pointer");
+
+  const drift = await run(withExample, null);
+  assert.equal(drift.code, 1);
 });
 
 test("the top-level tags list can be pending as a whole, never one entry", async () => {

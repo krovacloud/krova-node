@@ -63,7 +63,18 @@ export interface ComposeAppSource {
   [key: string]: unknown;
 }
 
-export type AppSource = GitAppSource | ImageAppSource | ComposeAppSource;
+/** An uploaded zip/tar.gz archive (`type: "drop"`). `archiveKey` is sent on create/update; responses omit it. */
+export interface DropAppSource {
+  type: "drop";
+  archiveKey?: string;
+  filename: string;
+  bytes: number;
+  sha256: string;
+  contentType?: string;
+  build?: { type?: string; [key: string]: unknown };
+}
+
+export type AppSource = GitAppSource | ImageAppSource | ComposeAppSource | DropAppSource;
 
 /** Where an env variable is visible: the serving container, build inputs, or both. */
 export type AppEnvScope = "runtime" | "build" | "both";
@@ -529,6 +540,16 @@ export interface AppEnvWriteResult {
   applied: { set: string[]; unset: string[] };
   keys: AppEnvKey[];
   redeployRequired: boolean;
+}
+
+export type AppEnvExportFormat = "dotenv" | "json";
+
+/** A names-only env template export: empty values; values are never read or returned. */
+export interface AppEnvExport {
+  appId: string;
+  format: AppEnvExportFormat;
+  content: string;
+  keys: AppEnvKey[];
 }
 
 export interface WriteEnvInput {
@@ -1051,23 +1072,31 @@ export interface AppPreview {
   id: string;
   baseAppId: string | null;
   ref: string;
-  refType: "branch" | "tag" | "image" | string;
+  refType: "branch" | "tag" | "commit" | "image" | "pr" | string;
   status: string;
   hostname: string | null;
   link: AppPreviewLinkSummary | null;
   expiresAt: string | null;
   createdAt: string;
   readyAt: string | null;
+  commitSha: string | null;
+  pullRequestNumber: number | null;
+  pullRequestUrl: string | null;
+  title: string | null;
   deployment: { id: string; status: string; commitSha: string | null } | null;
 }
 
 export interface CreateAppPreviewInput {
   ref: string;
-  refType?: "branch" | "tag" | "image";
+  refType?: "branch" | "tag" | "commit" | "image" | "pr";
   port?: number;
   ttlSeconds?: number;
   /** Set false to create the preview without running its first deployment. */
   deploy?: boolean;
+  /** Optional 40-hex head SHA for a pull request preview only. */
+  commitSha?: string;
+  /** Per-preview env overrides (values are write-only and never returned). */
+  env?: WriteEnvInput;
 }
 
 export interface CreateAppPreviewResult {
@@ -1075,6 +1104,10 @@ export interface CreateAppPreviewResult {
   /** The private link, shown once on creation; null on an existing preview or an idempotent replay. */
   link: string | null;
   linkShownOnce?: boolean;
+  /** True when a pull request update reused and redeployed the live preview for a new head SHA. */
+  updated?: boolean;
+  deploymentId?: string;
+  envKeys?: AppEnvKey[];
 }
 
 export interface RotatePreviewLinkResult {
@@ -1845,6 +1878,16 @@ export class AppPlatform {
       values: Record<string, string>,
       opts?: RequestOptions,
     ): Promise<AppEnvWriteResult> => this.env.write(spaceId, appId, { set: values }, opts),
+
+    /** Names-only `.env.example`/JSON template export (empty values; values are never read or returned). */
+    export: (
+      spaceId: string,
+      appId: string,
+      format: AppEnvExportFormat = "dotenv",
+    ): Promise<AppEnvExport> =>
+      this.request<AppEnvExport>("GET", `/spaces/${segment(spaceId)}/apps/${segment(appId)}/env/export`, {
+        query: { format },
+      }),
   };
 
   /** Workspace-shared env variables, merged under every app's own values (the app wins). */

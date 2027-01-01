@@ -662,6 +662,24 @@ function handle(req: Parameters<Parameters<MockApi["on"]>[0]>[0], res: Parameter
       return ok({ deleted: true, id: preview.id });
     }
   }
+  const envExportMatch = /^\/apps\/([^/]+)\/env\/export$/.exec(path);
+  if (envExportMatch) {
+    const app = apps.find((a) => a.id === envExportMatch[1]);
+    if (!app) return ok({ error: "not found", code: "app_not_found" }, 404);
+    if (method === "GET") {
+      const format = url.searchParams.get("format") ?? "dotenv";
+      const keys = envKeysOf();
+      return ok({
+        appId: app.id,
+        format,
+        content:
+          format === "json"
+            ? JSON.stringify(Object.fromEntries(keys.map((k) => [k.key, ""])), null, 2)
+            : keys.map((k) => `${k.key}=`).join("\n"),
+        keys,
+      });
+    }
+  }
   const envMatch = /^\/apps\/([^/]+)\/env$/.exec(path);
   if (envMatch) {
     const app = apps.find((a) => a.id === envMatch[1]);
@@ -1238,6 +1256,71 @@ test("krova env set/list/unset/import", async () => {
   const unset = await runCli(api.baseUrl, ["env", "unset", "API_KEY", "-a", "web"]);
   assert.equal(unset.code, 0, unset.stderr);
   assert.equal("API_KEY" in env, false);
+});
+
+test("krova env export prints a names-only template without values", async () => {
+  reset();
+  addApp({ name: "web" });
+  const set = await runCli(api.baseUrl, ["env", "set", "API_TOKEN", "super-secret", "-a", "web"]);
+  assert.equal(set.code, 0, set.stderr);
+
+  const dotenv = await runCli(api.baseUrl, ["env", "export", "-a", "web"]);
+  assert.equal(dotenv.code, 0, dotenv.stderr);
+  assert.match(dotenv.stdout, /^API_TOKEN=$/m);
+  assert.doesNotMatch(dotenv.stdout, /super-secret/);
+
+  const jsonOut = await runCli(api.baseUrl, [
+    "env",
+    "export",
+    "-a",
+    "web",
+    "--format",
+    "json",
+  ]);
+  assert.equal(jsonOut.code, 0, jsonOut.stderr);
+  const parsed = JSON.parse(jsonOut.stdout) as Record<string, string>;
+  assert.deepEqual(parsed, { API_TOKEN: "" });
+
+  const bad = await runCli(api.baseUrl, ["env", "export", "-a", "web", "--format", "yaml"]);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.stderr, /--format must be dotenv or json/);
+});
+
+test("krova apps previews create sends a pull request ref and commit SHA", async () => {
+  reset();
+  addApp({ name: "web", status: "running" });
+  const sha = "b".repeat(40);
+  const created = await runCli(api.baseUrl, [
+    "apps",
+    "previews",
+    "create",
+    "web",
+    "--ref",
+    "42",
+    "--ref-type",
+    "pr",
+    "--commit-sha",
+    sha,
+    "--json",
+  ]);
+  assert.equal(created.code, 0, created.stderr);
+  const post = requests.find((r) => r.method === "POST" && r.path === "/apps/app_1/previews");
+  assert.deepEqual(post?.body, { ref: "42", refType: "pr", commitSha: sha });
+
+  const bad = await runCli(api.baseUrl, [
+    "apps",
+    "previews",
+    "create",
+    "web",
+    "--ref",
+    "42",
+    "--ref-type",
+    "pr",
+    "--commit-sha",
+    "not-a-sha",
+  ]);
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.stderr, /--commit-sha must be a 40-character hex commit SHA/);
 });
 
 test("krova domains add/list/remove for an app prints the CNAME record", async () => {

@@ -185,6 +185,24 @@ export function envCommand(): Command {
     );
   });
 
+  cmd
+    .command("export")
+    .argument("[app]", "app name or ID")
+    .option("-a, --app <app>", "app name or ID")
+    .option("--project <project>", "project the app belongs to")
+    .option("--format <format>", "dotenv (default, .env.example) or json")
+    .description("export variable names and flags as an empty-value template (values are never read)")
+    .action(async (arg: string | undefined, opts, c: Command) => {
+      const format = String(opts.format ?? "dotenv").trim();
+      if (format !== "dotenv" && format !== "json") {
+        throw new Error("--format must be dotenv or json");
+      }
+      const { rt, client, space, app } = await resolveAppForEnv(c, opts, arg);
+      const data = await client.appPlatform.env.export(space, app.id, format);
+      if (rt.json) return printJSON(data);
+      process.stdout.write(data.content.endsWith("\n") ? data.content : `${data.content}\n`);
+    });
+
   const shared = cmd
     .command("shared")
     .description("manage workspace-shared env variables (merged under every app's own values)");

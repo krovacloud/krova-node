@@ -333,6 +333,74 @@ test("env write carries secret, scope and per-key flag maps", async () => {
   });
 });
 
+test("env export returns the names-only template and sends the format query", async () => {
+  seen.length = 0;
+  handler = (_req, res) => {
+    json(res, 200, {
+      appId: "app_1",
+      format: "json",
+      content: '{\n  "API_KEY": ""\n}\n',
+      keys: [
+        { key: "API_KEY", scope: "runtime", secret: true, updatedAt: "2026-12-29T00:00:00.000Z" },
+      ],
+    });
+  };
+  const krova = client();
+  const exported = await krova.appPlatform.env.export("space_1", "app_1", "json");
+  assert.equal(seen[0]?.method, "GET");
+  assert.equal(seen[0]?.path, "/api/v1/spaces/space_1/apps/app_1/env/export");
+  assert.equal(seen[0]?.query, "?format=json");
+  assert.equal(exported.format, "json");
+  assert.equal(exported.keys[0]?.key, "API_KEY");
+  assert.match(exported.content, /"API_KEY": ""/);
+});
+
+test("preview create carries commitSha and env overrides, and list reads PR fields", async () => {
+  seen.length = 0;
+  const preview = {
+    id: "prv_1",
+    baseAppId: "app_1",
+    ref: "42",
+    refType: "pr",
+    status: "ready",
+    hostname: "pr-42.example",
+    link: null,
+    expiresAt: null,
+    createdAt: "2027-01-01T00:00:00.000Z",
+    readyAt: null,
+    commitSha: "b".repeat(40),
+    pullRequestNumber: 42,
+    pullRequestUrl: "https://github.com/acme/app/pull/42",
+    title: "Add checkout",
+    deployment: { id: "dep_1", status: "succeeded", commitSha: "b".repeat(40) },
+  };
+  handler = (req, res) => {
+    if (req.method === "POST") {
+      return json(res, 201, { preview, link: null, updated: true, deploymentId: "dep_2" });
+    }
+    json(res, 200, { items: [preview], nextCursor: null, limits: { perApp: 3, perSpace: 5 } });
+  };
+  const krova = client();
+  const created = await krova.appPlatform.previews.create("space_1", "app_1", {
+    ref: "42",
+    refType: "pr",
+    commitSha: "b".repeat(40),
+    env: { set: { FEATURE: "on" }, secretFlags: { FEATURE: false } },
+  });
+  assert.equal(created.updated, true);
+  assert.equal(created.deploymentId, "dep_2");
+  assert.deepEqual(seen[0]?.body, {
+    ref: "42",
+    refType: "pr",
+    commitSha: "b".repeat(40),
+    env: { set: { FEATURE: "on" }, secretFlags: { FEATURE: false } },
+  });
+  const listed = await krova.appPlatform.previews.list("space_1", "app_1");
+  assert.equal(listed[0]?.refType, "pr");
+  assert.equal(listed[0]?.pullRequestNumber, 42);
+  assert.equal(listed[0]?.title, "Add checkout");
+});
+
 test("mounts, volumes and build estimate/purge hit the app-platform routes", async () => {
   seen.length = 0;
   const mount = {

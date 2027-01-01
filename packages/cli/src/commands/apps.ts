@@ -622,7 +622,7 @@ export function appsCommand(): Command {
 
   const previews = cmd
     .command("previews")
-    .description("manage an app's preview deployments (branch, tag or image builds); for Cube preview links use `krova previews`");
+    .description("manage an app's preview deployments (branch, tag, commit, pull request or image builds); for Cube preview links use `krova previews`");
 
   previews
     .command("list")
@@ -651,10 +651,11 @@ export function appsCommand(): Command {
   previews
     .command("create")
     .argument("[app]", "app name or ID")
-    .requiredOption("--ref <ref>", "branch, tag or image tag to deploy as a preview")
+    .requiredOption("--ref <ref>", "branch, tag, commit SHA, pull request number or image tag to deploy as a preview")
     .option("-a, --app <app>", "app name or ID")
     .option("--project <project>", "project the app belongs to")
-    .option("--ref-type <type>", "branch (default), tag or image")
+    .option("--ref-type <type>", "branch (default), tag, commit, pr or image")
+    .option("--commit-sha <sha>", "40-hex head SHA for a pull request preview")
     .option("--port <n>", "container port the preview serves (default: the app's primary port)")
     .option("--ttl-seconds <n>", "preview lifetime, 300 to 604800 seconds (default: the app's preview setting)")
     .option("--no-deploy", "create the preview app without running its first deployment")
@@ -663,8 +664,17 @@ export function appsCommand(): Command {
     .action(async (arg: string | undefined, opts, c: Command) => {
       const ref = String(opts.ref ?? "").trim();
       if (!ref) throw new Error("--ref must not be empty");
-      if (opts.refType !== undefined && !["branch", "tag", "image"].includes(String(opts.refType))) {
-        throw new Error("--ref-type must be branch, tag or image");
+      if (
+        opts.refType !== undefined &&
+        !["branch", "tag", "commit", "pr", "image"].includes(String(opts.refType))
+      ) {
+        throw new Error("--ref-type must be branch, tag, commit, pr or image");
+      }
+      if (
+        opts.commitSha !== undefined &&
+        !/^[0-9a-f]{40}$/i.test(String(opts.commitSha).trim())
+      ) {
+        throw new Error("--commit-sha must be a 40-character hex commit SHA");
       }
       const port =
         opts.port !== undefined ? integerInRange(opts.port, "--port", 1, 65535) : undefined;
@@ -681,7 +691,10 @@ export function appsCommand(): Command {
         app.id,
         {
           ref,
-          ...(opts.refType !== undefined ? { refType: opts.refType as "branch" | "tag" | "image" } : {}),
+          ...(opts.refType !== undefined
+            ? { refType: opts.refType as "branch" | "tag" | "commit" | "pr" | "image" }
+            : {}),
+          ...(opts.commitSha !== undefined ? { commitSha: String(opts.commitSha).trim().toLowerCase() } : {}),
           ...(port !== undefined ? { port } : {}),
           ...(ttlSeconds !== undefined ? { ttlSeconds } : {}),
           ...(opts.deploy === false ? { deploy: false } : {}),

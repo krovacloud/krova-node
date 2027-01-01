@@ -37,12 +37,14 @@
 // already equals the snapshot's is STALE, and the check exits 1 until it is
 // removed, so an ignore can never linger and hide a later regression.
 //
-// Pointers must be narrow: `/paths/<path>/<method>` or deeper, or
+// Pointers must be narrow: `/paths/<path>/<method>` or deeper, or one new
+// schema `/components/schemas/<Schema>`, or its example
+// `/components/schemas/<Schema>/example` (or deeper), or
 // `/components/schemas/<Schema>/properties/<field>` or deeper, or
 // `/components/schemas/<Schema>/required` (a new response field that is also
 // listed as required moves that one array), or `/tags` (display metadata
-// only; it never shapes a generated type). Anything broader (a whole schema,
-// a whole path, the root) would hide too much and exits 2.
+// only; it never shapes a generated type). Anything broader (a whole path,
+// the schema map, the root) would hide too much and exits 2.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -84,9 +86,17 @@ const parsePointer = (pointer) => {
 
 const METHODS = new Set(["get", "put", "post", "delete", "options", "head", "patch", "trace"]);
 
-// Reject pointers that would hide more than one operation or one schema field.
+// Reject pointers that would hide more than one operation, one schema, one
+// schema example or one schema field.
 const checkNarrow = (pointer, keys) => {
   const operation = keys[0] === "paths" && keys.length >= 3 && METHODS.has(keys[2]);
+  // One whole schema is the narrowest way to declare a schema the live API
+  // does not serve yet; every field and example inside it is new with it.
+  const schema = keys[0] === "components" && keys[1] === "schemas" && keys.length === 3;
+  // Schema examples carry no generated types, so one schema's example (or a
+  // field inside it) can be pending without hiding its shape.
+  const example =
+    keys[0] === "components" && keys[1] === "schemas" && keys[3] === "example" && keys.length >= 4;
   const field =
     keys[0] === "components" && keys[1] === "schemas" && keys[3] === "properties" && keys.length >= 5;
   const requiredSet =
@@ -95,9 +105,9 @@ const checkNarrow = (pointer, keys) => {
   // never feeds the generated SDK types, so a new/documented tag is pending as
   // a whole rather than hiding an operation or a schema field.
   const tagList = keys.length === 1 && keys[0] === "tags";
-  if (operation || field || requiredSet || tagList) return;
+  if (operation || schema || example || field || requiredSet || tagList) return;
   console.error(
-    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, /components/schemas/<Schema>/properties/<field> or deeper, /components/schemas/<Schema>/required, or /tags.`,
+    `${PENDING}: "${pointer}" is too broad. Use /paths/<path>/<method> or deeper, /components/schemas/<Schema>, /components/schemas/<Schema>/example or deeper, /components/schemas/<Schema>/properties/<field> or deeper, /components/schemas/<Schema>/required, or /tags.`,
   );
   process.exit(2);
 };

@@ -97,6 +97,923 @@
       }
     },
     "schemas": {
+      "AppPlatformPricing": {
+        "description": "Krova Apps single-plan pricing: the $5 base block, hourly overage above it, prepay, promo, auto-scaling settings, ceilings, spend cap and rate version. ceilings.vcpu and ceilings.ramGb are configuration and hardware upper bounds; ceilings.diskGb is the hard maximum disk allowance per workspace: 500 GB, never more.",
+        "example": {
+          "autoScaling": {
+            "bootCeilingVcpus": 16,
+            "customerControl": "usage_based_scaling_switch_and_spend_cap_only",
+            "diskShrinkEnabled": false,
+            "diskShrinkNote": "disk only grows; shrink is not enabled yet",
+            "enabledByDefault": false,
+            "noManualResize": true,
+            "ramShrinkEnabled": false,
+            "ramShrinkNote": "off until tested; then once daily in the 02:00–05:00 UTC window",
+            "restartCopy": "brief restart; about 30–60 seconds until apps serve (estimated; measured before launch)",
+            "steps": {
+              "diskGb": [
+                5,
+                10
+              ],
+              "ramGb": [
+                1,
+                2
+              ],
+              "vcpu": [
+                1,
+                2
+              ]
+            }
+          },
+          "ceilings": {
+            "diskGb": 500,
+            "ramGb": 128,
+            "vcpu": 32
+          },
+          "formula": "$5 + 730×[0.0043·max(vCPU−1,0) + 0.0017·max(RAM−2,0) + 0.0002·max(disk−10,0)]",
+          "included": {
+            "buildMinutes": 15,
+            "buildsPerApp": 1,
+            "buildsPerWorkspace": 3
+          },
+          "overage": {
+            "carryForwardUsd": 0.5,
+            "diskGbPerHour": 0.0002,
+            "ramGbPerHour": 0.0017,
+            "usageBasedScalingDefault": false,
+            "vcpuPerHour": 0.0043
+          },
+          "plan": {
+            "alwaysOn": true,
+            "baseUsdMonth": 5,
+            "features": "all",
+            "included": {
+              "diskGb": 10,
+              "ramGb": 2,
+              "vcpu": 1
+            },
+            "noFreePlan": true,
+            "running": "24/7"
+          },
+          "prepay": {
+            "months12": {
+              "appliesTo": "base_block_only",
+              "entryUsd": 50,
+              "multiplier": 0.8333
+            },
+            "months24": {
+              "appliesTo": "base_block_only",
+              "entryUsd": 95,
+              "multiplier": 0.7917
+            }
+          },
+          "promo": {
+            "active": true,
+            "cardRequired": true,
+            "firstMonthOnly": true,
+            "firstMonthUsd": 1,
+            "onePerCustomer": true,
+            "priceShownAtCheckout": true,
+            "thenUsdMonth": 5
+          },
+          "ratesVersion": "v2",
+          "saveOffers": [
+            {
+              "kind": "half_2",
+              "months": 2,
+              "offPct": 50
+            },
+            {
+              "kind": "heavy_40_3",
+              "minBillUsd": 12.5,
+              "months": 3,
+              "offPct": 40
+            }
+          ],
+          "spendCap": {
+            "alertsPct": [
+              50,
+              80,
+              100
+            ],
+            "defaultOverageUsd": 25,
+            "maxUsd": 1000,
+            "minUsd": 0,
+            "stopNoticeHours": 24
+          }
+        },
+        "properties": {
+          "autoScaling": {
+            "additionalProperties": true,
+            "properties": {
+              "bootCeilingVcpus": {
+                "type": "integer"
+              },
+              "customerControl": {
+                "type": "string"
+              },
+              "diskShrinkEnabled": {
+                "type": "boolean"
+              },
+              "diskShrinkNote": {
+                "type": "string"
+              },
+              "enabledByDefault": {
+                "type": "boolean"
+              },
+              "noManualResize": {
+                "type": "boolean"
+              },
+              "ramShrinkEnabled": {
+                "type": "boolean"
+              },
+              "ramShrinkNote": {
+                "type": "string"
+              },
+              "restartCopy": {
+                "type": "string"
+              },
+              "steps": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            },
+            "required": [
+              "enabledByDefault",
+              "customerControl",
+              "noManualResize",
+              "steps",
+              "bootCeilingVcpus",
+              "ramShrinkEnabled",
+              "diskShrinkEnabled",
+              "ramShrinkNote",
+              "diskShrinkNote",
+              "restartCopy"
+            ],
+            "type": "object"
+          },
+          "ceilings": {
+            "description": "Configuration/hardware bounds for vcpu and ramGb, not guaranteed sellable capacity; diskGb is the hard maximum disk allowance per workspace: 500 GB, never more.",
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramGb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "formula": {
+            "type": "string"
+          },
+          "included": {
+            "properties": {
+              "buildMinutes": {
+                "type": "integer"
+              },
+              "buildsPerApp": {
+                "type": "integer"
+              },
+              "buildsPerWorkspace": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "buildMinutes",
+              "buildsPerApp",
+              "buildsPerWorkspace"
+            ],
+            "type": "object"
+          },
+          "overage": {
+            "properties": {
+              "carryForwardUsd": {
+                "type": "number"
+              },
+              "diskGbPerHour": {
+                "type": "number"
+              },
+              "ramGbPerHour": {
+                "type": "number"
+              },
+              "usageBasedScalingDefault": {
+                "type": "boolean"
+              },
+              "vcpuPerHour": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "usageBasedScalingDefault",
+              "vcpuPerHour",
+              "ramGbPerHour",
+              "diskGbPerHour",
+              "carryForwardUsd"
+            ],
+            "type": "object"
+          },
+          "plan": {
+            "properties": {
+              "alwaysOn": {
+                "type": "boolean"
+              },
+              "baseUsdMonth": {
+                "type": "number"
+              },
+              "features": {
+                "type": "string"
+              },
+              "included": {
+                "properties": {
+                  "diskGb": {
+                    "type": "integer"
+                  },
+                  "ramGb": {
+                    "type": "number"
+                  },
+                  "vcpu": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vcpu",
+                  "ramGb",
+                  "diskGb"
+                ],
+                "type": "object"
+              },
+              "noFreePlan": {
+                "type": "boolean"
+              },
+              "running": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "baseUsdMonth",
+              "included",
+              "running",
+              "alwaysOn",
+              "features",
+              "noFreePlan"
+            ],
+            "type": "object"
+          },
+          "prepay": {
+            "properties": {
+              "months12": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "months24": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            },
+            "required": [
+              "months12",
+              "months24"
+            ],
+            "type": "object"
+          },
+          "promo": {
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "cardRequired": {
+                "type": "boolean"
+              },
+              "firstMonthOnly": {
+                "type": "boolean"
+              },
+              "firstMonthUsd": {
+                "type": "number"
+              },
+              "onePerCustomer": {
+                "type": "boolean"
+              },
+              "priceShownAtCheckout": {
+                "type": "boolean"
+              },
+              "thenUsdMonth": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "active",
+              "firstMonthUsd",
+              "thenUsdMonth",
+              "firstMonthOnly",
+              "cardRequired",
+              "onePerCustomer",
+              "priceShownAtCheckout"
+            ],
+            "type": "object"
+          },
+          "ratesVersion": {
+            "type": "string"
+          },
+          "saveOffers": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "minBillUsd": {
+                  "type": "number"
+                },
+                "months": {
+                  "type": "integer"
+                },
+                "offPct": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "offPct",
+                "months"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "spendCap": {
+            "properties": {
+              "alertsPct": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "defaultOverageUsd": {
+                "type": "number"
+              },
+              "maxUsd": {
+                "type": "number"
+              },
+              "minUsd": {
+                "type": "number"
+              },
+              "stopNoticeHours": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "defaultOverageUsd",
+              "minUsd",
+              "maxUsd",
+              "alertsPct",
+              "stopNoticeHours"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "plan",
+          "overage",
+          "formula",
+          "prepay",
+          "promo",
+          "saveOffers",
+          "autoScaling",
+          "ceilings",
+          "included",
+          "spendCap",
+          "ratesVersion"
+        ],
+        "type": "object"
+      },
+      "AppTemplateDetail": {
+        "description": "A stack template detail: every summary field plus description, license, links, screenshots, source, readyForCube and the full service definitions (limits and env key names only; never secrets).",
+        "example": {
+          "category": "tool",
+          "cube": {
+            "diskGb": 20,
+            "ramMb": 4096,
+            "vcpus": 2
+          },
+          "description": "Self-hosted workflow automation with a linked Postgres database.",
+          "fitsCurrentCube": true,
+          "heavy": false,
+          "icon": "/app-templates/n8n.svg",
+          "inputs": [
+            {
+              "generated": false,
+              "key": "admin_email",
+              "label": "Admin email",
+              "required": true,
+              "secret": false
+            }
+          ],
+          "kind": "services",
+          "license": "Sustainable Use License",
+          "links": [
+            {
+              "label": "Docs",
+              "url": "https://docs.n8n.io/"
+            }
+          ],
+          "name": "n8n",
+          "readyForCube": {
+            "cube": {
+              "diskGb": 20,
+              "ramMb": 4096,
+              "vcpus": 2
+            },
+            "fits": true,
+            "reasons": [],
+            "requires": {
+              "diskGb": 10,
+              "ramMb": 2048,
+              "vcpu": 1
+            }
+          },
+          "requires": {
+            "diskGb": 10,
+            "ramMb": 2048,
+            "vcpu": 1
+          },
+          "screenshots": [],
+          "serviceCount": 2,
+          "services": [
+            {
+              "engine": "postgres",
+              "kind": "database"
+            },
+            {
+              "kind": "app"
+            }
+          ],
+          "shortfall": null,
+          "slug": "n8n",
+          "source": "built_in",
+          "summary": "Self-hosted workflow automation.",
+          "tags": [
+            "automation"
+          ],
+          "version": 1
+        },
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "cube": {
+            "additionalProperties": true,
+            "description": "The workspace Cube's sold size {vcpus, ramMb, diskGb}, or null when it has no Cube.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fitsCurrentCube": {
+            "type": "boolean"
+          },
+          "heavy": {
+            "description": "True when the template needs a heavier Cube than the base block.",
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "default": {
+                  "type": "string"
+                },
+                "generated": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "secret": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "required",
+                "secret",
+                "generated"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "services",
+              "compose-stack"
+            ],
+            "type": "string"
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "readyForCube": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "requires": {
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramMb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramMb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "screenshots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serviceCount": {
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "shortfall": {
+            "additionalProperties": true,
+            "description": "The extra {vcpu, ramMb, diskGb} needed beyond the current Cube, or null when it fits.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stack": {
+            "additionalProperties": true,
+            "description": "Compose-stack summary: files, gateway, limits, serviceCount and services. Present only on compose-stack templates.",
+            "type": "object"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "version",
+          "category",
+          "summary",
+          "icon",
+          "tags",
+          "cube",
+          "heavy",
+          "requires",
+          "fitsCurrentCube",
+          "shortfall",
+          "kind",
+          "serviceCount",
+          "services",
+          "inputs",
+          "description",
+          "license",
+          "links",
+          "screenshots",
+          "source",
+          "readyForCube"
+        ],
+        "type": "object"
+      },
+      "AppTemplateList": {
+        "description": "The app-platform stack template catalogue page: `items` are AppTemplateSummary objects and `nextCursor` is null when no further page exists.",
+        "example": {
+          "items": [
+            {
+              "category": "tool",
+              "cube": {
+                "diskGb": 20,
+                "ramMb": 4096,
+                "vcpus": 2
+              },
+              "fitsCurrentCube": true,
+              "heavy": false,
+              "icon": "/app-templates/n8n.svg",
+              "inputs": [
+                {
+                  "generated": false,
+                  "key": "admin_email",
+                  "label": "Admin email",
+                  "required": true,
+                  "secret": false
+                }
+              ],
+              "kind": "services",
+              "name": "n8n",
+              "requires": {
+                "diskGb": 10,
+                "ramMb": 2048,
+                "vcpu": 1
+              },
+              "serviceCount": 2,
+              "services": [
+                {
+                  "engine": "postgres",
+                  "kind": "database"
+                },
+                {
+                  "kind": "app"
+                }
+              ],
+              "shortfall": null,
+              "slug": "n8n",
+              "summary": "Self-hosted workflow automation.",
+              "tags": [
+                "automation"
+              ],
+              "version": 1
+            }
+          ],
+          "nextCursor": null
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AppTemplateSummary"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AppTemplateSummary": {
+        "description": "A published stack template summary: identity, category, required capacity against the workspace Cube, kind, service count and inputs. Secrets never appear; inputs carry required/secret/generated flags only.",
+        "example": {
+          "category": "tool",
+          "cube": {
+            "diskGb": 20,
+            "ramMb": 4096,
+            "vcpus": 2
+          },
+          "fitsCurrentCube": true,
+          "heavy": false,
+          "icon": "/app-templates/n8n.svg",
+          "inputs": [
+            {
+              "generated": false,
+              "key": "admin_email",
+              "label": "Admin email",
+              "required": true,
+              "secret": false
+            }
+          ],
+          "kind": "services",
+          "name": "n8n",
+          "requires": {
+            "diskGb": 10,
+            "ramMb": 2048,
+            "vcpu": 1
+          },
+          "serviceCount": 2,
+          "services": [
+            {
+              "engine": "postgres",
+              "kind": "database"
+            },
+            {
+              "kind": "app"
+            }
+          ],
+          "shortfall": null,
+          "slug": "n8n",
+          "summary": "Self-hosted workflow automation.",
+          "tags": [
+            "automation"
+          ],
+          "version": 1
+        },
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "cube": {
+            "additionalProperties": true,
+            "description": "The workspace Cube's sold size {vcpus, ramMb, diskGb}, or null when it has no Cube.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "fitsCurrentCube": {
+            "type": "boolean"
+          },
+          "heavy": {
+            "description": "True when the template needs a heavier Cube than the base block.",
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "default": {
+                  "type": "string"
+                },
+                "generated": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "secret": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "required",
+                "secret",
+                "generated"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "services",
+              "compose-stack"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "requires": {
+            "properties": {
+              "diskGb": {
+                "type": "integer"
+              },
+              "ramMb": {
+                "type": "integer"
+              },
+              "vcpu": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpu",
+              "ramMb",
+              "diskGb"
+            ],
+            "type": "object"
+          },
+          "serviceCount": {
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "shortfall": {
+            "additionalProperties": true,
+            "description": "The extra {vcpu, ramMb, diskGb} needed beyond the current Cube, or null when it fits.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "stack": {
+            "additionalProperties": true,
+            "description": "Compose-stack summary: files, gateway, limits, serviceCount and services. Present only on compose-stack templates.",
+            "type": "object"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "version",
+          "category",
+          "summary",
+          "icon",
+          "tags",
+          "cube",
+          "heavy",
+          "requires",
+          "fitsCurrentCube",
+          "shortfall",
+          "kind",
+          "serviceCount",
+          "services",
+          "inputs"
+        ],
+        "type": "object"
+      },
       "Backup": {
         "example": {
           "completedAt": "2026-01-01T00:00:00Z",
@@ -418,7 +1335,7 @@
             "type": "boolean"
           },
           "billing": {
-            "description": "Which rail pays for the Cube. \"pool\" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. \"monthly\" is a Cube with a flat monthly price, charged on its own monthly anniversary. \"legacy\" is the per-second hourly Cube that only spaces already billing by the hour can still create. \"app\" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself, and it has nothing to do with the warm-Cube pool.",
+            "description": "Which rail pays for the Cube. \"pool\" is a Sandbox: it has no price of its own and draws on the space's Sandbox Pool. \"monthly\" is a Cube with a flat monthly price, charged on its own monthly anniversary. \"legacy\" is the per-second hourly Cube that only spaces already billing by the hour can still create. \"app\" is an app-platform Cube whose workspace is billed by the app-platform plan. It is not the `sandbox` field, which means the Cube deletes itself.",
             "enum": [
               "pool",
               "monthly",
@@ -1776,6 +2693,34 @@
         ],
         "type": "object"
       },
+      "SnapshotTemplateList": {
+        "description": "Legacy workspace template list: snapshot templates with `isTemplate` true plus pagination. App-platform workspaces receive `AppTemplateList` instead.",
+        "example": {
+          "pagination": {
+            "limit": 10,
+            "page": 1,
+            "total": 0,
+            "totalPages": 0
+          },
+          "templates": []
+        },
+        "properties": {
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/Snapshot"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Space": {
         "example": {
           "apiKey": {
@@ -1783,10 +2728,12 @@
             "name": "ci"
           },
           "createdAt": "2026-01-01T00:00:00Z",
+          "cube": null,
           "id": "ck9w3p0n5h2rj8t4yq6dbxe7",
           "name": "Personal",
           "plan": null,
           "pool": null,
+          "productMode": "legacy",
           "tier": "cube_lite"
         },
         "properties": {
@@ -1813,6 +2760,44 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "cube": {
+            "description": "The workspace's base Cube in app-platform mode, or null when it has none. `sold` is the Cube's currently allocated size.",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "sold": {
+                "properties": {
+                  "diskGb": {
+                    "type": "integer"
+                  },
+                  "ramMb": {
+                    "type": "integer"
+                  },
+                  "vcpus": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vcpus",
+                  "ramMb",
+                  "diskGb"
+                ],
+                "type": "object"
+              },
+              "state": {
+                "description": "The workspace Cube's state (for example provisioning, starting, running, stopped or error).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "sold"
+            ],
+            "type": "object"
           },
           "id": {
             "type": "string"
@@ -1861,6 +2846,14 @@
             "description": "The space's Sandbox Pool, or null when it has none. It is separate from `plan`: a plan gives credit and features, never a pool and never a disk. Left out for an API key limited to one Cube, which sees only the plan's identity.",
             "nullable": true
           },
+          "productMode": {
+            "description": "The workspace product mode: `legacy` for the original Cube product, or `app_platform` for Krova Apps. `cube` carries the workspace's base Cube in app-platform mode.",
+            "enum": [
+              "legacy",
+              "app_platform"
+            ],
+            "type": "string"
+          },
           "tier": {
             "description": "The plan slug. Null for a space with no plan once the Sandbox Pool has launched.",
             "nullable": true,
@@ -1871,7 +2864,9 @@
           "id",
           "name",
           "tier",
-          "createdAt"
+          "createdAt",
+          "productMode",
+          "cube"
         ],
         "type": "object"
       },
@@ -1972,11 +2967,11 @@
       "Webhook": {
         "example": {
           "createdAt": "2026-01-01T00:00:00Z",
-          "description": "Cube state changes",
+          "description": "App and deploy events",
           "enabled": true,
           "events": [
-            "cube.running",
-            "cube.stopped"
+            "app.created",
+            "deployment.succeeded"
           ],
           "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
           "updatedAt": "2026-01-01T00:00:00Z",
@@ -1997,7 +2992,7 @@
           },
           "events": {
             "items": {
-              "description": "A Krova webhook event name (see the webhooks docs for the full list).",
+              "description": "A Krova webhook event name. A Krova Apps (app_platform) workspace accepts the 41 app-platform events in eight groups listed at https://krova.cloud/docs/webhooks.",
               "type": "string"
             },
             "type": "array"
@@ -2080,11 +3075,11 @@
       "WebhookWithSecret": {
         "example": {
           "createdAt": "2026-01-01T00:00:00Z",
-          "description": "Cube state changes",
+          "description": "App and deploy events",
           "enabled": true,
           "events": [
-            "cube.running",
-            "cube.stopped"
+            "app.created",
+            "deployment.succeeded"
           ],
           "id": "b9r4ed7m1xwk0zsa6jqhnc2f",
           "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -2375,6 +3370,109 @@
               "application/json": {
                 "schema": {
                   "example": {
+                    "appPlatform": {
+                      "autoScaling": {
+                        "bootCeilingVcpus": 16,
+                        "customerControl": "usage_based_scaling_switch_and_spend_cap_only",
+                        "diskShrinkEnabled": false,
+                        "diskShrinkNote": "disk only grows; shrink is not enabled yet",
+                        "enabledByDefault": false,
+                        "noManualResize": true,
+                        "ramShrinkEnabled": false,
+                        "ramShrinkNote": "off until tested; then once daily in the 02:00–05:00 UTC window",
+                        "restartCopy": "brief restart; about 30–60 seconds until apps serve (estimated; measured before launch)",
+                        "steps": {
+                          "diskGb": [
+                            5,
+                            10
+                          ],
+                          "ramGb": [
+                            1,
+                            2
+                          ],
+                          "vcpu": [
+                            1,
+                            2
+                          ]
+                        }
+                      },
+                      "ceilings": {
+                        "diskGb": 500,
+                        "ramGb": 128,
+                        "vcpu": 32
+                      },
+                      "formula": "$5 + 730×[0.0043·max(vCPU−1,0) + 0.0017·max(RAM−2,0) + 0.0002·max(disk−10,0)]",
+                      "included": {
+                        "buildMinutes": 15,
+                        "buildsPerApp": 1,
+                        "buildsPerWorkspace": 3
+                      },
+                      "overage": {
+                        "carryForwardUsd": 0.5,
+                        "diskGbPerHour": 0.0002,
+                        "ramGbPerHour": 0.0017,
+                        "usageBasedScalingDefault": false,
+                        "vcpuPerHour": 0.0043
+                      },
+                      "plan": {
+                        "alwaysOn": true,
+                        "baseUsdMonth": 5,
+                        "features": "all",
+                        "included": {
+                          "diskGb": 10,
+                          "ramGb": 2,
+                          "vcpu": 1
+                        },
+                        "noFreePlan": true,
+                        "running": "24/7"
+                      },
+                      "prepay": {
+                        "months12": {
+                          "appliesTo": "base_block_only",
+                          "entryUsd": 50,
+                          "multiplier": 0.8333
+                        },
+                        "months24": {
+                          "appliesTo": "base_block_only",
+                          "entryUsd": 95,
+                          "multiplier": 0.7917
+                        }
+                      },
+                      "promo": {
+                        "active": true,
+                        "cardRequired": true,
+                        "firstMonthOnly": true,
+                        "firstMonthUsd": 1,
+                        "onePerCustomer": true,
+                        "priceShownAtCheckout": true,
+                        "thenUsdMonth": 5
+                      },
+                      "ratesVersion": "v2",
+                      "saveOffers": [
+                        {
+                          "kind": "half_2",
+                          "months": 2,
+                          "offPct": 50
+                        },
+                        {
+                          "kind": "heavy_40_3",
+                          "minBillUsd": 12.5,
+                          "months": 3,
+                          "offPct": 40
+                        }
+                      ],
+                      "spendCap": {
+                        "alertsPct": [
+                          50,
+                          80,
+                          100
+                        ],
+                        "defaultOverageUsd": 25,
+                        "maxUsd": 1000,
+                        "minUsd": 0,
+                        "stopNoticeHours": 24
+                      }
+                    },
                     "cubeSizes": [
                       {
                         "diskGb": 20,
@@ -2555,7 +3653,7 @@
                       }
                     },
                     "rates": {
-                      "diskGbPerHour": 0.00006,
+                      "diskGbPerHour": 6e-05,
                       "ramGbPerHour": 0.0026,
                       "vcpuPerHour": 0.0012
                     },
@@ -2587,6 +3685,10 @@
                     ]
                   },
                   "properties": {
+                    "appPlatform": {
+                      "$ref": "#/components/schemas/AppPlatformPricing",
+                      "description": "The Krova Apps single-plan pricing block: $5 base block, hourly overage above it, prepay, promo, auto-scaling settings, ceilings (CPU and RAM are configuration/hardware upper bounds; disk is the hard 500 GB maximum per workspace, never more), spend cap and rate version."
+                    },
                     "cubeSizes": {
                       "description": "The five sizes a Cube with `billing: monthly` comes in, with the flat monthly price of each.",
                       "items": {
@@ -2649,6 +3751,7 @@
                     "plans",
                     "pool",
                     "cubeSizes",
+                    "appPlatform",
                     "note"
                   ],
                   "type": "object"
@@ -2706,7 +3809,7 @@
     },
     "/space": {
       "get": {
-        "description": "Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug (null for a space with no plan, once the Sandbox Pool has launched); `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. `pool` is the space's Sandbox Pool (null when it has none), separate from `plan`: a plan gives credit and features, never a pool. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, `includedUsageRemainingUsd` is always null for it, and `pool` is left out.",
+        "description": "Returns the single space the API key belongs to. Lets a client auto-resolve the space id from the key alone (no spaceId in the URL). `apiKey` carries the name and expiry of the key that made the request. `tier` is the plan slug (null for a space with no plan, once the Sandbox Pool has launched); `plan` is the Cube plan (null when the space is not on one) with its term, period end and included usage left. `pool` is the space's Sandbox Pool (null when it has none), separate from `plan`: a plan gives credit and features, never a pool. `productMode` is `legacy` or `app_platform`, and `cube` carries the workspace's base Cube (`{id, state, sold: {vcpus, ramMb, diskGb}}`) or null when it has none. An API key limited to one Cube may call this for its own space; the response lists no Cubes, members or other keys, `includedUsageRemainingUsd` is always null for it, and `pool` is left out.",
         "responses": {
           "200": {
             "content": {
@@ -2951,7 +4054,7 @@
         ]
       },
       "post": {
-        "description": "Create a draft app, compose stack or database (optional port). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Create an app with a `git`, `image`, `compose` or uploaded-archive `drop` source. The `drop` source takes `archiveKey`, `filename`, `bytes`, `sha256` and optional `contentType` and `build` (archiveKey comes from the console upload flow; there is no public v1 presign upload route). Database apps use `kind: \"database\"` with `engine`; compose apps use `source.type: \"compose\"` or `compose` YAML. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -2973,6 +4076,315 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "autoDeploy": {
+                    "type": "boolean"
+                  },
+                  "compose": {
+                    "oneOf": [
+                      {
+                        "description": "Compose YAML as a string.",
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gateway": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "yaml": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "engine": {
+                    "description": "Database engine when kind is database.",
+                    "enum": [
+                      "postgres",
+                      "redis",
+                      "mysql",
+                      "mariadb",
+                      "mongo"
+                    ],
+                    "type": "string"
+                  },
+                  "engineVersion": {
+                    "type": "string"
+                  },
+                  "envKeys": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,255}$",
+                          "type": "string"
+                        },
+                        "secret": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "healthCheck": {
+                    "additionalProperties": true,
+                    "description": "Health check settings: type (http, tcp, command or none), path or port, command, interval, timeout, retries and start period.",
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "app",
+                      "compose",
+                      "database"
+                    ],
+                    "type": "string"
+                  },
+                  "labels": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "limits": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "diskGb": {
+                        "description": "Per-workspace disk ceiling is 500 GB (hard maximum), shared by rootfs and data disk.",
+                        "maximum": 500,
+                        "minimum": 10,
+                        "type": "integer"
+                      },
+                      "ramMb": {
+                        "maximum": 131072,
+                        "minimum": 128,
+                        "type": "integer"
+                      },
+                      "vcpu": {
+                        "maximum": 32,
+                        "minimum": 0.25,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 40,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "restartPolicy": {
+                    "enum": [
+                      "no",
+                      "always",
+                      "on-failure",
+                      "unless-stopped"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Where the app comes from. `git` uses provider, owner, repo and ref; `image` uses an image reference; `drop` is an uploaded zip/tar.gz archive whose `archiveKey` comes from the console upload flow (there is no public v1 presign upload route); `compose` uses YAML or a Git compose source. Templates deploy through the template deploy route, not as an app source.",
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "build": {
+                            "additionalProperties": true,
+                            "description": "Builder settings: type (nixpacks, dockerfile, static, railpack or buildpacks), paths, publish directory, build args, secrets and timeout.",
+                            "type": "object"
+                          },
+                          "owner": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ref": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "repo": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "git"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "provider",
+                          "owner",
+                          "repo",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "archiveKey": {
+                            "description": "Storage key of the uploaded archive. No public v1 presign route exists; the console upload flow writes the object and returns this key.",
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "build": {
+                            "additionalProperties": true,
+                            "description": "Builder settings as for a git source; defaults to nixpacks.",
+                            "type": "object"
+                          },
+                          "bytes": {
+                            "description": "Declared archive size in bytes, up to 100 MiB; verified against the stored object.",
+                            "maximum": 104857600,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "contentType": {
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "filename": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "description": "Lowercase hex SHA-256 of the uploaded archive.",
+                            "pattern": "^[0-9a-fA-F]{64}$",
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "drop"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "archiveKey",
+                          "filename",
+                          "bytes",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "image": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "image"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "image"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gateway": {
+                            "additionalProperties": true,
+                            "description": "Optional gateway service and target port.",
+                            "type": "object"
+                          },
+                          "mode": {
+                            "enum": [
+                              "paste",
+                              "git"
+                            ],
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "ref": {
+                            "type": "string"
+                          },
+                          "repo": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "compose"
+                            ],
+                            "type": "string"
+                          },
+                          "yaml": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "triggerTags": {
+                    "items": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -3458,9 +4870,199 @@
               "application/json": {
                 "schema": {
                   "example": {
-                    "items": [],
-                    "nextCursor": null
+                    "preview": {
+                      "baseAppId": "app_1",
+                      "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "createdAt": "2027-01-01T10:00:00.000Z",
+                      "deployment": {
+                        "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "id": "dep_1",
+                        "status": "succeeded"
+                      },
+                      "expiresAt": "2027-01-02T10:00:00.000Z",
+                      "hostname": "atlas-web-pr-42.k3f9.a04.2sc.dev",
+                      "id": "app_preview_1",
+                      "link": {
+                        "expiresAt": "2027-01-02T10:00:00.000Z",
+                        "id": "link_1",
+                        "state": "active",
+                        "updatedAt": "2027-01-01T10:00:00.000Z"
+                      },
+                      "pullRequestNumber": 42,
+                      "pullRequestUrl": "https://github.com/acme/atlas-web/pull/42",
+                      "readyAt": "2027-01-01T10:00:20.000Z",
+                      "ref": "42",
+                      "refType": "pr",
+                      "status": "ready",
+                      "title": "Add checkout"
+                    }
                   },
+                  "properties": {
+                    "preview": {
+                      "additionalProperties": false,
+                      "description": "A preview app of a base app with its source identity, link metadata and PR fields. Env values are never included.",
+                      "properties": {
+                        "baseAppId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "commitSha": {
+                          "description": "Checked-out commit SHA for a commit or pull request preview.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "deployment": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commitSha": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "commitSha"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "expiresAt": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hostname": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "expiresAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "state",
+                            "expiresAt",
+                            "updatedAt"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "pullRequestNumber": {
+                          "description": "GitHub pull request number for a `pr` preview.",
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "pullRequestUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "readyAt": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ref": {
+                          "type": "string"
+                        },
+                        "refType": {
+                          "enum": [
+                            "branch",
+                            "tag",
+                            "commit",
+                            "image",
+                            "pr"
+                          ],
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "ready",
+                            "deploying",
+                            "failed",
+                            "stopped",
+                            "deleted"
+                          ],
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "baseAppId",
+                        "ref",
+                        "refType",
+                        "status",
+                        "hostname",
+                        "link",
+                        "expiresAt",
+                        "createdAt",
+                        "readyAt",
+                        "commitSha",
+                        "pullRequestNumber",
+                        "pullRequestUrl",
+                        "title",
+                        "deployment"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "preview"
+                  ],
                   "type": "object"
                 }
               }
@@ -4079,7 +5681,7 @@
     },
     "/spaces/{spaceId}/apps/usage": {
       "get": {
-        "description": "Sold size, overage estimate, cap (money fields need billing.view). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -4231,7 +5833,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Sold size, overage estimate, cap (money fields need billing.view).",
+        "summary": "Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view.",
         "tags": [
           "Apps"
         ]
@@ -4654,7 +6256,7 @@
         ]
       },
       "patch": {
-        "description": "Update spec fields incl. port (requires revision). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Update an app with the current `revision`. `source` accepts the same `git`, `image`, `compose` and uploaded-archive `drop` shapes as create, including `archiveKey`, `filename`, `bytes` and `sha256` for a drop source; `gitToken` changes the per-source clone token. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -4685,6 +6287,342 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "description": "Container start arguments; null clears them.",
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "autoDeploy": {
+                    "type": "boolean"
+                  },
+                  "build": {
+                    "additionalProperties": true,
+                    "description": "Builder settings and timeoutSeconds (60 to 7200).",
+                    "type": "object"
+                  },
+                  "buildSecrets": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Build-time secrets merged by key; write-only.",
+                    "type": "object"
+                  },
+                  "command": {
+                    "description": "Container start command override; null clears it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "compose": {
+                    "oneOf": [
+                      {
+                        "description": "Compose YAML as a string.",
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gateway": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "yaml": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "gitToken": {
+                    "description": "Per-source Git token; null clears the stored token.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "healthCheck": {
+                    "additionalProperties": true,
+                    "description": "Health check settings: type (http, tcp, command or none), path or port, command, interval, timeout, retries and start period.",
+                    "type": "object"
+                  },
+                  "labels": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "limits": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "diskGb": {
+                        "description": "Per-workspace disk ceiling is 500 GB (hard maximum), shared by rootfs and data disk.",
+                        "maximum": 500,
+                        "minimum": 10,
+                        "type": "integer"
+                      },
+                      "ramMb": {
+                        "maximum": 131072,
+                        "minimum": 128,
+                        "type": "integer"
+                      },
+                      "vcpu": {
+                        "maximum": 32,
+                        "minimum": 0.25,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "logMaxFiles": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "logMaxSizeMb": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "name": {
+                    "maxLength": 40,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "pidsLimit": {
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "preview": {
+                    "additionalProperties": true,
+                    "description": "Preview settings: enabled, defaultTtlSeconds and related fields; null clears them.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "restartPolicy": {
+                    "enum": [
+                      "no",
+                      "always",
+                      "on-failure",
+                      "unless-stopped"
+                    ],
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "Current app revision from GET; a stale revision is refused with revision_conflict.",
+                    "type": "integer"
+                  },
+                  "source": {
+                    "description": "Where the app comes from. `git` uses provider, owner, repo and ref; `image` uses an image reference; `drop` is an uploaded zip/tar.gz archive whose `archiveKey` comes from the console upload flow (there is no public v1 presign upload route); `compose` uses YAML or a Git compose source. Templates deploy through the template deploy route, not as an app source.",
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "build": {
+                            "additionalProperties": true,
+                            "description": "Builder settings: type (nixpacks, dockerfile, static, railpack or buildpacks), paths, publish directory, build args, secrets and timeout.",
+                            "type": "object"
+                          },
+                          "owner": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ref": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "repo": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "git"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "provider",
+                          "owner",
+                          "repo",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "archiveKey": {
+                            "description": "Storage key of the uploaded archive. No public v1 presign route exists; the console upload flow writes the object and returns this key.",
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "build": {
+                            "additionalProperties": true,
+                            "description": "Builder settings as for a git source; defaults to nixpacks.",
+                            "type": "object"
+                          },
+                          "bytes": {
+                            "description": "Declared archive size in bytes, up to 100 MiB; verified against the stored object.",
+                            "maximum": 104857600,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "contentType": {
+                            "maxLength": 100,
+                            "type": "string"
+                          },
+                          "filename": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "description": "Lowercase hex SHA-256 of the uploaded archive.",
+                            "pattern": "^[0-9a-fA-F]{64}$",
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "drop"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "archiveKey",
+                          "filename",
+                          "bytes",
+                          "sha256"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "image": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "image"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "image"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gateway": {
+                            "additionalProperties": true,
+                            "description": "Optional gateway service and target port.",
+                            "type": "object"
+                          },
+                          "mode": {
+                            "enum": [
+                              "paste",
+                              "git"
+                            ],
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "ref": {
+                            "type": "string"
+                          },
+                          "repo": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "compose"
+                            ],
+                            "type": "string"
+                          },
+                          "yaml": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "stopGraceSeconds": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "triggerTags": {
+                    "items": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -10669,6 +12607,254 @@
         ]
       }
     },
+    "/spaces/{spaceId}/apps/{app}/env/export": {
+      "get": {
+        "description": "Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Export template format: `dotenv` (default, `.env.example` lines with empty values) or `json` (names mapped to empty strings).",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "dotenv",
+              "enum": [
+                "dotenv",
+                "json"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "appId": "app_1",
+                    "content": "# Krova Cloud environment variable template\n# scope=runtime secret=true updated=2026-12-29T10:00:00.000Z\nDATABASE_URL=\n",
+                    "format": "dotenv",
+                    "keys": [
+                      {
+                        "key": "DATABASE_URL",
+                        "scope": "runtime",
+                        "secret": true,
+                        "updatedAt": "2026-12-29T10:00:00.000Z"
+                      }
+                    ]
+                  },
+                  "properties": {
+                    "appId": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "description": "Names-only template: empty values plus scope/secret/updated comments in dotenv format. Values are never included.",
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": [
+                        "dotenv",
+                        "json"
+                      ],
+                      "type": "string"
+                    },
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "appId",
+                    "format",
+                    "content",
+                    "keys"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned).",
+        "tags": [
+          "Env"
+        ]
+      }
+    },
     "/spaces/{spaceId}/apps/{app}/external-access": {
       "delete": {
         "description": "Disable external database access (confirm: true; session/OAuth only). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
@@ -14094,6 +16280,190 @@
         ]
       }
     },
+    "/spaces/{spaceId}/apps/{app}/metrics": {
+      "get": {
+        "description": "Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "example": "app_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Metrics range: 1h, 6h, 24h or 7d (default 1h).",
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1h",
+                "6h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d.",
+        "tags": [
+          "Apps"
+        ]
+      }
+    },
     "/spaces/{spaceId}/apps/{app}/mounts": {
       "get": {
         "description": "List app mounts (volumes, directories, files). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
@@ -15197,9 +17567,233 @@
               "application/json": {
                 "schema": {
                   "example": {
-                    "items": [],
+                    "items": [
+                      {
+                        "baseAppId": "app_1",
+                        "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "createdAt": "2027-01-01T10:00:00.000Z",
+                        "deployment": {
+                          "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                          "id": "dep_1",
+                          "status": "succeeded"
+                        },
+                        "expiresAt": "2027-01-02T10:00:00.000Z",
+                        "hostname": "atlas-web-pr-42.k3f9.a04.2sc.dev",
+                        "id": "app_preview_1",
+                        "link": {
+                          "expiresAt": "2027-01-02T10:00:00.000Z",
+                          "id": "link_1",
+                          "state": "active",
+                          "updatedAt": "2027-01-01T10:00:00.000Z"
+                        },
+                        "pullRequestNumber": 42,
+                        "pullRequestUrl": "https://github.com/acme/atlas-web/pull/42",
+                        "readyAt": "2027-01-01T10:00:20.000Z",
+                        "ref": "42",
+                        "refType": "pr",
+                        "status": "ready",
+                        "title": "Add checkout"
+                      }
+                    ],
+                    "limits": {
+                      "perApp": 3,
+                      "perSpace": 5
+                    },
                     "nextCursor": null
                   },
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "A preview app of a base app with its source identity, link metadata and PR fields. Env values are never included.",
+                        "properties": {
+                          "baseAppId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "commitSha": {
+                            "description": "Checked-out commit SHA for a commit or pull request preview.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "deployment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "commitSha": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "status",
+                              "commitSha"
+                            ],
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "format": "date-time",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hostname": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "link": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "expiresAt": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "format": "date-time",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "state",
+                              "expiresAt",
+                              "updatedAt"
+                            ],
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "pullRequestNumber": {
+                            "description": "GitHub pull request number for a `pr` preview.",
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "pullRequestUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "readyAt": {
+                            "format": "date-time",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ref": {
+                            "type": "string"
+                          },
+                          "refType": {
+                            "enum": [
+                              "branch",
+                              "tag",
+                              "commit",
+                              "image",
+                              "pr"
+                            ],
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "ready",
+                              "deploying",
+                              "failed",
+                              "stopped",
+                              "deleted"
+                            ],
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "baseAppId",
+                          "ref",
+                          "refType",
+                          "status",
+                          "hostname",
+                          "link",
+                          "expiresAt",
+                          "createdAt",
+                          "readyAt",
+                          "commitSha",
+                          "pullRequestNumber",
+                          "pullRequestUrl",
+                          "title",
+                          "deployment"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "limits": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "perApp": {
+                          "type": "integer"
+                        },
+                        "perSpace": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "perApp",
+                        "perSpace"
+                      ],
+                      "type": "object"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor",
+                    "limits"
+                  ],
                   "type": "object"
                 }
               }
@@ -15337,7 +17931,7 @@
         ]
       },
       "post": {
-        "description": "Create a preview deployment and its private link (link shown once). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Create a preview from a branch, tag, commit (40-hex SHA), pull request (`refType: \"pr\"`, optional `commitSha`) or image tag (`image`, Docker-image base apps only). Pull request previews are keyed `pr:<number>` and idempotent by head SHA: the same SHA returns the live preview, a new SHA updates and redeploys it. Preview `env` overrides set/unset variables and secret/scope flags without exposing values, and persist across updates to the same preview. The link is shown once; rotate or revoke it through the link route. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -15368,15 +17962,373 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "commitSha": {
+                    "description": "Optional 40-hex head SHA for a pull request preview only.",
+                    "pattern": "^[0-9a-f]{40}$",
+                    "type": "string"
+                  },
+                  "deploy": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "env": {
+                    "description": "Per-preview environment overrides: set/unset keys, secret and scope flags. Values are write-only and never returned; only key names and flags appear in responses and audit.",
+                    "scope": {
+                      "description": "Scope for every key in set when omitted from scopeFlags.",
+                      "enum": [
+                        "runtime",
+                        "build",
+                        "both"
+                      ],
+                      "type": "string"
+                    },
+                    "scopeFlags": {
+                      "additionalProperties": {
+                        "description": "runtime (serving container), build (build inputs only) or both.",
+                        "enum": [
+                          "runtime",
+                          "build",
+                          "both"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "Per-key scope edits without a value.",
+                      "type": "object"
+                    },
+                    "secret": {
+                      "description": "Mark every key in set as secret.",
+                      "type": "boolean"
+                    },
+                    "secretFlags": {
+                      "additionalProperties": {
+                        "type": "boolean"
+                      },
+                      "description": "Per-key secret flag edits without a value.",
+                      "type": "object"
+                    },
+                    "set": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Keys to set or update (merge-only). Values are never returned.",
+                      "type": "object"
+                    },
+                    "unset": {
+                      "description": "Key names to remove.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "ref": {
+                    "description": "Branch name, tag name, 40-hex commit SHA, positive pull request number or image tag according to refType.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "refType": {
+                    "default": "branch",
+                    "description": "Preview source type: branch (default), tag, commit, image tag or pull request. Git types need a Git base app; image needs a Docker-image base app.",
+                    "enum": [
+                      "branch",
+                      "tag",
+                      "commit",
+                      "image",
+                      "pr"
+                    ],
+                    "type": "string"
+                  },
+                  "ttlSeconds": {
+                    "description": "Preview lifetime in seconds (5 minutes to 7 days); defaults to the app's preview setting or 24 hours.",
+                    "maximum": 604800,
+                    "minimum": 300,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "ref"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "example": {
-                    "id": "task_1",
-                    "ok": true
+                    "deploymentId": "dep_1",
+                    "envKeys": [
+                      {
+                        "key": "FEATURE_FLAG",
+                        "scope": "runtime",
+                        "secret": false,
+                        "updatedAt": "2027-01-01T10:00:00.000Z"
+                      }
+                    ],
+                    "link": "https://atlas-web-pr-42.k3f9.a04.2sc.dev/?token=preview_token",
+                    "linkShownOnce": true,
+                    "preview": {
+                      "baseAppId": "app_1",
+                      "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "createdAt": "2027-01-01T10:00:00.000Z",
+                      "deployment": {
+                        "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "id": "dep_1",
+                        "status": "succeeded"
+                      },
+                      "expiresAt": "2027-01-02T10:00:00.000Z",
+                      "hostname": "atlas-web-pr-42.k3f9.a04.2sc.dev",
+                      "id": "app_preview_1",
+                      "link": {
+                        "expiresAt": "2027-01-02T10:00:00.000Z",
+                        "id": "link_1",
+                        "state": "active",
+                        "updatedAt": "2027-01-01T10:00:00.000Z"
+                      },
+                      "pullRequestNumber": 42,
+                      "pullRequestUrl": "https://github.com/acme/atlas-web/pull/42",
+                      "readyAt": "2027-01-01T10:00:20.000Z",
+                      "ref": "42",
+                      "refType": "pr",
+                      "status": "ready",
+                      "title": "Add checkout"
+                    },
+                    "updated": false
                   },
+                  "properties": {
+                    "deploymentId": {
+                      "type": "string"
+                    },
+                    "envKeys": {
+                      "items": {
+                        "properties": {
+                          "key": {
+                            "example": "DATABASE_URL",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "runtime (serving container), build (build inputs only) or both.",
+                            "enum": [
+                              "runtime",
+                              "build",
+                              "both"
+                            ],
+                            "type": "string"
+                          },
+                          "secret": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "scope",
+                          "secret",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "link": {
+                      "description": "Private preview link shown once at creation; null on an idempotent replay.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "linkShownOnce": {
+                      "type": "boolean"
+                    },
+                    "preview": {
+                      "additionalProperties": false,
+                      "description": "A preview app of a base app with its source identity, link metadata and PR fields. Env values are never included.",
+                      "properties": {
+                        "baseAppId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "commitSha": {
+                          "description": "Checked-out commit SHA for a commit or pull request preview.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "deployment": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commitSha": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "commitSha"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "expiresAt": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hostname": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "link": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "expiresAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "state",
+                            "expiresAt",
+                            "updatedAt"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "pullRequestNumber": {
+                          "description": "GitHub pull request number for a `pr` preview.",
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "pullRequestUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "readyAt": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ref": {
+                          "type": "string"
+                        },
+                        "refType": {
+                          "enum": [
+                            "branch",
+                            "tag",
+                            "commit",
+                            "image",
+                            "pr"
+                          ],
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "ready",
+                            "deploying",
+                            "failed",
+                            "stopped",
+                            "deleted"
+                          ],
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "baseAppId",
+                        "ref",
+                        "refType",
+                        "status",
+                        "hostname",
+                        "link",
+                        "expiresAt",
+                        "createdAt",
+                        "readyAt",
+                        "commitSha",
+                        "pullRequestNumber",
+                        "pullRequestUrl",
+                        "title",
+                        "deployment"
+                      ],
+                      "type": "object"
+                    },
+                    "updated": {
+                      "description": "True when a pull request update reused and redeployed the live preview for a new head SHA.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "preview",
+                    "link"
+                  ],
                   "type": "object"
                 }
               }
@@ -23166,7 +26118,7 @@
                     "type": "boolean"
                   },
                   "snapshotId": {
-                    "description": "The id of a completed snapshot to create the Cube from, instead of from a fresh image. The new Cube boots the snapshot's image with the snapshot's disk contents, so `image` can't be sent with it (400). `resources.diskGb` is optional and can't be smaller than the source Cube's disk. `userData` can't be sent with it (400), because the new Cube starts from the snapshot's disk and never runs it. The snapshot must be in this space and `complete` (422 if not; 404 if it isn't in this space). A clone reads the source Cube's disk, so the caller needs `cube.manage` as well as `cube.create` (403 without it), and access to the snapshot's source Cube. A source Cube that Krova has suspended can't be cloned (403). The plan, create-rate and credit checks of a normal create apply, and `Idempotency-Key` works as on a normal create. The new Cube's `sshUser` is the source Cube's. Any snapshot can be the source; mark a manual one as a template with PATCH .../snapshots/{snapshotId} to find it again with GET /spaces/{spaceId}/templates.",
+                    "description": "The id of a completed snapshot to create the Cube from, instead of from a fresh image. The new Cube boots the snapshot's image with the snapshot's disk contents, so `image` can't be sent with it (400). `resources.diskGb` is optional and can't be smaller than the source Cube's disk. `userData` can't be sent with it (400), because the new Cube starts from the snapshot's disk and never runs it. The snapshot must be in this space and `complete` (422 if not; 404 if it isn't in this space). A clone reads the source Cube's disk, so the caller needs `cube.manage` as well as `cube.create` (403 without it), and access to the snapshot's source Cube. A source Cube that Krova has suspended can't be cloned (403). The plan, create-rate and credit checks of a normal create apply, and `Idempotency-Key` works as on a normal create. The new Cube's `sshUser` is the source Cube's. Any snapshot can be the source; mark a manual one as a template with PATCH .../snapshots/{snapshotId} to find it again with GET /spaces/{spaceId}/templates. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: \"wrong_product_mode\"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.",
                     "type": "string"
                   },
                   "sshPublicKey": {
@@ -23290,6 +26242,7 @@
     },
     "/spaces/{spaceId}/cubes/imports": {
       "post": {
+        "description": "Starts an upload of a .cube archive holding a legacy Cube's rootfs. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: \"wrong_product_mode\"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.",
         "parameters": [
           {
             "in": "path",
@@ -23611,6 +26564,7 @@
     },
     "/spaces/{spaceId}/cubes/imports/{importId}/complete": {
       "post": {
+        "description": "Completes the upload and creates the imported legacy Cube. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: \"wrong_product_mode\"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.",
         "parameters": [
           {
             "in": "path",
@@ -26448,7 +29402,7 @@
     },
     "/spaces/{spaceId}/cubes/{cubeId}/restore": {
       "post": {
-        "description": "Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted. A suspended Cube is refused with 403.",
+        "description": "Queues a restore of the Cube's disk from one of its complete snapshots. The Cube must be `running` or `stopped`. The response carries `success: true` and the Cube, in the same format as `GET` returns it. The change is applied by a background job, so `cube.state` is the state at the moment of the response: a power-off still reads `running` and a start still reads `stopped` until the job begins. Poll `GET` or use the Cube webhooks to follow it to the end. A restore moves the Cube to `stopping` at once, so a retry without an `Idempotency-Key` is refused with 422 once the first request has been accepted. A suspended Cube is refused with 403. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: \"wrong_product_mode\"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.",
         "parameters": [
           {
             "in": "path",
@@ -26726,6 +29680,7 @@
         ]
       },
       "post": {
+        "description": "Creates a snapshot of a legacy Cube's rootfs. Legacy Cube surface: an app-platform Cube is refused with 404 and `code: \"wrong_product_mode\"` before any work, because app data lives on the Cube's separate data disk, which snapshots, clones, backups, imports and transfers do not copy.",
         "parameters": [
           {
             "in": "path",
@@ -27535,6 +30490,344 @@
         "summary": "Start a stopped Cube",
         "tags": [
           "Cubes"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/databases": {
+      "get": {
+        "description": "Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist). Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project id.",
+            "in": "query",
+            "name": "projectId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist).",
+        "tags": [
+          "Databases"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/databases/{databaseId}": {
+      "get": {
+        "description": "One database app without credentials, connection string or allowlist. Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "databaseId",
+            "required": true,
+            "schema": {
+              "example": "databaseId_1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "One database app without credentials, connection string or allowlist.",
+        "tags": [
+          "Databases"
         ]
       }
     },
@@ -29372,6 +32665,175 @@
         ]
       }
     },
+    "/spaces/{spaceId}/docs/search": {
+      "get": {
+        "description": "Search public Krova docs (top 3 title/url/snippet hits). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search text.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Search public Krova docs (top 3 title/url/snippet hits).",
+        "tags": [
+          "Workspace"
+        ]
+      }
+    },
     "/spaces/{spaceId}/env": {
       "get": {
         "description": "Workspace-shared env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.",
@@ -29932,6 +33394,187 @@
         "summary": "Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key).",
         "tags": [
           "Env"
+        ]
+      }
+    },
+    "/spaces/{spaceId}/events": {
+      "get": {
+        "description": "Recent customer-visible event names and targets (no actor emails or IPs). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter events by app id.",
+            "in": "query",
+            "name": "appId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum items to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [],
+                    "nextCursor": null
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": "app_not_found",
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": true,
+                      "example": {
+                        "field": "name"
+                      },
+                      "type": "object"
+                    },
+                    "error": {
+                      "example": "That app was not found.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
+          }
+        },
+        "summary": "Recent customer-visible event names and targets (no actor emails or IPs).",
+        "tags": [
+          "Workspace"
         ]
       }
     },
@@ -33615,26 +37258,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "pagination": {
-                      "$ref": "#/components/schemas/Pagination"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AppTemplateList"
                     },
-                    "templates": {
-                      "items": {
-                        "$ref": "#/components/schemas/Snapshot"
-                      },
-                      "type": "array"
+                    {
+                      "$ref": "#/components/schemas/SnapshotTemplateList"
                     }
-                  },
-                  "required": [
-                    "templates",
-                    "pagination"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Template list"
+            "description": "Template list: in an app-platform workspace the stack template catalogue ({items, nextCursor}); in a legacy workspace the snapshot templates ({templates, pagination})."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -33705,11 +37340,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "example": {
-                    "items": [],
-                    "nextCursor": null
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/AppTemplateDetail"
                 }
               }
             },
@@ -33937,6 +37568,7 @@
                     "type": "string"
                   },
                   "events": {
+                    "description": "Events to subscribe to. A Krova Apps (app_platform) workspace accepts the 41 app-platform events listed at https://krova.cloud/docs/webhooks in eight groups (apps, backups, usage, domains, projects, templates, platform updates, workspace Cube); any other value is refused with 400. A legacy workspace also accepts its legacy Cube, snapshot, Nest and transfer events.",
                     "items": {
                       "enum": [
                         "cube.created",

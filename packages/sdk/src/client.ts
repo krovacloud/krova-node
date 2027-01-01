@@ -153,7 +153,10 @@ export type PreviewListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]
 export type SnapshotListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/snapshots"]["get"]["responses"][200]["content"]["application/json"];
 
 /** One page of templates. */
-export type TemplateListPage = paths["/spaces/{spaceId}/templates"]["get"]["responses"][200]["content"]["application/json"];
+export interface TemplateListPage {
+  templates: Snapshot[];
+  pagination?: Partial<Pagination>;
+}
 
 /** One page of TCP mappings. */
 export type TcpMappingListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings"]["get"]["responses"][200]["content"]["application/json"];
@@ -2187,7 +2190,14 @@ export class KrovaClient {
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (data === undefined)
         throw krovaErrorFrom(response, { error: "List templates response was empty." });
-      return { ...data, templates: data.templates ?? [] };
+      // The route answers either the legacy snapshot list ({ templates, pagination })
+      // or the app-platform catalogue ({ items, nextCursor }); this helper keeps the
+      // snapshot shape and returns an empty list for the catalogue response.
+      const body = data as { templates?: Snapshot[]; pagination?: Partial<Pagination> };
+      return {
+        templates: body.templates ?? [],
+        ...(body.pagination ? { pagination: body.pagination } : {}),
+      };
     },
 
     /**

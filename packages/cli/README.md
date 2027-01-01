@@ -70,11 +70,11 @@ krova mounts list|add|update|rm web # app mounts (volumes, bind directories, inl
 krova volumes list web              # named volumes with their backup pointers
 krova build estimate web            # build-memory estimate and active build counts
 krova build purge-cache web         # clean the saved build cache (--idempotency-key)
-krova apps previews list|create|get|rm  # preview deployments; create prints the private link ONCE
+krova apps previews list|create|get|rm  # preview deployments (--ref-type branch|tag|commit|pr|image, --commit-sha); create prints the private link ONCE
 krova deployments list|get|cancel   # deployment history, step timeline and cancel
 krova deployments build-logs <id>   # numbered build output (--tail, --after-line)
 krova logs -a web -f                # deployment/build logs; -f follows until it finishes
-krova env list|set|unset|import     # -a <app>; `env set KEY VALUE --secret --scope build`; `env import [.env]`
+krova env list|set|unset|import|export  # -a <app>; `env set KEY VALUE --secret --scope build`; `env import [.env]`; `env export [--format dotenv|json]`
 krova env shared list|set|unset     # workspace-shared variables merged under every app
 krova domains add example.com --app web   # prints the one routing CNAME; list/remove with --app
 krova domains records example.com --app web   # app domain DNS record and verification state
@@ -344,7 +344,7 @@ krova domains set-proxy-protocol <cube> <domain-id> v2    # or v1, or off
 
 # Preview links: a private link to one Cube port. The link is shown ONCE, when you create it, and is never stored;
 # anyone who holds it can open the port until it expires or you revoke it, so share it like a password.
-# App-platform preview deployments live under `krova apps previews list|create|get|rm` (pinned to an app's Git or image source).
+# App-platform preview deployments live under `krova apps previews list|create|get|rm` (branch, tag, commit, pull request or image source).
 krova previews create <cube> --port 3000                    # --ttl-seconds 60 to 604800 (default 3600), --mode view|control, --idempotency-key <key>
 krova previews list <cube>                                  # ID, port, mode, status, hostname, expiry; never a link
 krova previews get <cube> <preview-id>                      # open the link once the status is ready
