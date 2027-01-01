@@ -12081,6 +12081,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -12099,9 +12100,11 @@
                       "type": "array"
                     },
                     "redeployRequired": {
+                      "example": true,
                       "type": "boolean"
                     },
                     "revision": {
+                      "example": 3,
                       "type": "integer"
                     }
                   },
@@ -12351,12 +12354,14 @@
                       "properties": {
                         "set": {
                           "items": {
+                            "example": "DATABASE_URL",
                             "type": "string"
                           },
                           "type": "array"
                         },
                         "unset": {
                           "items": {
+                            "example": "OLD_DATABASE_URL",
                             "type": "string"
                           },
                           "type": "array"
@@ -12381,6 +12386,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -12399,6 +12405,7 @@
                       "type": "array"
                     },
                     "redeployRequired": {
+                      "example": true,
                       "type": "boolean"
                     }
                   },
@@ -12694,6 +12701,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -18132,6 +18140,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -32892,6 +32901,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -32910,6 +32920,7 @@
                       "type": "array"
                     },
                     "redeployRequired": {
+                      "example": true,
                       "type": "boolean"
                     },
                     "spaceId": {
@@ -33160,12 +33171,14 @@
                       "properties": {
                         "set": {
                           "items": {
+                            "example": "DATABASE_URL",
                             "type": "string"
                           },
                           "type": "array"
                         },
                         "unset": {
                           "items": {
+                            "example": "OLD_DATABASE_URL",
                             "type": "string"
                           },
                           "type": "array"
@@ -33190,6 +33203,7 @@
                             "type": "string"
                           },
                           "secret": {
+                            "example": true,
                             "type": "boolean"
                           },
                           "updatedAt": {
@@ -33208,6 +33222,7 @@
                       "type": "array"
                     },
                     "redeployRequired": {
+                      "example": true,
                       "type": "boolean"
                     },
                     "spaceId": {
@@ -38011,6 +38026,14 @@
     {
       "description": "Stack templates and template runs",
       "name": "Templates"
+    },
+    {
+      "description": "Database apps: engines, status, connection details and links",
+      "name": "Databases"
+    },
+    {
+      "description": "Workspace-wide events and public docs search",
+      "name": "Workspace"
     }
   ]
 }

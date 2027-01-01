@@ -5596,11 +5596,14 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
                             }[];
+                            /** @example true */
                             redeployRequired: boolean;
+                            /** @example 3 */
                             revision: number;
                         };
                     };
@@ -5760,10 +5763,12 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
                             }[];
+                            /** @example true */
                             redeployRequired: boolean;
                         };
                     };
@@ -5955,6 +5960,7 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
@@ -9521,6 +9527,7 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
@@ -19296,10 +19303,12 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
                             }[];
+                            /** @example true */
                             redeployRequired: boolean;
                             spaceId: string;
                         };
@@ -19462,10 +19471,12 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 scope: "runtime" | "build" | "both";
+                                /** @example true */
                                 secret: boolean;
                                 /** Format: date-time */
                                 updatedAt: string;
                             }[];
+                            /** @example true */
                             redeployRequired: boolean;
                             spaceId: string;
                         };
