@@ -25516,13 +25516,13 @@
             }
           },
           {
-            "description": "Maximum items to return.",
+            "description": "Maximum items to return. Values outside the allowed range are refused with invalid_limit.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 20,
-              "maximum": 200,
+              "maximum": 50,
               "minimum": 1,
               "type": "integer"
             }

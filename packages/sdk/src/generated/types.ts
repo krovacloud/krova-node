@@ -14841,7 +14841,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return. Values outside the allowed range are refused with invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
