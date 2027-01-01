@@ -3653,7 +3653,7 @@
                       }
                     },
                     "rates": {
-                      "diskGbPerHour": 6e-05,
+                      "diskGbPerHour": 0.00006,
                       "ramGbPerHour": 0.0026,
                       "vcpuPerHour": 0.0012
                     },
@@ -25512,6 +25512,27 @@
             "required": true,
             "schema": {
               "example": "space_1",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum items to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous response.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }

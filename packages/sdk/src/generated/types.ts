@@ -14840,7 +14840,12 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Maximum items to return. */
+                    limit?: number;
+                    /** @description Opaque cursor from a previous response. */
+                    cursor?: string;
+                };
                 header?: never;
                 path: {
                     spaceId: string;
