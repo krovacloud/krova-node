@@ -185,7 +185,7 @@ overrides:
   fast-xml-parser@4.4.1: 4.5.7
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
 
-pnpmfileChecksum: sha256-q3ZyJuf3TjLeBCETAtc87KaYvX+zVZ/5/sULVnH1r1g=
+pnpmfileChecksum: sha256-fZs4VkSyPJ8heqF9GzKPZo7JIUIKvHpNDlv8KuRkeF4=
 
 importers:
 
@@ -209,9 +209,6 @@ importers:
       tsdown:
         specifier: 0.23.11
         version: 0.23.11(tsx@4.23.16)(typescript@7.1.2)
-      tsx:
-        specifier: ^4.23.16
-        version: 4.23.16
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -332,9 +329,6 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
     devDependencies:
-      '@krovacloud/webhook':
-        specifier: workspace:*
-        version: link:../webhook
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -347,9 +341,6 @@ importers:
       tsdown:
         specifier: 0.23.11
         version: 0.23.11(tsx@4.23.16)(typescript@7.1.2)
-      tsx:
-        specifier: ^4.23.16
-        version: 4.23.16
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -362,9 +353,6 @@ importers:
       tsdown:
         specifier: 0.23.11
         version: 0.23.11(tsx@4.23.16)(typescript@7.1.2)
-      tsx:
-        specifier: ^4.23.16
-        version: 4.23.16
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -3081,6 +3069,7 @@ packages:
 
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
+    deprecated: openapi-typescript is in maintenance mode, and will not be getting any new updates or security fixes. please move to an alternative package.
     hasBin: true
 
   openapi3-ts@4.6.3:
