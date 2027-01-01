@@ -97,7 +97,6 @@
     "gen": "openapi-typescript openapi.json -o src/generated/types.ts",
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {

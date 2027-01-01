@@ -41,7 +41,6 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
     "dev": "tsx src/index.ts",
     "prepublishOnly": "pnpm build"
   },

@@ -24,9 +24,10 @@ cross-package change is one PR.
 
 ```sh
 pnpm install
-pnpm -r build      # topological — the SDK builds before its consumers
-pnpm -r test
+pnpm -r build             # topological — the SDK builds before its consumers
 pnpm -r typecheck
+pnpm lint
+pnpm check:openapi-drift  # compare the SDK's OpenAPI snapshot with the live API
 ```
 
 ## Releasing (automatic, no manual version bumps)

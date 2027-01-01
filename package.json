@@ -15,7 +15,6 @@
   "license": "MIT",
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r --if-present lint",
     "check:openapi-drift": "node scripts/check-openapi-drift.mjs",

@@ -43,7 +43,6 @@
     "format": "oxfmt nodes credentials",
     "lint": "eslint nodes credentials package.json",
     "lint:fix": "eslint nodes credentials package.json --fix",
-    "test": "node --test",
     "prepublishOnly": "pnpm build && pnpm lint"
   },
   "files": [

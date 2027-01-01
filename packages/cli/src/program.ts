@@ -62,8 +62,7 @@ const applyGlobals = (cmd: Command): void => {
 
 /**
  * Build the whole `krova` command tree, without parsing anything. `index.ts`
- * parses `process.argv` with it, and the parity test walks it to check that
- * every API operation has a command and every flag it should.
+ * parses `process.argv` with it.
  */
 export function buildProgram(): Command {
   const program = new Command();

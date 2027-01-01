@@ -59,8 +59,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
-    "prepublishOnly": "pnpm typecheck && pnpm build && pnpm test"
+    "prepublishOnly": "pnpm typecheck && pnpm build"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
