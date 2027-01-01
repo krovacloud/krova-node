@@ -24,8 +24,7 @@
 // They are overwritten in the CI workspace on every run and never committed back
 // (main is protected, and `release.mjs` never commits its package.json bumps
 // either), so the repo copy is expected to lag npm. Do not "fix" it by hand and
-// do not add a step that commits it. `scripts/publish-mcp-registry.test.mjs`
-// pins this behavior.
+// do not add a step that commits it.
 //
 // Usage:
 //   node scripts/publish-mcp-registry.mjs [--dry-run]

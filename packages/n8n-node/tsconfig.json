@@ -22,5 +22,5 @@
     "rootDir": "."
   },
   "include": ["credentials/**/*", "nodes/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts", "test/**/*"]
+  "exclude": ["node_modules", "dist"]
 }

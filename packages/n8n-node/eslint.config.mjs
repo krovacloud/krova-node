@@ -28,7 +28,6 @@ export default [
 			"**/node_modules/**",
 			"**/dist/**",
 			"scripts/**",
-			"test/**",
 		],
 	},
 	...compat.config({

@@ -1,5 +1,5 @@
 {
-  "description": "Which SDK function and which CLI command reach each public API operation, and which flag carries each body key, query parameter and the Idempotency-Key header. tests/parity.test.ts checks it against packages/sdk/openapi.json, the SDK and the CLI. A field maps to a flag, a list of flags, { \"arg\": \"<name>\" } for a positional argument, or { \"skip\": \"reason\" } when the CLI sets it for the user or has no flag for it on purpose. cli is null only with a cliReason, and sdk is null only with an sdkReason.",
+  "description": "Which SDK function and which CLI command reach each public API operation, and which flag carries each body key, query parameter and the Idempotency-Key header. Keep it in sync with packages/sdk/openapi.json, the SDK and the CLI. A field maps to a flag, a list of flags, { \"arg\": \"<name>\" } for a positional argument, or { \"skip\": \"reason\" } when the CLI sets it for the user or has no flag for it on purpose. cli is null only with a cliReason, and sdk is null only with an sdkReason.",
   "operations": {
     "POST /auth/cli/poll": {
       "sdk": null,

@@ -7,7 +7,7 @@ import { getRuntime } from "../lib/runtime.js";
 
 const require = createRequire(import.meta.url);
 // The built file is dist/index.js, so package.json is one level up; run from
-// source (tests, `tsx`) this file is src/commands/version.ts, so it is two up.
+// source (`pnpm dev`, `tsx`) this file is src/commands/version.ts, so it is two up.
 function readPackage(): { version: string } {
   try {
     return require("../package.json") as { version: string };

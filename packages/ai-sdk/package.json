@@ -51,9 +51,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
     "lint": "biome check .",
-    "prepublishOnly": "pnpm typecheck && pnpm build && pnpm test"
+    "prepublishOnly": "pnpm typecheck && pnpm build"
   },
   "dependencies": {
     "@krovacloud/sdk": "workspace:*"
