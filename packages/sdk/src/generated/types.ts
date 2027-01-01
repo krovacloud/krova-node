@@ -364,13 +364,13 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 100 (default 20). An omitted or empty value uses the default; a value outside 1 to 100 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
                     /** @description Filter by resource kind. */
                     kind?: string;
-                    /** @description Filter by status. */
+                    /** @description Filter by status. A value outside the resource's status set is refused with 400 invalid_input. */
                     status?: string;
                     /** @description Filter by project id. */
                     projectId?: string;
@@ -4575,7 +4575,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 50 (default 20). An omitted or empty value uses the default; a value outside 1 to 50 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
@@ -5923,7 +5923,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Export template format: `dotenv` (default, `.env.example` lines with empty values) or `json` (names mapped to empty strings). */
+                    /** @description Export template format: `dotenv` (default, `.env.example` lines with empty values) or `json` (names mapped to empty strings). Any other value is refused with 400 invalid_input. */
                     format?: "dotenv" | "json";
                 };
                 header?: never;
@@ -8254,19 +8254,19 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Number of recent log lines (default 200, max 500). */
+                    /** @description Number of recent log lines, 1 to 500 (default 200). An omitted or empty value uses the default; a value outside 1 to 500 or that is not a whole number is refused with 400 invalid_limit. */
                     tail?: number;
-                    /** @description Return log lines after this line number (poll cursor). Mutually exclusive with beforeLine. */
+                    /** @description Return log lines after this line number (poll cursor), 0 or greater (default 0). An omitted or empty value uses the default; a value below 0 or that is not a whole number is refused with 400 invalid_input. A positive afterLine cannot be combined with beforeLine; sending both is refused with 400 invalid_input. */
                     afterLine?: number;
-                    /** @description Return log lines before this line number (load older). Mutually exclusive with afterLine. */
+                    /** @description Return log lines before this line number (load older), 1 or greater. Cannot be combined with a positive afterLine; a value below 1 or that is not a whole number is refused with 400 invalid_input. */
                     beforeLine?: number;
-                    /** @description Maximum total line text characters in the page (default and max 100000). truncated is true when the page was cut. */
+                    /** @description Maximum total line text characters in the page, 1 to 100000 (default 100000). An omitted or empty value uses the default; a value outside 1 to 100000 or that is not a whole number is refused with 400 invalid_limit. truncated is true when the page was cut. */
                     maxChars?: number;
-                    /** @description Log window start: 15m, 1h, 6h, 24h or an ISO 8601 timestamp. Omit for no lower time bound. */
+                    /** @description Log window start: 15m, 1h, 6h, 24h or an ISO 8601 timestamp. Omit or send empty for no lower time bound. Any other value is refused with 400 invalid_since. */
                     since?: string;
-                    /** @description Log window end: an ISO 8601 timestamp. */
+                    /** @description Log window end: an ISO 8601 timestamp (relative durations are not accepted). Omit or send empty for no upper bound. Any other value is refused with 400 invalid_since. */
                     until?: string;
-                    /** @description Compose service name to read (app logs only; lines from every target when omitted). */
+                    /** @description Compose service name to read (app logs only; lines from every target when omitted). Letters, digits, dots, underscores and hyphens, starting with a letter or digit, up to 64 characters; any other value is refused with 400 invalid_input. */
                     service?: string;
                 };
                 header?: never;
@@ -8420,7 +8420,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Metrics range: 1h, 6h, 24h or 7d (default 1h). */
+                    /** @description Metrics range: 1h, 6h, 24h or 7d (default 1h). Any other value is refused with 400 invalid_input. */
                     range?: "1h" | "6h" | "24h" | "7d";
                 };
                 header?: never;
@@ -14066,7 +14066,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 200 (default 50). An omitted or empty value uses the default; a value outside 1 to 200 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
@@ -14841,7 +14841,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. Values outside the allowed range are refused with invalid_limit. */
+                    /** @description Maximum items to return, 1 to 50 (default 20). An omitted or empty value uses the default; a value outside 1 to 50 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
@@ -18292,13 +18292,13 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 50 (default 20). An omitted or empty value uses the default; a value outside 1 to 50 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
                     /** @description Filter by app id. */
                     app?: string;
-                    /** @description Filter by status. */
+                    /** @description Filter by status. A value outside the resource's status set is refused with 400 invalid_input. */
                     status?: string;
                 };
                 header?: never;
@@ -18663,9 +18663,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Number of recent log lines (default 200, max 500). */
+                    /** @description Number of recent build log lines, 1 to 500 (default 100). Omitted uses the default; a value above 500 is clamped to 500; a value that is empty, below 1 or not numeric is refused with 400 invalid_limit. */
                     tail?: number;
-                    /** @description Return log lines after this line number (poll cursor). Mutually exclusive with beforeLine. */
+                    /** @description Return build log lines after this line number (poll cursor), 0 or greater (default 0). Omitted uses the default; a value that is empty, below 0 or not numeric is refused with 400 invalid_limit. */
                     afterLine?: number;
                 };
                 header?: never;
@@ -18975,19 +18975,19 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Number of recent log lines (default 200, max 500); tail takes precedence when both are sent. */
+                    /** @description Number of recent log lines, 1 to 500 (default 200). An omitted or empty value uses the default; tail takes precedence when both are sent; a value outside 1 to 500 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
-                    /** @description Number of recent log lines (default 200, max 500). */
+                    /** @description Number of recent log lines, 1 to 500 (default 200). An omitted or empty value uses the default; a value outside 1 to 500 or that is not a whole number is refused with 400 invalid_limit. */
                     tail?: number;
-                    /** @description Return log lines after this line number (poll cursor). Mutually exclusive with beforeLine. */
+                    /** @description Return log lines after this line number (poll cursor), 0 or greater (default 0). An omitted or empty value uses the default; a value below 0 or that is not a whole number is refused with 400 invalid_input. A positive afterLine cannot be combined with beforeLine; sending both is refused with 400 invalid_input. */
                     afterLine?: number;
-                    /** @description Return log lines before this line number (load older). Mutually exclusive with afterLine. */
+                    /** @description Return log lines before this line number (load older), 1 or greater. Cannot be combined with a positive afterLine; a value below 1 or that is not a whole number is refused with 400 invalid_input. */
                     beforeLine?: number;
-                    /** @description Maximum total line text characters in the page (default and max 100000). truncated is true when the page was cut. */
+                    /** @description Maximum total line text characters in the page, 1 to 100000 (default 100000). An omitted or empty value uses the default; a value outside 1 to 100000 or that is not a whole number is refused with 400 invalid_limit. truncated is true when the page was cut. */
                     maxChars?: number;
-                    /** @description Log window start: 15m, 1h, 6h, 24h or an ISO 8601 timestamp. Omit for no lower time bound. */
+                    /** @description Log window start: 15m, 1h, 6h, 24h or an ISO 8601 timestamp. Omit or send empty for no lower time bound. Any other value is refused with 400 invalid_since. */
                     since?: string;
-                    /** @description Log window end: an ISO 8601 timestamp. */
+                    /** @description Log window end: an ISO 8601 timestamp (relative durations are not accepted). Omit or send empty for no upper bound. Any other value is refused with 400 invalid_since. */
                     until?: string;
                 };
                 header?: never;
@@ -19628,7 +19628,7 @@ export interface paths {
                 query?: {
                     /** @description Filter events by app id. */
                     appId?: string;
-                    /** @description Maximum items to return. */
+                    /** @description Maximum events to return, 1 to 20 (default 20). A value outside 1 to 20 or that is not a whole number falls back to 20; never a 400. */
                     limit?: number;
                 };
                 header?: never;
@@ -20331,7 +20331,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 100 (default 20). An omitted or empty value uses the default; a value outside 1 to 100 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
@@ -21079,7 +21079,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Maximum items to return. */
+                    /** @description Maximum items to return, 1 to 100 (default 20). An omitted or empty value uses the default; a value outside 1 to 100 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
                     /** @description Opaque cursor from a previous response. */
                     cursor?: string;
@@ -22016,16 +22016,16 @@ export interface paths {
         };
         /**
          * List snapshot templates or the app-platform stack template catalogue
-         * @description The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. In an app-platform workspace the list is the stack template catalogue: each item carries `requires` ({vcpu, ramMb, diskGb}), `heavy`, `cube` ({vcpus, ramMb, diskGb}), `fitsCurrentCube` and `shortfall` ({vcpu, ramMb, diskGb}), and `category`/`q` filter that catalogue. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
+         * @description The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. In an app-platform workspace the list is the stack template catalogue (`limit`, 1 to 50, default 20; a value outside 1 to 50 or not a whole number is refused with 400 `invalid_limit`): each item carries `requires` ({vcpu, ramMb, diskGb}), `heavy`, `cube` ({vcpus, ramMb, diskGb}), `fitsCurrentCube` and `shortfall` ({vcpu, ramMb, diskGb}), and `category`/`q` filter that catalogue. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. */
+                    /** @description Page number, starting at 1. A value below 1 or that is not a number is treated as 1. Ignored by the app-platform stack template catalogue. */
                     page?: number;
-                    /** @description Items per page, 1 to 100. A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10. Never a 400. */
+                    /** @description Items per page in a legacy workspace, 1 to 100 (default 10). A value above 100 is treated as 100 and a negative value as 1; 0 or a value that is not a number is treated as the default of 10; never a 400. In an app-platform workspace the stack template catalogue accepts 1 to 50 (default 20), and a value outside 1 to 50 or that is not a whole number is refused with 400 invalid_limit. */
                     limit?: number;
-                    /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A template is returned only if it carries every term exactly. A value is matched whole, never as a prefix. */
+                    /** @description Filter by a label with label=key=value. Repeat the parameter to add terms, up to 10. A template is returned only if it carries every term exactly. A value is matched whole, never as a prefix. Legacy workspace only; ignored by the app-platform stack template catalogue. */
                     label?: string[];
                     /** @description App-platform product mode only: filter stack templates by category. */
                     category?: string;
