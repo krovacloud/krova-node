@@ -1561,7 +1561,9 @@ export interface ProcessExitHook {
   /**
    * When given, the request is signed exactly as Krova's own webhooks are, so the receiver checks
    * it with `@krovacloud/webhook`: header `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, with
-   * v1 = HMAC-SHA256(secret, "<t>.<raw body>"). It is sent to the Cube over the SSH channel's
+   * v1 = HMAC-SHA256(secret, "<t>.<raw body>"). Only the timestamp and raw body are signed; the
+   * `X-Krova-Event` and `X-Krova-Delivery` headers are not covered by the signature, so route and
+   * deduplicate on the signed body's `type` and `processId`. It is sent to the Cube over the SSH channel's
    * standard input (with the URL, never as an argument) into a 0600 file, `hook`, in the 0700 process
    * directory, which the sender deletes (with `hook.url`) once delivery is over, delivered or given up.
    * It is never on a command line. Without it the request is not signed. The signature's timestamp is
@@ -1575,7 +1577,9 @@ export interface ProcessExitHook {
 /**
  * The JSON body of the `process.exited` webhook, keys in this order. The headers are
  * `Content-Type: application/json`, `X-Krova-Event: process.exited`, `X-Krova-Delivery: <process id>`
- * and, with a secret, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`.
+ * and, with a secret, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`. Only the signature's
+ * timestamp and the raw body are signed: the event and delivery headers are informational and not
+ * covered by the signature, so use the signed body's `type` and `processId` for routing and dedupe.
  */
 export interface ProcessExitedEvent {
   type: "process.exited";

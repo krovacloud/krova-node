@@ -160,6 +160,11 @@ function timingSafeCompareHex(a: string, b: string): boolean {
  * header's `v1` value in constant time, and rejects when the signed timestamp
  * is outside the tolerance window (replay protection).
  *
+ * Only the timestamp and raw payload are authenticated. Headers such as
+ * `X-Krova-Event` and `X-Krova-Delivery` are not covered by the signature and
+ * must never be used for routing or deduplication; once verified, parse the
+ * payload and use its signed fields (for Krova Cloud: `event` and `id`).
+ *
  * @returns a {@link VerifyResult}; check `.valid` before trusting the payload.
  */
 export function verifyKrovaWebhook(options: VerifyOptions): VerifyResult {
