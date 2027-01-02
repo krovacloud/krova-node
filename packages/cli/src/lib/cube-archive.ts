@@ -128,7 +128,7 @@ export function readCubeManifest(path: string): CubeManifest {
 // is not made here only moves the refusal back to after the upload.
 const VCPU_RANGE = { min: 1, max: 32 };
 const RAM_MB_RANGE = { min: 1024, max: 131_072, step: 1024 };
-const DISK_GB_RANGE = { min: 5, max: 64_000, step: 5 };
+const DISK_GB_RANGE = { min: 5, max: 500, step: 5 };
 
 /** Which of the values came from a flag rather than the archive, so the message can name the right fix. */
 export interface ImportConfigSource {

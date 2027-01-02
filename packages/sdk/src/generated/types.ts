@@ -359,7 +359,7 @@ export interface paths {
         };
         /**
          * List app summaries (cursor pagination, filters).
-         * @description List app summaries (cursor pagination, filters). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List app summaries (cursor pagination, filters). Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -487,7 +487,7 @@ export interface paths {
         put?: never;
         /**
          * Create a draft app, compose stack or database (optional port).
-         * @description Create an app with a `git`, `image`, `compose` or uploaded-archive `drop` source. The `drop` source takes `archiveKey`, `filename`, `bytes`, `sha256` and optional `contentType` and `build` (archiveKey comes from the console upload flow; there is no public v1 presign upload route). Database apps use `kind: "database"` with `engine`; compose apps use `source.type: "compose"` or `compose` YAML. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create an app with a `git`, `image`, `compose` or uploaded-archive `drop` source. The `drop` source takes `archiveKey`, `filename`, `bytes`, `sha256` and optional `contentType` and `build` (archiveKey comes from the console upload flow; there is no public v1 presign upload route). Database apps use `kind: "database"` with `engine`; compose apps use `source.type: "compose"` or `compose` YAML. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -751,7 +751,7 @@ export interface paths {
         };
         /**
          * Preview detail.
-         * @description Preview detail. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Preview detail. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -905,7 +905,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a preview (confirm=true; never MCP).
-         * @description Delete a preview (confirm=true; never MCP). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a preview (confirm=true; never MCP). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -1084,7 +1084,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate the private preview link (shown once).
-         * @description Rotate the private preview link (shown once). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Rotate the private preview link (shown once). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -1246,7 +1246,7 @@ export interface paths {
         };
         /**
          * Revoke the private preview link.
-         * @description Revoke the private preview link. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Revoke the private preview link. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -1420,7 +1420,7 @@ export interface paths {
         };
         /**
          * Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view.
-         * @description Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Workspace usage: sold size, included block, per-resource overage (`overageByResource`, metered hours only), uncapped accrued `subtotalOverageUsd` (= `cap.usageUsedUsd`), `carriedInUsd` carry-in (sum of `overageByResource` + `carriedInUsd` = `subtotalOverageUsd`), cap-clipped billed `cappedOverageUsd`, `estimatedTotalUsd` (base + `cappedOverageUsd`) and spend cap. Money fields need billing.view. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -1549,7 +1549,7 @@ export interface paths {
         };
         /**
          * Full app spec.
-         * @description Full app spec. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Full app spec. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -1666,7 +1666,7 @@ export interface paths {
         post?: never;
         /**
          * Delete app (typed confirm = app name).
-         * @description Delete app (typed confirm = app name). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete app (typed confirm = app name). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -1833,7 +1833,7 @@ export interface paths {
         head?: never;
         /**
          * Update spec fields incl. port (requires revision).
-         * @description Update an app with the current `revision`. `source` accepts the same `git`, `image`, `compose` and uploaded-archive `drop` shapes as create, including `archiveKey`, `filename`, `bytes` and `sha256` for a drop source; `gitToken` changes the per-source clone token. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update an app with the current `revision`. `source` accepts the same `git`, `image`, `compose` and uploaded-archive `drop` shapes as create, including `archiveKey`, `filename`, `bytes` and `sha256` for a drop source; `gitToken` changes the per-source clone token. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         patch: {
             parameters: {
@@ -2108,7 +2108,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a 5-minute terminal/files app token (scoped keys only; never MCP).
-         * @description Mint a 5-minute terminal/files app token (scoped keys only; never MCP). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Mint a 5-minute terminal/files app token (scoped keys only; never MCP). Requires the `Apps` permissions and the API key scope for each requested op: `apps:terminal` for `terminal`, `apps:files:read` for `files.read` and `apps:files:write` for `files.write`.
          */
         post: {
             parameters: {
@@ -2300,7 +2300,7 @@ export interface paths {
         };
         /**
          * List backup policies.
-         * @description List backup policies. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description List backup policies. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -2416,7 +2416,7 @@ export interface paths {
         put?: never;
         /**
          * Create a backup policy (optional destinationId; default the managed Krova Cloud Storage destination).
-         * @description Create a backup policy (optional destinationId; default the managed Krova Cloud Storage destination). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a backup policy (optional destinationId; default the managed Krova Cloud Storage destination). Requires the `Backups` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -2594,7 +2594,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a backup policy.
-         * @description Delete a backup policy. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a backup policy. Requires the `Backups` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -2759,7 +2759,7 @@ export interface paths {
         head?: never;
         /**
          * Update a backup policy (optional destinationId; null or empty resets to Krova Cloud Storage).
-         * @description Update a backup policy (optional destinationId; null or empty resets to Krova Cloud Storage). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update a backup policy (optional destinationId; null or empty resets to Krova Cloud Storage). Requires the `Backups` permissions and API key scope `apps:write`.
          */
         patch: {
             parameters: {
@@ -2933,7 +2933,7 @@ export interface paths {
         put?: never;
         /**
          * Queue a backup from a policy now (keeps the policy schedule).
-         * @description Queue a backup from a policy now (keeps the policy schedule). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Queue a backup from a policy now (keeps the policy schedule). Requires the `Backups` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -3109,7 +3109,7 @@ export interface paths {
         };
         /**
          * List backups.
-         * @description List backups. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description List backups. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -3225,7 +3225,7 @@ export interface paths {
         put?: never;
         /**
          * Start a manual backup (optional destinationId; default the managed Krova Cloud Storage destination).
-         * @description Start a manual backup (optional destinationId; default the managed Krova Cloud Storage destination). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Start a manual backup (optional destinationId; default the managed Krova Cloud Storage destination). Requires the `Backups` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -3400,7 +3400,7 @@ export interface paths {
         };
         /**
          * Backup detail.
-         * @description Backup detail. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Backup detail. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -3518,7 +3518,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a backup (confirm: true).
-         * @description Delete a backup (confirm: true). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a backup (confirm: true). Requires the `Backups` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -3693,7 +3693,7 @@ export interface paths {
         };
         /**
          * Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log.
-         * @description Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Short-lived (15 min) download URL for a succeeded app backup; recorded in the audit log. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -3824,7 +3824,7 @@ export interface paths {
         };
         /**
          * Run log lines for an app backup job.
-         * @description Run log lines for an app backup job. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Run log lines for an app backup job. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -3957,7 +3957,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails.
-         * @description Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Restore a backup (confirm: restore). A safety backup of the current data is taken first; the restore stops if that safety copy fails. Requires the `Backups` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -4135,7 +4135,7 @@ export interface paths {
         put?: never;
         /**
          * Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache).
-         * @description Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Clean the app's saved build cache on every app-platform host (202 purging, or 200 no_cache). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -4310,7 +4310,7 @@ export interface paths {
         };
         /**
          * Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0).
-         * @description Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Build memory estimate for the app's repository (versioned table, 6 GB build budget, 4 vCPU / 8 GiB / 40 GB lease; never blocks in P0). Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -4440,7 +4440,7 @@ export interface paths {
         };
         /**
          * Database credentials (session/OAuth only; audit db.credentials.read).
-         * @description Database credentials (session/OAuth only; audit db.credentials.read). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Database credentials (session/OAuth only; audit db.credentials.read). Requires the `Apps` permissions and scope `apps:read` (dashboard session or OAuth only; API keys are refused).
          */
         get: {
             parameters: {
@@ -4570,7 +4570,7 @@ export interface paths {
         };
         /**
          * List deployments for an app.
-         * @description List deployments newest first with the applicable step timeline, timings and duration, trigger and actor, source repo/branch/commit or image and digest, release number and short digest, verify result, and mapped error copy. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description List deployments newest first with the applicable step timeline, timings and duration, trigger and actor, source repo/branch/commit or image and digest, release number and short digest, verify result, and mapped error copy. Requires the `Deployments` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -4744,7 +4744,7 @@ export interface paths {
         put?: never;
         /**
          * Deploy / redeploy.
-         * @description Deploy / redeploy. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description Deploy / redeploy. Requires the `Deployments` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -4919,7 +4919,7 @@ export interface paths {
         };
         /**
          * List app domains.
-         * @description List app domains. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description List app domains. Requires the `Domains` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -5035,7 +5035,7 @@ export interface paths {
         put?: never;
         /**
          * Attach a custom domain to a chosen app port (default primary).
-         * @description Attach a custom domain to a chosen app port (default primary). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Attach a custom domain to a chosen app port (default primary). Requires the `Domains` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -5213,7 +5213,7 @@ export interface paths {
         post?: never;
         /**
          * Detach a custom domain.
-         * @description Detach a custom domain. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Detach a custom domain. Requires the `Domains` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -5379,6 +5379,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{spaceId}/apps/{app}/domains/{domainId}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * DNS records this app domain needs, with their live status and TLS state.
+         * @description Every DNS record required for the domain to work, each checked against live DNS: the routing CNAME or A record points at this workspace's Cube host (never a fixed placeholder), a wildcard also needs the ownership TXT and `_acme-challenge` records, and a default domain has no records to create. `state` is per record: `found`, `missing` (not published yet, expected before you add it and never an error), `mismatch` (something else is there) or `unknown` (we could not check, never a statement about your DNS). The response also carries the domain's `verified` state, `lastCheckedAt`, `verificationError` and derived `tls` state. Each call performs live DNS lookups and is rate limited (429 with Retry-After). Requires the `Domains` permissions and API key scope `apps:read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    app: string;
+                    domainId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            domainId: string;
+                            /** @example app.example.com */
+                            hostname: string;
+                            /** @enum {string} */
+                            kind: "default" | "custom";
+                            /** Format: date-time */
+                            lastCheckedAt: string | null;
+                            records: components["schemas"]["DnsRecordStatus"][];
+                            summary: {
+                                complete: boolean;
+                                found: number;
+                                total: number;
+                            };
+                            tls: {
+                                /** Format: date-time */
+                                expiresAt: string | null;
+                                /** Format: date-time */
+                                renewalAt: string | null;
+                                /** @enum {string} */
+                                state: "pending" | "issuing" | "active" | "expired";
+                            };
+                            verificationError: string | null;
+                            verified: boolean;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+                /** @description Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @example app_not_found */
+                            code: string;
+                            /**
+                             * @example {
+                             *       "field": "name"
+                             *     }
+                             */
+                            details?: {
+                                [key: string]: unknown;
+                            };
+                            /** @example That app was not found. */
+                            error: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{spaceId}/apps/{app}/domains/{domainId}/verify": {
         parameters: {
             query?: never;
@@ -5390,7 +5545,7 @@ export interface paths {
         put?: never;
         /**
          * Re-check domain DNS and route.
-         * @description Re-check domain DNS and route. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Re-check domain DNS and route. Requires the `Domains` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -5566,7 +5721,7 @@ export interface paths {
         };
         /**
          * Env key names with secret flags, scope and timestamps only.
-         * @description Env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * @description Env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -5700,7 +5855,7 @@ export interface paths {
         };
         /**
          * Merge-only env write (set/unset, secret and scope flags); values are never echoed.
-         * @description Merge-only env write (set/unset, secret and scope flags); values are never echoed. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * @description Merge-only env write (set/unset, secret and scope flags); values are never echoed. Requires the `Env` permissions and API key scope `apps:write`.
          */
         put: {
             parameters: {
@@ -5923,7 +6078,7 @@ export interface paths {
         };
         /**
          * Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned).
-         * @description Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * @description Names-only env template export (key names, scope, secret flag and timestamps, empty values; values are never read or returned). Requires the `Env` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -6077,7 +6232,7 @@ export interface paths {
         put?: never;
         /**
          * Enable external database access with an allowlist (typed confirm; session/OAuth only).
-         * @description Enable external database access with an allowlist (typed confirm; session/OAuth only). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Enable external database access with an allowlist (typed confirm; session/OAuth only). Requires the `Apps` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         post: {
             parameters: {
@@ -6239,7 +6394,7 @@ export interface paths {
         };
         /**
          * Disable external database access (confirm: true; session/OAuth only).
-         * @description Disable external database access (confirm: true; session/OAuth only). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Disable external database access (confirm: true; session/OAuth only). Requires the `Apps` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         delete: {
             parameters: {
@@ -6413,7 +6568,7 @@ export interface paths {
         };
         /**
          * List files or mounts in an app.
-         * @description List files or mounts in an app. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List files or mounts in an app. Requires the `Apps` permissions and API key scope `apps:files:read`.
          */
         get: {
             parameters: {
@@ -6538,7 +6693,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file (multipart).
-         * @description Upload a file (multipart). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Upload a file (multipart). Requires the `Apps` permissions and API key scope `apps:files:write`.
          */
         post: {
             parameters: {
@@ -6697,7 +6852,7 @@ export interface paths {
         };
         /**
          * Delete a file.
-         * @description Delete a file. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a file. Requires the `Apps` permissions and API key scope `apps:files:write`.
          */
         delete: {
             parameters: {
@@ -6871,7 +7026,7 @@ export interface paths {
         };
         /**
          * Read a text file.
-         * @description Read a text file. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Read a text file. Requires the `Apps` permissions and API key scope `apps:files:read`.
          */
         get: {
             parameters: {
@@ -6991,7 +7146,7 @@ export interface paths {
         };
         /**
          * Write a text file.
-         * @description Write a text file. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Write a text file. Requires the `Apps` permissions and API key scope `apps:files:write`.
          */
         put: {
             parameters: {
@@ -7167,7 +7322,7 @@ export interface paths {
         };
         /**
          * Download a file.
-         * @description Download a file. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Download a file. Requires the `Apps` permissions and API key scope `apps:files:read`.
          */
         get: {
             parameters: {
@@ -7304,7 +7459,7 @@ export interface paths {
         put?: never;
         /**
          * Create a folder.
-         * @description Create a folder. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a folder. Requires the `Apps` permissions and API key scope `apps:files:write`.
          */
         post: {
             parameters: {
@@ -7481,7 +7636,7 @@ export interface paths {
         put?: never;
         /**
          * Rename or move a file.
-         * @description Rename or move a file. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Rename or move a file. Requires the `Apps` permissions and API key scope `apps:files:write`.
          */
         post: {
             parameters: {
@@ -7656,7 +7811,7 @@ export interface paths {
         };
         /**
          * List file roots.
-         * @description List file roots. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List file roots. Requires the `Apps` permissions and API key scope `apps:files:read`.
          */
         get: {
             parameters: {
@@ -7786,7 +7941,7 @@ export interface paths {
         };
         /**
          * List app links to a database.
-         * @description List app links to a database. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List app links to a database. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -7902,7 +8057,7 @@ export interface paths {
         put?: never;
         /**
          * Link a database to an app env key.
-         * @description Link a database to an app env key. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Link a database to an app env key. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -8080,7 +8235,7 @@ export interface paths {
         post?: never;
         /**
          * Unlink a database from an app.
-         * @description Unlink a database from an app. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Unlink a database from an app. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -8255,7 +8410,7 @@ export interface paths {
         };
         /**
          * Runtime log page (structured lines with timestamps and streams; poll, no stream; 100k character cap).
-         * @description Runtime log page (structured lines with timestamps and streams; poll, no stream; 100k character cap). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Runtime log page (structured lines with timestamps and streams; poll, no stream; 100k character cap). Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -8421,7 +8576,7 @@ export interface paths {
         };
         /**
          * Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d.
-         * @description Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Display-only app runtime metrics (CPU, memory, restarts, stale state) for 1h/6h/24h/7d. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -8554,7 +8709,7 @@ export interface paths {
         };
         /**
          * List app mounts (volumes, directories, files).
-         * @description List app mounts (volumes, directories, files). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List app mounts (volumes, directories, files). Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -8670,7 +8825,7 @@ export interface paths {
         put?: never;
         /**
          * Add an app mount (applies on next deploy).
-         * @description Add an app mount (applies on next deploy). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Add an app mount (applies on next deploy). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -8848,7 +9003,7 @@ export interface paths {
         post?: never;
         /**
          * Remove an app mount and its data (confirm: true).
-         * @description Remove an app mount and its data (confirm: true). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Remove an app mount and its data (confirm: true). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -9013,7 +9168,7 @@ export interface paths {
         head?: never;
         /**
          * Update an app mount (kind is immutable).
-         * @description Update an app mount (kind is immutable). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update an app mount (kind is immutable). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         patch: {
             parameters: {
@@ -9185,7 +9340,7 @@ export interface paths {
         };
         /**
          * List exposed app ports (container port + service, primary first).
-         * @description List exposed app ports (container port + service, primary first). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List exposed app ports (container port + service, primary first). Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -9315,7 +9470,7 @@ export interface paths {
         };
         /**
          * List live preview deployments.
-         * @description List live preview deployments. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List live preview deployments. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -9472,7 +9627,7 @@ export interface paths {
         put?: never;
         /**
          * Create a preview deployment and its private link (link shown once).
-         * @description Create a preview from a branch, tag, commit (40-hex SHA), pull request (`refType: "pr"`, optional `commitSha`) or image tag (`image`, Docker-image base apps only). Pull request previews are keyed `pr:<number>` and idempotent by head SHA: the same SHA returns the live preview, a new SHA updates and redeploys it. Preview `env` overrides set/unset variables and secret/scope flags without exposing values, and persist across updates to the same preview. The link is shown once; rotate or revoke it through the link route. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a preview from a branch, tag, commit (40-hex SHA), pull request (`refType: "pr"`, optional `commitSha`) or image tag (`image`, Docker-image base apps only). Pull request previews are keyed `pr:<number>` and idempotent by head SHA: the same SHA returns the live preview, a new SHA updates and redeploys it. Preview `env` overrides set/unset variables and secret/scope flags without exposing values, and persist across updates to the same preview. The link is shown once; rotate or revoke it through the link route. Requires the `Apps` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -9725,7 +9880,7 @@ export interface paths {
         };
         /**
          * Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options.
-         * @description Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -9841,7 +9996,7 @@ export interface paths {
         put?: never;
         /**
          * Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port).
-         * @description Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -10003,7 +10158,7 @@ export interface paths {
         };
         /**
          * Stop the temporary public link and remove its route.
-         * @description Stop the temporary public link and remove its route. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Stop the temporary public link and remove its route. Requires the `Domains` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -10179,7 +10334,7 @@ export interface paths {
         put?: never;
         /**
          * Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body).
-         * @description Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * @description Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -10356,7 +10511,7 @@ export interface paths {
         put?: never;
         /**
          * Restart containers.
-         * @description Restart containers. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Restart containers. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -10531,7 +10686,7 @@ export interface paths {
         };
         /**
          * List restore runs for an app.
-         * @description List restore runs for an app. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description List restore runs for an app. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -10661,7 +10816,7 @@ export interface paths {
         };
         /**
          * Restore run status.
-         * @description Restore run status. Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Restore run status. Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -10794,7 +10949,7 @@ export interface paths {
         put?: never;
         /**
          * Redeploy a prior succeeded deployment (confirm: true).
-         * @description Redeploy a prior succeeded deployment (confirm: true). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Redeploy a prior succeeded deployment (confirm: true). Requires the `Apps` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -10971,7 +11126,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate the database password (confirm: true; session/OAuth only).
-         * @description Rotate the database password (confirm: true; session/OAuth only). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Rotate the database password (confirm: true; session/OAuth only). Requires the `Apps` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         post: {
             parameters: {
@@ -11146,7 +11301,7 @@ export interface paths {
         };
         /**
          * List service schedules.
-         * @description List service schedules. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description List service schedules. Requires the `Schedules` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -11262,7 +11417,7 @@ export interface paths {
         put?: never;
         /**
          * Create a service schedule.
-         * @description Create a service schedule. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a service schedule. Requires the `Schedules` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -11440,7 +11595,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a schedule.
-         * @description Delete a schedule. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a schedule. Requires the `Schedules` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -11605,7 +11760,7 @@ export interface paths {
         head?: never;
         /**
          * Update a schedule.
-         * @description Update a schedule. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update a schedule. Requires the `Schedules` permissions and API key scope `apps:write`.
          */
         patch: {
             parameters: {
@@ -11779,7 +11934,7 @@ export interface paths {
         put?: never;
         /**
          * Run a schedule now.
-         * @description Run a schedule now. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description Run a schedule now. Requires the `Schedules` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -11955,7 +12110,7 @@ export interface paths {
         };
         /**
          * List schedule runs.
-         * @description List schedule runs. Requires the `Schedules` permissions and an API key scope per api-design/01 §2.4.
+         * @description List schedule runs. Requires the `Schedules` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -12088,7 +12243,7 @@ export interface paths {
         put?: never;
         /**
          * Start containers.
-         * @description Start containers. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Start containers. Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -12265,7 +12420,7 @@ export interface paths {
         put?: never;
         /**
          * Stop containers (confirm: true).
-         * @description Stop containers (confirm: true). Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description Stop containers (confirm: true). Requires the `Apps` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -12440,7 +12595,7 @@ export interface paths {
         };
         /**
          * Workspace usage for the app's Cube.
-         * @description Workspace usage for the app's Cube. Requires the `Usage` permissions and an API key scope per api-design/01 §2.4.
+         * @description Workspace usage for the app's Cube. Requires the `Usage` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -12570,7 +12725,7 @@ export interface paths {
         };
         /**
          * List an app's named volumes with backup pointers.
-         * @description List an app's named volumes with backup pointers. Requires the `Apps` permissions and an API key scope per api-design/01 §2.4.
+         * @description List an app's named volumes with backup pointers. Requires the `Apps` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -12700,7 +12855,7 @@ export interface paths {
         };
         /**
          * List backup destinations, starting with the managed Krova Cloud Storage destination (kind platform, isDefault true, managed true).
-         * @description List backup destinations, starting with the managed Krova Cloud Storage destination (kind platform, isDefault true, managed true). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description List backup destinations, starting with the managed Krova Cloud Storage destination (kind platform, isDefault true, managed true). Requires the `Backups` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -12815,7 +12970,7 @@ export interface paths {
         put?: never;
         /**
          * Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here).
-         * @description Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a custom S3-compatible backup destination (secrets never returned; encryption none|age, age generates and escrows an age key and returns its fingerprint; the platform destination is created automatically and cannot be created here). Requires the `Backups` permissions and no API key scope (OAuth or dashboard session only; API keys are refused with `forbidden_key_scope`).
          */
         post: {
             parameters: {
@@ -12992,7 +13147,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed).
-         * @description Delete a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a custom backup destination (the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and no API key scope (OAuth or dashboard session only; API keys are refused with `forbidden_key_scope`).
          */
         delete: {
             parameters: {
@@ -13156,7 +13311,7 @@ export interface paths {
         head?: never;
         /**
          * Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed).
-         * @description Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Update a custom backup destination (encryption none|age; switching to age generates and escrows a key, switching to none clears it; the managed platform destination is refused with 409 backup_destination_managed). Requires the `Backups` permissions and no API key scope (OAuth or dashboard session only; API keys are refused with `forbidden_key_scope`).
          */
         patch: {
             parameters: {
@@ -13329,7 +13484,7 @@ export interface paths {
         put?: never;
         /**
          * Test a backup destination connection; the managed platform destination answers ok (session/OAuth only).
-         * @description Test a backup destination connection; the managed platform destination answers ok (session/OAuth only). Requires the `Backups` permissions and an API key scope per api-design/01 §2.4.
+         * @description Test a backup destination connection; the managed platform destination answers ok (session/OAuth only). Requires the `Backups` permissions and scope `apps:write` for an OAuth connection (dashboard session or OAuth only; API keys are refused with `forbidden_key_scope`).
          */
         post: {
             parameters: {
@@ -13939,7 +14094,7 @@ export interface paths {
         };
         /**
          * Read-only current size, auto-scale state, usage, limits and estimate.
-         * @description Read-only current size, auto-scale state, usage, limits and estimate. Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Read-only current size, auto-scale state, usage, limits and estimate. Requires the `Cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -14068,7 +14223,7 @@ export interface paths {
         };
         /**
          * Read-only size change history.
-         * @description Read-only size change history. Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Read-only size change history. Requires the `Cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -14202,7 +14357,7 @@ export interface paths {
         };
         /**
          * Read usage-based scaling switch and spend cap.
-         * @description Read usage-based scaling switch and spend cap. Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Read usage-based scaling switch and spend cap. Requires the `Cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -14316,7 +14471,7 @@ export interface paths {
         };
         /**
          * Set usage-based scaling switch and/or spend cap (session/OAuth only).
-         * @description Set usage-based scaling switch and/or spend cap (session/OAuth only). Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Set usage-based scaling switch and/or spend cap (session/OAuth only). Requires the `Cube` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         put: {
             parameters: {
@@ -14493,7 +14648,7 @@ export interface paths {
         put?: never;
         /**
          * Apply a platform update now (confirm: true; session/OAuth only).
-         * @description Apply a platform update now (confirm: true; session/OAuth only). Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Apply a platform update now (confirm: true; session/OAuth only). Requires the `Cube` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         post: {
             parameters: {
@@ -14673,7 +14828,7 @@ export interface paths {
         head?: never;
         /**
          * Platform update auto/window settings (session/OAuth only).
-         * @description Platform update auto/window settings (session/OAuth only). Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Platform update auto/window settings (session/OAuth only). Requires the `Cube` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         patch: {
             parameters: {
@@ -14843,7 +14998,7 @@ export interface paths {
         };
         /**
          * Platform update history (no version strings).
-         * @description Platform update history (no version strings). Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Platform update history (no version strings). Requires the `Cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -14983,7 +15138,7 @@ export interface paths {
         head?: never;
         /**
          * Toggle usage-based scaling and/or its cap (session/OAuth only).
-         * @description Toggle usage-based scaling and/or its cap (session/OAuth only). Requires the `Cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Toggle usage-based scaling and/or its cap (session/OAuth only). Requires the `Cube` permissions and scope `dashboard_session` (dashboard session or OAuth only; API keys are refused).
          */
         patch: {
             parameters: {
@@ -18032,7 +18187,7 @@ export interface paths {
         };
         /**
          * Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist).
-         * @description Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist). Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.
+         * @description Database apps in the Space (engine, status, host/port, database name, external flag, linked apps; no credentials or allowlist). Requires the `Databases` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -18164,7 +18319,7 @@ export interface paths {
         };
         /**
          * One database app without credentials, connection string or allowlist.
-         * @description One database app without credentials, connection string or allowlist. Requires the `Databases` permissions and an API key scope per api-design/01 §2.4.
+         * @description One database app without credentials, connection string or allowlist. Requires the `Databases` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -18294,7 +18449,7 @@ export interface paths {
         };
         /**
          * List deployments.
-         * @description List deployments newest first with the same truthful summary fields as the app deployment list: steps, duration, trigger and actor, source detail, release, verify result and mapped error copy. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description List deployments newest first with the same truthful summary fields as the app deployment list: steps, duration, trigger and actor, source detail, release, verify result and mapped error copy. Requires the `Deployments` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -18485,7 +18640,7 @@ export interface paths {
         };
         /**
          * Deployment detail.
-         * @description Read one deployment with its step timeline, timings and duration, trigger and actor, source detail, release number and short digest, verify result, and error code with plain copy and one next step. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description Read one deployment with its step timeline, timings and duration, trigger and actor, source detail, release number and short digest, verify result, and error code with plain copy and one next step. Requires the `Deployments` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -18665,7 +18820,7 @@ export interface paths {
         };
         /**
          * Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned).
-         * @description Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned). Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description Build log page for the deployment's build (numbered redacted lines, tail/afterLine, 100k character cap, 30-day retention; 409 build_logs_unavailable when absent or pruned). Requires the `Deployments` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -18802,7 +18957,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a queued or running deployment.
-         * @description Cancel a queued or running deployment. Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description Cancel a queued or running deployment. Requires the `Deployments` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -18977,7 +19132,7 @@ export interface paths {
         };
         /**
          * Deployment log page (build and deploy stages with timestamps; poll until done; 100k character cap).
-         * @description Deployment log page (build and deploy stages with timestamps; poll until done; 100k character cap). Requires the `Deployments` permissions and an API key scope per api-design/01 §2.4.
+         * @description Deployment log page (build and deploy stages with timestamps; poll until done; 100k character cap). Requires the `Deployments` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -19143,7 +19298,7 @@ export interface paths {
         };
         /**
          * Search public Krova docs (top 3 title/url/snippet hits).
-         * @description Search public Krova docs (top 3 title/url/snippet hits). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.
+         * @description Search public Krova docs (top 3 title/url/snippet hits). Requires the `Workspace` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -19275,7 +19430,7 @@ export interface paths {
         };
         /**
          * Workspace-shared env key names with secret flags, scope and timestamps only.
-         * @description Workspace-shared env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * @description Workspace-shared env key names with secret flags, scope and timestamps only. Requires the `Env` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -19406,7 +19561,7 @@ export interface paths {
         };
         /**
          * Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key).
-         * @description Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key). Requires the `Env` permissions and an API key scope per api-design/01 §2.4.
+         * @description Merge-only write of workspace-shared variables; merged under every app's own variables (the app value wins on a shared key). Requires the `Env` permissions and API key scope `apps:write`.
          */
         put: {
             parameters: {
@@ -19632,7 +19787,7 @@ export interface paths {
         };
         /**
          * Recent customer-visible event names and targets (no actor emails or IPs).
-         * @description Recent customer-visible event names and targets (no actor emails or IPs). Requires the `Workspace` permissions and an API key scope per api-design/01 §2.4.
+         * @description Recent customer-visible event names and targets (no actor emails or IPs). Requires the `Workspace` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -20337,7 +20492,7 @@ export interface paths {
         };
         /**
          * List projects with counts.
-         * @description List projects with counts. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description List projects with counts. Requires the `cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -20459,7 +20614,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project.
-         * @description Create a project. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Create a project. Requires the `cube` permissions and API key scope `apps:write`.
          */
         post: {
             parameters: {
@@ -20633,7 +20788,7 @@ export interface paths {
         };
         /**
          * Project detail.
-         * @description Project detail. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Project detail. Requires the `cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -20750,7 +20905,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202).
-         * @description Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202). Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Delete a project and its apps then databases (typed confirm = project name; cascades; backups survive; last project protected; 202). Requires the `cube` permissions and API key scope `apps:write`.
          */
         delete: {
             parameters: {
@@ -20914,7 +21069,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe a project.
-         * @description Rename or describe a project. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Rename or describe a project. Requires the `cube` permissions and API key scope `apps:write`.
          */
         patch: {
             parameters: {
@@ -21085,7 +21240,7 @@ export interface paths {
         };
         /**
          * Apps in a project.
-         * @description Apps in a project. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Apps in a project. Requires the `cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -21222,7 +21377,7 @@ export interface paths {
         };
         /**
          * Databases in a project.
-         * @description Databases in a project. Requires the `cube` permissions and an API key scope per api-design/01 §2.4.
+         * @description Databases in a project. Requires the `cube` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -21354,7 +21509,7 @@ export interface paths {
         put?: never;
         /**
          * Deploy a stack template into a project; omit generated or defaulted inputs ({} when none are required). Set databaseOnly: true to deploy only the database services of a services-kind template. If requires exceeds the Cube, returns 409 template_requires_capacity with {requires, cube, shortfall, growable, options, estimate}; send confirmRequires: true after the customer approves growing the Cube (cap-limited growth returns 409 cap_limited/cap_reached; no host headroom returns 409 no_capacity/host_pressure).
-         * @description Deploy a stack template into a project; omit generated or defaulted inputs ({} when none are required). Set databaseOnly: true to deploy only the database services of a services-kind template. If requires exceeds the Cube, returns 409 template_requires_capacity with {requires, cube, shortfall, growable, options, estimate}; send confirmRequires: true after the customer approves growing the Cube (cap-limited growth returns 409 cap_limited/cap_reached; no host headroom returns 409 no_capacity/host_pressure). Requires the `Templates` permissions and an API key scope per api-design/01 §2.4.
+         * @description Deploy a stack template into a project; omit generated or defaulted inputs ({} when none are required). Set databaseOnly: true to deploy only the database services of a services-kind template. If requires exceeds the Cube, returns 409 template_requires_capacity with {requires, cube, shortfall, growable, options, estimate}; send confirmRequires: true after the customer approves growing the Cube (cap-limited growth returns 409 cap_limited/cap_reached; no host headroom returns 409 no_capacity/host_pressure). Requires the `Templates` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -21543,7 +21698,7 @@ export interface paths {
         };
         /**
          * Template run status.
-         * @description Template run status. Requires the `Templates` permissions and an API key scope per api-design/01 §2.4.
+         * @description Template run status. Requires the `Templates` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -21675,7 +21830,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a queued or deploying template run (confirm: true).
-         * @description Cancel a queued or deploying template run (confirm: true). Requires the `Templates` permissions and an API key scope per api-design/01 §2.4.
+         * @description Cancel a queued or deploying template run (confirm: true). Requires the `Templates` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -21852,7 +22007,7 @@ export interface paths {
         put?: never;
         /**
          * Retry failed services in a run.
-         * @description Retry failed services in a run. Requires the `Templates` permissions and an API key scope per api-design/01 §2.4.
+         * @description Retry failed services in a run. Requires the `Templates` permissions and API key scope `apps:deploy`.
          */
         post: {
             parameters: {
@@ -22027,7 +22182,7 @@ export interface paths {
         };
         /**
          * List snapshot templates or the app-platform stack template catalogue
-         * @description The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. In an app-platform workspace the list is the stack template catalogue (`limit`, 1 to 50, default 20; a value outside 1 to 50 or not a whole number is refused with 400 `invalid_limit`): each item carries `requires` ({vcpu, ramMb, diskGb}), `heavy`, `cube` ({vcpus, ramMb, diskGb}), `fitsCurrentCube` and `shortfall` ({vcpu, ramMb, diskGb}), and `category`/`q` filter that catalogue. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
+         * @description The space's templates, newest first, paginated (`page`/`limit`, default 10, max 100), as snapshot objects with `isTemplate` true. A template is a snapshot you mark as a starting point for new Cubes (create one with `snapshotId` on POST /spaces/{spaceId}/cubes). It stays tied to the Cube it was taken from: deleting that Cube deletes its snapshots, templates included. Only a manual snapshot can be a template, so templates count against the plan's manual-snapshot limit, and retention (which only ever removes automatic snapshots) never removes one: it is kept until you delete it or its Cube. In an app-platform workspace the list is the stack template catalogue (`limit`, 1 to 50, default 20; a value outside 1 to 50 or not a whole number is refused with 400 `invalid_limit`): each item carries `requires` ({vcpu, ramMb, diskGb}), `heavy`, `cube` ({vcpus, ramMb, diskGb}), `fitsCurrentCube` and `shortfall` ({vcpu, ramMb, diskGb}), and `category`/`q` filter that catalogue; the request requires API key scope `apps:read`. Needs the `cube.view` permission; a member limited to some Cubes sees only the templates of those Cubes. To create a Cube from one, send its `id` as `snapshotId` on POST /spaces/{spaceId}/cubes. To clear the mark, set labels or delete one, use the snapshot routes with its `sourceCubeId`. Send `label=key=value` (repeatable, ANDed) to find templates by label, for example a template built for one setup hash: the list holds only the templates that carry every pair. While Krova is still applying an update that adds snapshot labels, a filtered list answers 503 with `Retry-After`; it is never returned unfiltered.
          */
         get: {
             parameters: {
@@ -22092,7 +22247,7 @@ export interface paths {
         };
         /**
          * Template detail with requires, heavy, cube capacity fitness, shortfall and readyForCube; inputs carry required, secret and generated.
-         * @description Template detail with requires, heavy, cube capacity fitness, shortfall and readyForCube; inputs carry required, secret and generated. Requires the `Templates` permissions and an API key scope per api-design/01 §2.4.
+         * @description Template detail with requires, heavy, cube capacity fitness, shortfall and readyForCube; inputs carry required, secret and generated. Requires the `Templates` permissions and API key scope `apps:read`.
          */
         get: {
             parameters: {
@@ -22425,12 +22580,8 @@ export interface components {
          *       "autoScaling": {
          *         "bootCeilingVcpus": 16,
          *         "customerControl": "usage_based_scaling_switch_and_spend_cap_only",
-         *         "diskShrinkEnabled": false,
-         *         "diskShrinkNote": "disk only grows; shrink is not enabled yet",
          *         "enabledByDefault": false,
          *         "noManualResize": true,
-         *         "ramShrinkEnabled": false,
-         *         "ramShrinkNote": "off until tested; then once daily in the 02:00–05:00 UTC window",
          *         "restartCopy": "brief restart; about 30–60 seconds until apps serve (estimated; measured before launch)",
          *         "steps": {
          *           "diskGb": [
@@ -22529,12 +22680,8 @@ export interface components {
             autoScaling: {
                 bootCeilingVcpus: number;
                 customerControl: string;
-                diskShrinkEnabled: boolean;
-                diskShrinkNote: string;
                 enabledByDefault: boolean;
                 noManualResize: boolean;
-                ramShrinkEnabled: boolean;
-                ramShrinkNote: string;
                 restartCopy: string;
                 steps: {
                     [key: string]: unknown;
@@ -23485,10 +23632,10 @@ export interface components {
         PricingPlan: {
             /** @description The monthly credit the plan includes, in USD. It resets each month, unused credit is lost, and it is spent before the balance. A plan gives credit and features, never a Sandbox Pool and never a disk. */
             includedUsageUsdPerMonth: number;
-            /** @description What the plan gives a space: the snapshot features. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox is sized by the Sandbox Pool (see `pool.perCubeMaxCap`) and a Cube with a monthly price is one of `cubeSizes`. `maxVcpus` and `maxRamMb` are the largest Cube any plan can run, the same on every plan. A null limit has no cap. */
+            /** @description What the plan gives a space: the snapshot features. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox is sized by the Sandbox Pool (see `pool.perCubeMaxCap`) and a Cube with a monthly price is one of `cubeSizes`. `maxVcpus` and `maxRamMb` are the largest Cube any plan can run, the same on every plan. `maxDiskGb` is the per-Cube default disk (`100` GB) that a per-space override can raise up to the `500` GB per-workspace maximum. A null limit has no cap. */
             limits: {
                 autoSnapshotCadenceHours: number | null;
-                /** @description The most disk a Cube can have, in GB: the same on every plan. A Sandbox is capped lower, see `pool.perCubeMaxCap`. Support can raise it for a space. */
+                /** @description Disk per Cube in GB: 100 by default on every plan. A per-space override can raise one Cube up to the 500 GB per-workspace maximum and never above it; Support does not exceed 500 GB. A Sandbox is capped lower, see `pool.perCubeMaxCap`. */
                 maxDiskGb: number;
                 maxManualSnapshotsPerCube: number | null;
                 /** @description The largest Cube any plan can run, in MB of RAM (32768); no plan caps lower. It is the platform ceiling, not a per-plan limit. */

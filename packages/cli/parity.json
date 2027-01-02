@@ -362,6 +362,7 @@
     "GET /spaces/{spaceId}/apps/{app}/domains": {"sdk":"appPlatform.domains.list","cli":"domains list","fields":{}},
     "POST /spaces/{spaceId}/apps/{app}/domains": {"sdk":"appPlatform.domains.add","cli":"domains add","fields":{"Idempotency-Key":"--idempotency-key"}},
     "DELETE /spaces/{spaceId}/apps/{app}/domains/{domainId}": {"sdk":"appPlatform.domains.delete","cli":"domains rm","fields":{"Idempotency-Key":"--idempotency-key"}},
+    "GET /spaces/{spaceId}/apps/{app}/domains/{domainId}/records": {"sdk":null,"sdkReason":"App domain DNS records have no SDK helper yet; use krova.raw.GET('/spaces/{spaceId}/apps/{app}/domains/{domainId}/records') or the dashboard.","cli":null,"cliReason":"`krova domains records --app` currently builds its display from the domains list rather than calling this route; there is no separate CLI command for it yet.","fields":{}},
     "POST /spaces/{spaceId}/apps/{app}/domains/{domainId}/verify": {"sdk":"appPlatform.domains.verify","cli":"domains verify","fields":{"Idempotency-Key":"--idempotency-key"}},
     "GET /spaces/{spaceId}/apps/{app}/env": {"sdk":"appPlatform.env.list","cli":"env list","fields":{}},
     "GET /spaces/{spaceId}/apps/{app}/env/export": {"sdk":"appPlatform.env.export","cli":"env export","fields":{"format":"--format"}},

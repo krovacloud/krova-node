@@ -28,6 +28,7 @@ pnpm -r build             # topological — the SDK builds before its consumers
 pnpm -r typecheck
 pnpm lint
 pnpm check:openapi-drift  # compare the SDK's OpenAPI snapshot with the live API
+pnpm check:krova-spec-drift  # compare the packaged krova.yaml schema with the published one
 ```
 
 ## Releasing (automatic, no manual version bumps)
