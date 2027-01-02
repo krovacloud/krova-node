@@ -10,7 +10,7 @@ The official TypeScript SDK for the [Krova Cloud](https://krova.cloud) API — a
 ## Highlights
 
 - **Fully typed** — request bodies, responses, and path params are generated from the Krova Cloud OpenAPI spec via [`openapi-typescript`](https://github.com/openapi-ts/openapi-typescript) + [`openapi-fetch`](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch).
-- **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks` and `catalog` unwrap the response body and throw a typed `KrovaError` on failure.
+- **Ergonomic helpers** — `client.cubes`, `pool`, `domains`, `previews`, `snapshots`, `templates`, `tcpMappings`, `imports`, `backups`, `backupShares`, `webhooks`, `catalog` and the app-platform `client.appPlatform` (`apps`, `mounts`, `volumes`, `build`, `deployments`, `env`, `spaceEnv`, `domains`, `databases`, `backups`, `templates`, `previews`, `usage`, `capacity`, `spendCap`, `usageScaling`, `schedules`, `accessTokens`, `files`) unwrap the response body and throw a typed `KrovaError` on failure.
 - **Full escape hatch** — `client.raw` exposes the underlying typed client for every operation in the bundled OpenAPI spec (Domains, TCP mappings, Snapshots, Backups, Imports, Webhooks, and more).
 - **Zero-config resilience** — automatic retries on `429` / `503`, honoring `Retry-After`.
 - **ESM + CJS** — ships both, with bundled `.d.ts` declarations. Runtime dependencies: `openapi-fetch`, `ssh2` (the SSH entry), and `ajv` and `yaml` (the sandbox entry).
@@ -264,7 +264,7 @@ const everySnapshot = await krova.snapshots.list("space_123", "cube_123"); // al
 
 A Cube is paid for in one of three ways, and `cube.billing` says which: `pool` is a Sandbox drawn from the space's Sandbox Pool (vCPU and GB of disk bought for the whole space, RAM fixed at 2 GB per vCPU, no price of its own), `monthly` is a Cube with a flat monthly price, and `legacy` is the per-second hourly Cube that only spaces already billing by the hour still have. A plan gives credit and features, never a pool. This is not the `sandbox` field, which means the Cube deletes itself.
 
-⛔ BREAKING in 0.9.0: the API no longer sends `costPerHour` on a Cube or `maxConcurrentCubes` on a plan, so the `Cube` type no longer has `costPerHour` and `PricingPlan.limits` no longer has `maxConcurrentCubes`. `Space.tier` is `string | null`: it is `null` for a space with no plan. `Cube` always has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox is limited by the pool (at most 16 vCPU, 32 GB RAM and 60 GB disk), and `PricingPlan.limits.maxVcpus`, `maxRamMb` and `maxDiskGb` are the platform ceiling, the same on every plan.
+⛔ BREAKING in 0.9.0: the API no longer sends `costPerHour` on a Cube or `maxConcurrentCubes` on a plan, so the `Cube` type no longer has `costPerHour` and `PricingPlan.limits` no longer has `maxConcurrentCubes`. `Space.tier` is `string | null`: it is `null` for a space with no plan. `Cube` always has `billing`, `monthlyPriceUsd`, `paidThrough` and `cancelAtCycleEnd`. A plan sets no limit on how many Cubes run and no Cube size of its own: a Sandbox is limited by the pool (at most 16 vCPU, 32 GB RAM and 60 GB disk), `PricingPlan.limits.maxVcpus` and `maxRamMb` are the platform ceiling, the same on every plan. `maxDiskGb` is the per-Cube default disk (`100` GB) on every plan; a per-space override can raise one Cube up to the `500` GB per-workspace maximum and never above it, and Support does not exceed 500 GB.
 
 ```ts
 // Create a Sandbox, or a monthly Cube at one of the five sizes in pricing.cubeSizes.
@@ -313,6 +313,45 @@ const regions = await krova.catalog.regions(); // regions with available capacit
 const images = await krova.catalog.images();   // available OS images
 const pricing = await krova.catalog.pricing(); // the paid plans, pool (Sandbox Pool rates, bounds and menu), cubeSizes (the five monthly sizes), and the hourly rates + volume tiers of legacy Cubes
 ```
+
+### App platform (`client.appPlatform`)
+
+Spaces with `productMode: "app_platform"` expose apps, deployments, projects and the workspace Cube under `/spaces/{spaceId}`. `client.appPlatform` (plus the `client.apps`, `client.deployments` and `client.projects` shortcuts) wraps those routes with the same error and retry behavior as the rest of the SDK.
+
+```ts
+const space = await krova.getSpace();
+const apps = await krova.apps.list(space.id);          // walks nextCursor; listPage returns one page
+const app = await krova.apps.create(space.id, {
+  name: "web",
+  source: { type: "image", image: "nginx:1.27" },
+});
+await krova.appPlatform.env.write(space.id, app.id, { set: { NODE_ENV: "production" } });
+const queued = await krova.deployments.create(space.id, app.id, { message: "first deploy" });
+const deployment = await krova.deployments.get(space.id, queued.deploymentId);
+const logs = await krova.deployments.logs(space.id, queued.deploymentId, { tail: 100 });
+const runtime = await krova.apps.logs(space.id, app.id, { tail: 200, since: "1h", service: "web" });
+const ports = await krova.apps.ports(space.id, app.id);
+
+// Projects group apps and databases.
+const project = await krova.projects.create(space.id, { name: "Shop" });
+await krova.projects.apps(space.id, project.id);
+
+// Workspace Cube controls: read-only capacity, spend cap and the usage-based scaling switch.
+const capacity = await krova.appPlatform.capacity.get(space.id);
+const cap = await krova.appPlatform.spendCap.get(space.id);
+await krova.appPlatform.usageScaling.set(space.id, { enabled: true, spendCapUsd: 25 });
+```
+
+- `apps`: `list/listPage/create/get/update/delete/start/stop/restart/rollback/usage/ports/logs`. `delete` takes the app name as the typed confirmation; `stop` and `rollback` require `{ confirm: true }`. `apps.logs` reads the structured runtime log page (`tail`, `afterLine`, `beforeLine`, `maxChars`, `since`, `until`, `service`); `apps.update` takes a partial spec plus the current `revision`.
+- `mounts`: `list/create/update/delete` (volumes, bind directories and inline files; `delete` requires `{ confirm: true }`); `volumes.list` returns the named volumes with their backup pointers; `build.estimate` returns the build-memory estimate and `build.purgeCache` cleans the saved build cache (`{ purged: false }` when there is none).
+- `deployments`: `list/listPage/listForApp/listForAppPage/create/get/cancel/logs/buildLogs`. Deployment objects carry the detail fields (`steps`, `currentStep`, `failedStep`, `timings.durationMs`, `trigger`, `actor`, `sourceDetail`, `release`, `verify*`, `error*`). `buildLogs` reads the numbered build log page (`tail`, `afterLine`).
+- `env`: `list/write/set/unset/import/export` (merge-only; values are never returned by reads). Keys carry `scope` (`runtime`/`build`/`both`) and `secret`, reads report `redeployRequired`, and writes accept `secret`, `scope`, `secretFlags` and `scopeFlags`. `env.export(spaceId, appId, format?)` returns a names-only `dotenv` or `json` template with empty values and key metadata (`content`, `keys`). `spaceEnv`: `list/write/set/unset` manage workspace-shared variables merged under every app's own values (the app value wins; writes also take `descriptions`).
+- `domains`: `list/listPage/add/delete/verify`. `databases`: `credentials/rotatePassword/enableExternalAccess/disableExternalAccess/listLinks/listLinksPage/link/unlink` (documented credentials, password rotation and external access are session/OAuth only and are refused for API keys).
+- `backups`, `backupPolicies`, `backupDestinations`: app backups (create/get/list/download/log/delete/restore), retention policies (list/create/update/delete/run) and destination listing/management. `templates`: catalogue `list/get`, `deploy` (`inputs`, `databaseOnly`, `confirmRequires`), `run`, `retryRun`, `cancelRun`. `previews`: `list/create/get/delete/rotateLink/revokeLink` (`create` takes `ref`, `refType` `branch`/`tag`/`commit`/`image`/`pr`, `commitSha` for pull request previews, `env` overrides (`set`/`unset`/flags, write-only), `port`, `ttlSeconds`, `deploy`; `AppPreview` carries `commitSha`, `pullRequestNumber`, `pullRequestUrl` and `title`). `schedules`: `list/create/update/delete/run/runs`.
+- App sources include the console upload flow's uploaded archive (`source: { type: "drop", archiveKey, filename, bytes, sha256, contentType? }`); responses omit `archiveKey` (`DropAppSource`).
+- `usage.get` and `capacity.get/history` are read-only; `spendCap.get/set` and `usageScaling.set` are the only size controls (there is no manual resize, upgrade, downgrade or pause on the app platform).
+- `accessTokens.create` mints a short-lived terminal/files token; `files` covers `roots/list/read/write/mkdir/rename/delete/download` (scoped keys only; hosted MCP never exposes them).
+- The app-platform routes are in the committed OpenAPI snapshot ahead of the API deploy (listed in `openapi-pending.json`); these helpers keep typed response shapes and the same auth, error codes and retry policy.
 
 ### Domains, snapshots & TCP mappings
 
@@ -761,7 +800,7 @@ const { exitCode } = await shell2.processes.wait(id);
   "startedAt": "2026-12-04T10:00:00Z", "exitedAt": "2026-12-04T10:05:00Z", "cubeHostname": "my-cube" }
 ```
 
-The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited`, `X-Krova-Delivery: <processId>`, `User-Agent: krova-process-hook` and, when you gave a `secret`, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`. That is the scheme Krova's own webhooks use, so verify it with `@krovacloud/webhook` on the raw body: `verifyKrovaWebhook({ payload: rawBody, signature: headers["x-krova-signature"], secret })`.
+The headers are `Content-Type: application/json`, `X-Krova-Event: process.exited`, `X-Krova-Delivery: <processId>`, `User-Agent: krova-process-hook` and, when you gave a `secret`, `X-Krova-Signature: t=<unix seconds>,v1=<hex>`. That is the scheme Krova's own webhooks use, so verify it with `@krovacloud/webhook` on the raw body: `verifyKrovaWebhook({ payload: rawBody, signature: headers["x-krova-signature"], secret })`. The signature covers only the timestamp and raw body: `X-Krova-Event` and `X-Krova-Delivery` are informational and **not signed**, so do not use them for routing or deduplication. After verification, parse the raw body and use its signed `type` (`process.exited`) and `processId` fields (the `X-Krova-Delivery` header carries the same process id, but unsigned).
 
 - `name` is `null` when the process has none. `signal` is the last of `TERM`, `KILL`, `ABRT`, `ALRM`, `FPE`, `ILL`, `PIPE`, `SEGV`, `USR1` and `USR2` that `processes.kill` was asked to send, else `null`. It says what was requested, not that it ended the process: a command that handles `USR1` and exits later on its own reports `signal: "USR1"` with its own exit code. A program that exits with 143 by itself is `exitCode: 143, signal: null`. `startedAt` and `exitedAt` are to the second.
 - The wrapper on the Cube survives every one of those signals except `KILL` (it traps them), so it records the command's real exit code (128 plus the number if the signal killed it) and sends the webhook itself. A command that handles the signal keeps running, with no exit and no webhook. `KILL` ends the wrapper too, so `kill` writes exit code `137` and starts the delivery itself.

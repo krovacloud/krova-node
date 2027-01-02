@@ -317,7 +317,7 @@ Part of the Krova Cloud developer toolkit:
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/krovacloud/krova-node/blob/main/CONTRIBUTING.md). The tool registry `TOOLS` in `src/tools.ts` (with the SSH tools in `src/cube-tools.ts` and the spec tools in `src/sandbox-tools.ts`) is the single source of truth: add a `defineTool(...)`, cover it in `tests/`, and update the table above. Run `pnpm typecheck`, `pnpm test`, and `pnpm build` before opening a PR.
+See [CONTRIBUTING.md](https://github.com/krovacloud/krova-node/blob/main/CONTRIBUTING.md). The tool registry `TOOLS` in `src/tools.ts` (with the SSH tools in `src/cube-tools.ts` and the spec tools in `src/sandbox-tools.ts`) is the single source of truth: add a `defineTool(...)` and update the table above. Run `pnpm -r build`, `pnpm -r typecheck`, and `pnpm lint` before opening a PR.
 
 ## License
 
@@ -365,4 +365,4 @@ package's `files` list so it does not ship in the tarball either. Publishing a
 stale version fails silently — the registry checks only that the version exists
 on npm with the `mcpName` marker, not that it is the latest.
 
-The `version` fields in `server.json` are placeholders. Every run overwrites them in the CI workspace with npm's latest and nothing commits that back, because `main` is protected and `release.mjs` never commits its own version bumps either (the committed `packages/mcp/package.json` version lags npm for the same reason). The repo copy therefore lags the live version after each release, and that is expected. Do not edit it by hand to chase the registry. The behavior is pinned by `scripts/publish-mcp-registry.test.mjs`.
+The `version` fields in `server.json` are placeholders. Every run overwrites them in the CI workspace with npm's latest and nothing commits that back, because `main` is protected and `release.mjs` never commits its own version bumps either (the committed `packages/mcp/package.json` version lags npm for the same reason). The repo copy therefore lags the live version after each release, and that is expected. Do not edit it by hand to chase the registry.

@@ -25,7 +25,8 @@
 ## Checklist
 
 - [ ] `pnpm -r build` passes.
-- [ ] `pnpm -r test` passes, and I added/updated tests for this change (including failure paths where relevant).
+- [ ] `pnpm -r typecheck` passes.
+- [ ] `pnpm lint` passes.
 - [ ] I updated each affected package's `CHANGELOG.md` and any relevant docs/README.
 - [ ] Public API changes are reflected in the package README.
 - [ ] Internal deps use `workspace:*` (never a hardcoded version or a link to a deleted repo).

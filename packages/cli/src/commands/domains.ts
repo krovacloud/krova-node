@@ -7,6 +7,8 @@ import {
   parseProxyProtocol,
   readBasicAuthPasswordFromStdin,
 } from "../lib/domain-settings.js";
+import { appRefFrom, optionalProjectFilter, resolveApp } from "../lib/app-platform.js";
+import { loadKrovaConfig } from "../lib/krova-config.js";
 import { printJSON, printTable } from "../lib/output.js";
 import { resolveCube } from "../lib/resolve.js";
 import { getRuntime, makeClient, resolveSpace } from "../lib/runtime.js";
@@ -95,60 +97,135 @@ function printRecords(records: PrintableRecord[], withState = false): void {
 
 /** `krova domains` — manage a Cube's custom domains. */
 export function domainsCommand(): Command {
-  const cmd = new Command("domains").description("manage a Cube's custom domains");
+  const cmd = new Command("domains").description("manage a Cube's or an app-platform app's custom domains");
 
   cmd
     .command("list")
-    .argument("<cube>", "cube name or ID")
-    .description("list the custom domains attached to a Cube")
-    .action(async (cubeRef: string, _opts, c: Command) => {
+    .argument("[cube]", "legacy Cube name or ID (omit for an app-platform app with --app)")
+    .option("-a, --app <app>", "app-platform: list this app's domains")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .description("list a Cube's custom domains (legacy) or an app's domains (--app)")
+    .action(async (cubeRef: string | undefined, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
-      const domains = await client.domains.list(space, id);
+      const appMode =
+        opts.app !== undefined ||
+        opts.project !== undefined ||
+        cubeRef === undefined;
+      if (!appMode) {
+        const id = await resolveCube(client, space, cubeRef);
+        const domains = await client.domains.list(space, id);
+        if (rt.json) return printJSON(domains);
+        printTable(
+          ["ID", "DOMAIN", "PORT", "STATUS"],
+          domains.map((d) => [d.id, d.domain, String(d.port ?? ""), d.status]),
+        );
+        return;
+      }
+      const config = loadKrovaConfig()?.config ?? {};
+      const projectId = await optionalProjectFilter(client, space, opts.project, config);
+      const ref = appRefFrom(undefined, opts.app, config);
+      const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+      const domains = await client.appPlatform.domains.list(space, app.id);
       if (rt.json) return printJSON(domains);
       printTable(
-        ["ID", "DOMAIN", "PORT", "STATUS"],
-        domains.map((d) => [d.id, d.domain, String(d.port ?? ""), d.status]),
+        ["ID", "HOSTNAME", "KIND", "PRIMARY", "STATUS", "URL"],
+        domains.map((d) => [
+          d.id,
+          d.hostname,
+          d.kind,
+          d.isPrimary ? "yes" : "",
+          d.status,
+          d.url,
+        ]),
       );
     });
 
   addSettingsOptions(
     cmd
       .command("add")
-      .argument("<cube>", "cube name or ID")
-      .requiredOption("--domain <domain>", "the domain name to attach")
-      .requiredOption("--port <n>", "the in-Cube port to route to"),
+      .argument("[cube-or-hostname]", "legacy: Cube name or ID; app-platform: hostname to attach")
+      .option("--domain <domain>", "legacy: the domain name to attach (or app-platform hostname)")
+      .option("--port <n>", "legacy: the in-Cube port to route to; app-platform: optional app port")
+      .option("-a, --app <app>", "app-platform: attach the hostname to this app")
+      .option("--project <project>", "app-platform: project the app belongs to"),
   )
     .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
-    .description("attach a custom domain to a Cube, with any of its settings (the same ones `domains update` takes)")
-    .action(async (cubeRef: string, opts, c: Command) => {
-      // Every value is checked before the first request.
-      const port = Number(opts.port);
-      if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-        throw new Error(`--port must be a valid port (got "${opts.port}").`);
-      }
-      const settings = await settingsFromFlags(opts);
+    .description(
+      "attach a custom domain: legacy `add <cube> --domain <host> --port <n>`, or app-platform `add <hostname> --app <app>` (a single CNAME record is printed)",
+    )
+    .action(async (cubeOrHostname: string | undefined, opts, c: Command) => {
+      const appMode =
+        opts.app !== undefined || opts.project !== undefined || opts.domain === undefined;
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
-      const { domain, records } = await client.domains.create(
+      if (!appMode) {
+        if (!cubeOrHostname) throw new Error("legacy domains add needs <cube> (or use --app for an app-platform app)");
+        if (!opts.domain) throw new Error("--domain is required for a legacy Cube domain");
+        // Every value is checked before the first request.
+        const port = Number(opts.port);
+        if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+          throw new Error(`--port must be a valid port (got "${opts.port}").`);
+        }
+        const settings = await settingsFromFlags(opts);
+        const id = await resolveCube(client, space, cubeOrHostname);
+        const { domain, records } = await client.domains.create(
+          space,
+          id,
+          { domain: opts.domain, port, ...settings },
+          opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+        );
+        if (rt.json) return printJSON({ domain, records });
+        process.stdout.write(`Attached ${domain.domain} (${domain.id}) — status ${domain.status}\n`);
+        // ⛔ Print the records. Attaching a domain does nothing until they exist,
+        // and before this the CLI sent people away to find out what to publish —
+        // for a wildcard, two of the three records were not discoverable from
+        // anything the CLI printed.
+        printRecords(records);
+        process.stdout.write(
+          `\nAfter publishing them: krova domains records ${cubeOrHostname} ${domain.id}\n`,
+        );
+        return;
+      }
+
+      const hostname = (cubeOrHostname ?? opts.domain ?? "").trim();
+      if (!hostname) {
+        throw new Error("pass the hostname to attach: `krova domains add <hostname> --app <app>`");
+      }
+      const port =
+        opts.port !== undefined && opts.port !== null ? Number(opts.port) : undefined;
+      if (port !== undefined && (!Number.isInteger(port) || port <= 0 || port > 65535)) {
+        throw new Error(`--port must be a valid port (got "${opts.port}").`);
+      }
+      const config = loadKrovaConfig()?.config ?? {};
+      const projectId = await optionalProjectFilter(client, space, opts.project, config);
+      const ref = appRefFrom(undefined, opts.app, config);
+      const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+      const result = await client.appPlatform.domains.add(
         space,
-        id,
-        { domain: opts.domain, port, ...settings },
-        opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey as string } : undefined,
+        app.id,
+        { hostname, ...(port !== undefined ? { port } : {}) },
+        opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : undefined,
       );
-      if (rt.json) return printJSON({ domain, records });
-      process.stdout.write(`Attached ${domain.domain} (${domain.id}) — status ${domain.status}\n`);
-      // ⛔ Print the records. Attaching a domain does nothing until they exist,
-      // and before this the CLI sent people away to find out what to publish —
-      // for a wildcard, two of the three records were not discoverable from
-      // anything the CLI printed.
-      printRecords(records);
+      if (rt.json) return printJSON(result);
       process.stdout.write(
-        `\nAfter publishing them: krova domains records ${cubeRef} ${domain.id}\n`,
+        `Attached ${result.domain.hostname} (${result.domain.id}) to ${app.name} — status ${result.domain.status}\n`,
+      );
+      const records = result.records ?? result.domain.records;
+      process.stdout.write("\nDNS record to publish:\n");
+      if (records && records.length > 0) {
+        for (const record of records) {
+          process.stdout.write(`  ${record.type.padEnd(5)} ${record.name}  ->  ${record.value}\n`);
+        }
+      } else {
+        process.stdout.write(
+          `  CNAME ${result.domain.hostname}  ->  cube.krova.cloud\n`,
+        );
+      }
+      process.stdout.write(
+        `\nOne routing CNAME is enough — no TXT record is needed. Check status with: krova domains list --app ${app.name}\n`,
       );
     });
 
@@ -175,14 +252,70 @@ export function domainsCommand(): Command {
 
   cmd
     .command("records")
-    .argument("<cube>", "cube name or ID")
-    .argument("<domain-id>", "the domain mapping ID (see `krova domains list`)")
-    .description("show the DNS records a domain needs, and whether they resolve yet")
-    .action(async (cubeRef: string, mappingId: string, _opts, c: Command) => {
+    .argument("[cube-or-domain]", "legacy: Cube name or ID; app-platform: the domain hostname or ID")
+    .argument("[domain-id]", "legacy: the domain mapping ID (see `krova domains list`)")
+    .option("-a, --app <app>", "app-platform: the app the domain belongs to")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .description("show the DNS records a domain needs, and whether they resolve yet (legacy `records <cube> <domain-id>` or `records <hostname> --app <app>`)")
+    .action(async (cubeOrDomain: string | undefined, mappingId: string | undefined, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
+      const appMode = opts.app !== undefined || opts.project !== undefined;
+      if (appMode) {
+        const wanted = (cubeOrDomain ?? "").trim();
+        if (!wanted) {
+          throw new Error("pass the domain hostname or ID: `krova domains records <domain> --app <app>`");
+        }
+        const config = loadKrovaConfig()?.config ?? {};
+        const projectId = await optionalProjectFilter(client, space, opts.project, config);
+        const ref = appRefFrom(undefined, opts.app, config);
+        const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+        const domains = await client.appPlatform.domains.list(space, app.id);
+        const domain = domains.find(
+          (d) => d.id === wanted || d.hostname.toLowerCase() === wanted.toLowerCase(),
+        );
+        if (!domain) {
+          throw new Error(`no domain "${wanted}" on app ${app.name} (see \`krova domains list --app ${app.name}\`)`);
+        }
+        const active = domain.status === "active";
+        const records = [
+          {
+            id: "routing",
+            type: "CNAME",
+            name: domain.hostname,
+            value: "cube.krova.cloud",
+            purpose: "routing",
+            satisfied: active,
+            state: active ? "found" : "unknown",
+            detail: domain.status,
+          },
+        ];
+        const out = {
+          domainId: domain.id,
+          hostname: domain.hostname,
+          records,
+          verified: active,
+          lastCheckedAt: null,
+          tls: { state: active ? "active" : "pending", expiresAt: null },
+        };
+        if (rt.json) return printJSON(out);
+        process.stdout.write(`${domain.hostname} — status ${domain.status}\n`);
+        printRecords(
+          records.map((r) => ({ ...r, host: r.name, mustBeGrey: false, detail: r.state === "found" ? undefined : r.detail })),
+          true,
+        );
+        if (!active) {
+          process.stdout.write(
+            `\nAfter publishing it, re-check with: krova domains verify ${domain.hostname} --app ${app.name}\n`,
+          );
+        }
+        return;
+      }
+      if (!cubeOrDomain || !mappingId) {
+        throw new Error("legacy domains records needs <cube> and <domain-id> (or use --app for an app-platform app)");
+      }
+      const id = await resolveCube(client, space, cubeOrDomain);
       const out = await client.domains.records(space, id, mappingId);
       if (rt.json) return printJSON(out);
       process.stdout.write(
@@ -192,6 +325,39 @@ export function domainsCommand(): Command {
       if (!out.summary.complete) {
         process.stdout.write("\nDNS changes can take a few minutes to spread.\n");
       }
+    });
+
+  cmd
+    .command("verify")
+    .argument("<domain>", "domain hostname or ID (see `krova domains list --app <app>`)")
+    .option("-a, --app <app>", "app-platform: the app the domain belongs to")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .description("app-platform: re-check a custom domain's DNS and route")
+    .action(async (wanted: string, opts, c: Command) => {
+      const rt = getRuntime(c);
+      const client = makeClient(rt.res);
+      const space = await resolveSpace(rt);
+      const config = loadKrovaConfig()?.config ?? {};
+      const projectId = await optionalProjectFilter(client, space, opts.project, config);
+      const ref = appRefFrom(undefined, opts.app, config);
+      const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+      const domains = await client.appPlatform.domains.list(space, app.id);
+      const domain = domains.find(
+        (d) =>
+          d.id === wanted.trim() || d.hostname.toLowerCase() === wanted.trim().toLowerCase(),
+      );
+      if (!domain) {
+        throw new Error(`no domain "${wanted}" on app ${app.name} (see \`krova domains list --app ${app.name}\`)`);
+      }
+      if (domain.kind === "default") {
+        throw new Error(`the default domain ${domain.hostname} does not need verification`);
+      }
+      const result = await client.appPlatform.domains.verify(space, app.id, domain.id, {
+        ...(opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : {}),
+      });
+      if (rt.json) return printJSON(result);
+      process.stdout.write(`Verification queued for ${domain.hostname} (status ${result.status})\n`);
     });
 
   cmd
@@ -244,17 +410,50 @@ export function domainsCommand(): Command {
 
   cmd
     .command("rm")
-    .argument("<cube>", "cube name or ID")
-    .argument("<domain-id>", "the domain mapping ID (see `krova domains list`)")
-    .description("detach a custom domain from a Cube")
-    .action(async (cubeRef: string, mappingId: string, _opts, c: Command) => {
+    .aliases(["remove"])
+    .argument("[cube-or-domain]", "legacy: Cube name or ID; app-platform: domain hostname or ID")
+    .argument("[domain-id]", "legacy: the domain mapping ID; app-platform: domain ID (optional)")
+    .option("-a, --app <app>", "app-platform: the app the domain belongs to")
+    .option("--project <project>", "app-platform: project the app belongs to")
+    .option("--idempotency-key <key>", "idempotency key (24h dedupe)")
+    .description("detach a custom domain from a Cube (legacy) or from an app (--app)")
+    .action(async (cubeOrDomain: string | undefined, domainId: string | undefined, opts, c: Command) => {
       const rt = getRuntime(c);
       const client = makeClient(rt.res);
       const space = await resolveSpace(rt);
-      const id = await resolveCube(client, space, cubeRef);
-      await client.domains.delete(space, id, mappingId);
-      if (rt.json) return printJSON({ id: mappingId, result: "detached" });
-      process.stdout.write(`Detached domain ${mappingId}\n`);
+      const appMode =
+        opts.app !== undefined || opts.project !== undefined || domainId === undefined;
+      if (!appMode) {
+        if (!cubeOrDomain || !domainId) throw new Error("legacy domains rm needs <cube> <domain-id>");
+        const id = await resolveCube(client, space, cubeOrDomain);
+        await client.domains.delete(space, id, domainId);
+        if (rt.json) return printJSON({ id: domainId, result: "detached" });
+        process.stdout.write(`Detached domain ${domainId}\n`);
+        return;
+      }
+      const wanted = (cubeOrDomain ?? "").trim();
+      if (!wanted) {
+        throw new Error("pass the domain hostname or ID: `krova domains rm <hostname> --app <app>`");
+      }
+      const config = loadKrovaConfig()?.config ?? {};
+      const projectId = await optionalProjectFilter(client, space, opts.project, config);
+      const ref = appRefFrom(undefined, opts.app, config);
+      const app = await resolveApp(client, space, ref, { ...(projectId ? { projectId } : {}) });
+      const domains = await client.appPlatform.domains.list(space, app.id);
+      const domain = domains.find(
+        (d) => d.id === wanted || d.hostname.toLowerCase() === wanted.toLowerCase(),
+      );
+      if (!domain) {
+        throw new Error(`no domain "${wanted}" on app ${app.name} (see \`krova domains list --app ${app.name}\`)`);
+      }
+      if (domain.kind === "default") {
+        throw new Error(`the default URL ${domain.hostname} cannot be detached — it belongs to the app`);
+      }
+      const result = await client.appPlatform.domains.delete(space, app.id, domain.id, {
+        ...(opts.idempotencyKey ? { idempotencyKey: String(opts.idempotencyKey) } : {}),
+      });
+      if (rt.json) return printJSON(result);
+      process.stdout.write(`Detached ${domain.hostname} from ${app.name}\n`);
     });
 
   return cmd;

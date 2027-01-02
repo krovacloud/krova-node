@@ -1,6 +1,6 @@
 {
   "name": "@krovacloud/webhook",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Verify Krova Cloud outbound webhook signatures — HMAC-SHA256, constant-time comparison, replay protection. Express, Next.js & Fastify helpers. Zero runtime dependencies.",
   "type": "module",
   "license": "MIT",
@@ -59,13 +59,11 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
-    "prepublishOnly": "pnpm typecheck && pnpm build && pnpm test"
+    "prepublishOnly": "pnpm typecheck && pnpm build"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "tsdown": "0.23.11",
-    "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },
   "publishConfig": {

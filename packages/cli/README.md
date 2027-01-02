@@ -53,6 +53,49 @@ krova auth logout [--context <name>]   # remove a saved context and its key from
 
 `krova whoami`, `krova auth status` and `krova context list --json` mask the API key. Add `--show-secrets` to print it in full.
 
+## App platform
+
+On an app-platform Space, `krova` deploys an app in one command and manages apps, projects, domains, env, mounts, volumes, builds, databases, backups and usage. Legacy Cube commands keep working on legacy Spaces.
+
+```sh
+krova init                          # write krova.toml (app, project, source, build, env defaults)
+krova launch                        # detect the Git remote, create/reuse app, set env, deploy, stream logs, print URL
+krova launch --image nginx:1.27     # deploy a container image instead of a Git repo
+krova launch --name web --project shop --env NODE_ENV=production --yes
+krova deploy web                    # redeploy an existing app (--image / --commit / --message)
+krova apps list                     # list/get/status/open/update/start/stop/restart/rollback/destroy
+krova apps update web --image nginx:1.28 --port 8080   # change the spec; applies on the next deployment
+krova apps logs web --follow        # runtime logs (--tail, --since, --until, --service, --after-line, ...)
+krova mounts list|add|update|rm web # app mounts (volumes, bind directories, inline files)
+krova volumes list web              # named volumes with their backup pointers
+krova build estimate web            # build-memory estimate and active build counts
+krova build purge-cache web         # clean the saved build cache (--idempotency-key)
+krova apps previews list|create|get|rm  # preview deployments (--ref-type branch|tag|commit|pr|image, --commit-sha); create prints the private link ONCE
+krova deployments list|get|cancel   # deployment history, step timeline and cancel
+krova deployments build-logs <id>   # numbered build output (--tail, --after-line)
+krova logs -a web -f                # deployment/build logs; -f follows until it finishes
+krova env list|set|unset|import|export  # -a <app>; `env set KEY VALUE --secret --scope build`; `env import [.env]`; `env export [--format dotenv|json]`
+krova env shared list|set|unset     # workspace-shared variables merged under every app
+krova domains add example.com --app web   # prints the one routing CNAME; list/remove with --app
+krova domains records example.com --app web   # app domain DNS record and verification state
+krova domains verify example.com --app web    # re-check a custom domain's DNS and route
+krova projects list|create|get|update|delete|apps|databases
+krova usage                         # this month's usage, overage estimate and cap (also `krova billing`)
+krova cap                           # read the spend cap; `krova cap set 40` sets it (asks first; --yes skips)
+krova scaling                       # usage-based scaling state; `krova scaling on|off [--cap <usd>]`
+krova db create cache --engine redis   # list/get/links/link/unlink
+krova templates list|get|deploy     # stack templates (legacy snapshot templates keep working)
+krova templates deploy postgres --database-only --confirm-requires   # database subset; confirm Cube growth
+krova templates run|retry|cancel <run-id>   # template run status, retry and cancel
+krova backups create|list|restore|rm --app web   # policies, destinations, download and log subcommands too
+krova backups log <backup-id> --app web          # app backup run log
+krova backups policies run <policy-id> --app web # queue a manual run of a policy
+```
+
+`krova.toml` (or `krova.json`) holds non-secret project settings: `app`, `project`, `[source]` (`type = "git"` with `provider/owner/repo/ref`, or `type = "image"` with `image`), `[build]` and `[env]` defaults. `.env` and `--env KEY=VALUE` supply secret values at launch and are never written to `krova.toml`. Local directory/Dockerfile upload is not supported by the v1 API yet: launch from a Git remote or pass `--image`.
+
+The app platform has no manual resize, upgrade, downgrade or pause: the only size controls are the usage-based scaling switch (`krova scaling on|off`) and the spend cap (`krova cap set`). `krova auth whoami` is the same check as `krova whoami`.
+
 ## Cubes
 
 ```sh
@@ -264,6 +307,8 @@ krova domains list <cube>
 krova domains add <cube> --domain app.example.com --port 8080
 krova domains records <cube> <domain-id>   # the DNS records the domain needs,
                                            # and whether each one resolves yet
+# App-platform apps: `krova domains records <hostname> --app <app>` and
+# `krova domains verify <hostname> --app <app>` read and re-check an app domain.
 krova domains rm <cube> <domain-id>
 # A wildcard (*.example.com) is refused until the space has proved it owns the parent domain: the CLI
 # prints the TXT record to publish, then run `domains add` again.
@@ -299,6 +344,7 @@ krova domains set-proxy-protocol <cube> <domain-id> v2    # or v1, or off
 
 # Preview links: a private link to one Cube port. The link is shown ONCE, when you create it, and is never stored;
 # anyone who holds it can open the port until it expires or you revoke it, so share it like a password.
+# App-platform preview deployments live under `krova apps previews list|create|get|rm` (branch, tag, commit, pull request or image source).
 krova previews create <cube> --port 3000                    # --ttl-seconds 60 to 604800 (default 3600), --mode view|control, --idempotency-key <key>
 krova previews list <cube>                                  # ID, port, mode, status, hostname, expiry; never a link
 krova previews get <cube> <preview-id>                      # open the link once the status is ready

@@ -1,7 +1,17 @@
 import { Command } from "commander";
 
+import { billingCommand, capCommand, scalingCommand, usageCommand } from "./commands/app-billing.js";
+import { appsCommand } from "./commands/apps.js";
 import { authCommand } from "./commands/auth.js";
 import { backupsCommand } from "./commands/backups.js";
+import { buildCommand } from "./commands/build.js";
+import { dbCommand } from "./commands/db.js";
+import { envCommand } from "./commands/env.js";
+import { configCommand, initCommand } from "./commands/init.js";
+import { deployCommand, launchCommand } from "./commands/launch.js";
+import { deploymentsCommand } from "./commands/deployments.js";
+import { logsCommand } from "./commands/logs.js";
+import { projectsCommand } from "./commands/projects.js";
 import { imagesCommand, pricingCommand, regionsCommand } from "./commands/catalog.js";
 import { completionCommand } from "./commands/completion.js";
 import { contextCommand } from "./commands/context.js";
@@ -13,8 +23,10 @@ import { importsCommand } from "./commands/imports.js";
 import { poolCommand } from "./commands/pool.js";
 import { previewsCommand } from "./commands/previews.js";
 import { loginCommand } from "./commands/login.js";
+import { mountsCommand } from "./commands/mounts.js";
 import { snapshotsCommand } from "./commands/snapshots.js";
 import { templatesCommand } from "./commands/templates.js";
+import { volumesCommand } from "./commands/volumes.js";
 import { mysqlCommand, psqlCommand, redisCommand } from "./commands/dbclients.js";
 import { cpCommand, execCommand } from "./commands/exec.js";
 import { runCommand } from "./commands/run.js";
@@ -50,8 +62,7 @@ const applyGlobals = (cmd: Command): void => {
 
 /**
  * Build the whole `krova` command tree, without parsing anything. `index.ts`
- * parses `process.argv` with it, and the parity test walks it to check that
- * every API operation has a command and every flag it should.
+ * parses `process.argv` with it.
  */
 export function buildProgram(): Command {
   const program = new Command();
@@ -67,6 +78,23 @@ export function buildProgram(): Command {
   program.addCommand(authCommand());
   program.addCommand(contextCommand());
   program.addCommand(whoamiCommand());
+  program.addCommand(launchCommand());
+  program.addCommand(deployCommand());
+  program.addCommand(appsCommand());
+  program.addCommand(deploymentsCommand());
+  program.addCommand(logsCommand());
+  program.addCommand(envCommand());
+  program.addCommand(mountsCommand());
+  program.addCommand(volumesCommand());
+  program.addCommand(buildCommand());
+  program.addCommand(projectsCommand());
+  program.addCommand(usageCommand());
+  program.addCommand(billingCommand());
+  program.addCommand(capCommand());
+  program.addCommand(scalingCommand());
+  program.addCommand(dbCommand());
+  program.addCommand(initCommand());
+  program.addCommand(configCommand());
   program.addCommand(cubesCommand());
   program.addCommand(poolCommand());
   program.addCommand(domainsCommand());

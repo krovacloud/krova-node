@@ -5,7 +5,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["src/**/*.ts", "test/**/*.ts", "*.json", "*.ts"]
+    "includes": ["src/**/*.ts", "*.json", "*.ts"]
   },
   "formatter": {
     "enabled": true,

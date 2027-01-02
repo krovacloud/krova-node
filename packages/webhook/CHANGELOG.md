@@ -5,6 +5,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.3.0 - 2027-01-02
+
+### Security
+
+- **`X-Krova-Event` and `X-Krova-Delivery` headers are no longer treated as
+  verified.** The signature covers only the timestamp and the raw request body,
+  never those headers, so a captured delivery could be replayed with a new
+  `X-Krova-Delivery` and a changed `X-Krova-Event`. `verifyKrovaRequest` now
+  returns only `{ valid: true, timestamp }`, `KrovaWebhookContext` (and
+  `req.krovaWebhook` set by the Express middleware) contains only the signed
+  `timestamp`, and the header values are no longer copied into any result.
+  `EVENT_HEADER` and `DELIVERY_HEADER` remain exported as informational header
+  names only.
+
+### Changed
+
+- **Breaking:** removed `event` and `delivery` from the `verifyKrovaRequest`
+  result and from `KrovaWebhookContext`. Migration: after verification, parse
+  the raw JSON body and use its signed `event` field for routing and its signed
+  `id` field for deduplication (the timestamp tolerance window alone is not
+  deduplication). Never route or deduplicate on the `X-Krova-Event` /
+  `X-Krova-Delivery` headers.
+- The signature scheme is unchanged (`HMAC(secret, "${t}.${rawBody}")`), so
+  existing Krova Cloud senders keep working.
+
 ## 0.1.10
 
 ### Changed

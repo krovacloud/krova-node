@@ -9,9 +9,10 @@ how to get set up, the conventions we follow, and how releases work.
 ```sh
 git clone https://github.com/krovacloud/krova-node.git
 cd krova-node
-pnpm install    # installs the whole workspace
-pnpm -r build   # build every package
-pnpm -r test    # test every package
+pnpm install        # installs the whole workspace
+pnpm -r build       # build every package
+pnpm -r typecheck   # strict TypeScript check of every package
+pnpm lint           # lint every package that has a lint script
 ```
 
 Requirements: **Node.js 22+** and [pnpm](https://pnpm.io/) (the version is pinned
@@ -34,7 +35,7 @@ package lives under `packages/*`:
 Supporting files:
 
 - `scripts/release.mjs` — the automated per-package release script (see below).
-- `.github/workflows/ci-release.yml` — CI (build + test on every push/PR) and the
+- `.github/workflows/ci-release.yml` — CI (build + verify on every push/PR) and the
   release step (publish changed packages on push to `main`).
 
 Internal dependencies between packages use the `workspace:*` protocol; pnpm
@@ -52,12 +53,11 @@ rewrites them to the real published version at publish time.
    pnpm -r build
    pnpm -r typecheck
    pnpm lint
-   pnpm -r test
    ```
 
-   All must pass, as in CI. New behavior needs matching tests — including failure paths,
-   not just the happy path. You can scope work to one package with
-   `pnpm --filter @krovacloud/<name> <script>`.
+   All must pass, as in CI. The repo has no unit-test suite: verification relies on
+   strict TypeScript, lint and the OpenAPI checks. You can scope work to one package
+   with `pnpm --filter @krovacloud/<name> <script>`.
 5. Open a pull request. The `ci` check must be green and conversations resolved
    before it can merge.
 
@@ -65,14 +65,12 @@ rewrites them to the real published version at publish time.
 
 `packages/sdk/src/generated/types.ts` is produced by `openapi-typescript` from
 `packages/sdk/openapi.json`, which is itself a snapshot of the spec Krova Cloud
-serves at `https://krova.cloud/api/v1/openapi.json`. Two checks keep the three
-in agreement, and both are part of `ci`:
-
-- `packages/sdk/tests/generated-types-match-spec.test.ts` regenerates from the
-  committed snapshot and fails if the committed types differ. No network.
-- `pnpm check:openapi-drift` fetches the live spec and fails if the snapshot no
-  longer matches it. It exits `1` on drift and `2` when the spec is unreachable,
-  so "could not check" is never reported as "checked and fine".
+serves at `https://krova.cloud/api/v1/openapi.json`. `pnpm check:openapi-drift` (part of
+`ci`) keeps the snapshot and the live spec in agreement: it fetches the live spec
+and fails if the snapshot no longer matches it. It exits `1` on drift and `2`
+when the spec is unreachable, so "could not check" is never reported as "checked
+and fine". The committed types follow the snapshot — regenerate them with
+`pnpm --filter @krovacloud/sdk gen` whenever the snapshot changes.
 
 When the API changes, refresh both in one step:
 
@@ -96,7 +94,7 @@ base a customer should ever need to think about.
 
 ### When the SDK is ahead of the deployed API
 
-An SDK method for an endpoint that krova-cloud has merged but not deployed needs the new spec in the snapshot, and the live spec cannot match it until the deploy. List the spec locations that may differ in `packages/sdk/openapi-pending.json` as JSON Pointers (RFC 6901, `~1` for `/`). `pnpm check:openapi-drift` removes them from both documents before comparing, keeps holding everything else to equality, and prints which pointers it skipped and that they were not verified. Pointers must be narrow (`/paths/<path>/<method>` or `/components/schemas/<Schema>/properties/<field>`, or deeper), or the check exits 2. Once the API deploys, the check fails (exit 1) until the listed pointers are removed, so a stale ignore cannot linger: empty `ignore` after the krova-cloud deploy. To produce the new snapshot before the deploy, point the check at a local dev server with `KROVA_API_BASE` and `--write`.
+An SDK method for an endpoint that krova-cloud has merged but not deployed needs the new spec in the snapshot, and the live spec cannot match it until the deploy. List the spec locations that may differ in `packages/sdk/openapi-pending.json` as JSON Pointers (RFC 6901, `~1` for `/`). `pnpm check:openapi-drift` removes them from both documents before comparing, keeps holding everything else to equality, and prints which pointers it skipped and that they were not verified. Pointers must be narrow (`/paths/<path>/<method>` or `/components/schemas/<Schema>` for a schema the live API does not serve yet or `/components/schemas/<Schema>/example` or `/components/schemas/<Schema>/properties/<field>`, or deeper, `/components/schemas/<Schema>/required`, or `/tags` for the tag metadata list), or the check exits 2. Once the API deploys, the check fails (exit 1) until the listed pointers are removed, so a stale ignore cannot linger: empty `ignore` after the krova-cloud deploy. To produce the new snapshot before the deploy, point the check at a local dev server with `KROVA_API_BASE` and `--write`.
 
 Commit the snapshot and the regenerated types together. If a hand-written
 helper in `src/client.ts` stops compiling afterwards, that is the point — the
@@ -108,7 +106,8 @@ made `TcpMapping.host` ship as a required field the API does not always send.
 
 ## Conventions
 
-- **TypeScript strict**, ESM-first, Node ≥22.
+- **TypeScript strict**, ESM-first, Node ≥22. There is no unit-test suite; strict
+  type-checking, lint and the OpenAPI drift check are the verification.
 - Conventional-ish commit subjects (e.g. `feat:`, `fix:`, `docs:`, `chore:`).
 - Never hardcode an internal dependency version or link to a package's old
   standalone repo — those were consolidated here. Use `workspace:*`.
@@ -121,8 +120,8 @@ Releases are **fully automated** on merge to `main` — you do **not** bump vers
 or publish by hand:
 
 1. `scripts/release.mjs` inspects each package and compares its published surface
-   against the last release tag (`<name>@<version>`). Changes to tests, tooling
-   config, or `.github/` do **not** count — only the code and docs that ship to
+   against the last release tag (`<name>@<version>`). Changes to tooling
+   config or `.github/` do **not** count — only the code and docs that ship to
    npm.
 2. For each **changed** package it computes the next version: a **patch bump** from
    the current npm-latest, unless `package.json` already declares a higher version

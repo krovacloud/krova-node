@@ -5,6 +5,19 @@ All notable changes to `@krovacloud/sdk` are documented here. This project adher
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 
+## 0.11.0
+
+### Added
+
+- App-platform client: `client.appPlatform` (plus `client.apps`, `client.deployments` and `client.projects` shortcuts) covers the `/api/v1/spaces/{spaceId}` app-platform routes. Resource groups: `apps` (list/get/create/update/delete/start/stop/restart/rollback/usage/ports/logs), `mounts` (list/create/update/delete), `volumes` (list), `build` (estimate/purgeCache), `deployments` (list/listForApp/create/get/cancel/logs/buildLogs), `env` (list/write/set/unset/import), `spaceEnv` (list/write/set/unset), `domains` (list/add/delete/verify), `databases` (credentials/rotatePassword/external access/links), `backups` (list/create/get/download/log/delete/restore), `backupPolicies` (list/create/update/delete/run), `backupDestinations`, `templates` (catalogue/get/deploy/run/retryRun/cancelRun), `previews`, `schedules`, `usage`, `capacity`, `spendCap`, `usageScaling`, `accessTokens` and `files`. Cursor lists expose `listPage` plus an all-pages `list`, and writes accept `idempotencyKey`.
+- App runtime logs via `client.apps.logs(spaceId, appId, { tail, afterLine, beforeLine, maxChars, since, until, service })`, returning structured lines and the page cursors; `deployments.logs` takes the same filters (minus `service`) and `deployments.buildLogs` reads the numbered build log page (`tail`, `afterLine`). `templates.deploy` accepts `databaseOnly` and `confirmRequires`, `templates.run` returns run inputs, and `templates.cancelRun` cancels a run with `{ confirm: true }`.
+- Env contracts include `scope` (`runtime`/`build`/`both`) on `AppEnvKey` and `SpaceEnvKey`, `redeployRequired` on env reads and writes, and `secret`, `scope`, `secretFlags`, `scopeFlags` (plus `descriptions` for `spaceEnv`) on the write inputs.
+- Exported types for those resources (`App`, `AppSummary`, `AppPort`, `AppMount`, `BuildEstimate`, `SpaceEnv`, `Deployment`, `DeploymentStep`, `DeploymentSourceDetail`, `DeploymentBuildLogs`, `AppLogs`, `AppLogsOptions`, `AppUsage`, `Project`, `AppBackup`, `AppBackupDownload`, `AppBackupLog`, `BackupPolicyRunResult`, `AppTemplateDetail`, `AppPreview`, `AppSchedule`, `CubeCapacity`, `SpendCapState` and the rest).
+- App env export via `client.appPlatform.env.export(spaceId, appId, "dotenv" | "json")` (also exported `AppEnvExport`, `AppEnvExportFormat`): a names-only template with empty values.
+- App previews accept `refType` `commit` or `pr`, optional `commitSha` (40-hex), per-preview `env` overrides (`WriteEnvInput`) and expose `commitSha`, `pullRequestNumber`, `pullRequestUrl` and `title` on `AppPreview`; create results also carry `updated`, `deploymentId` and `envKeys`. `DropAppSource` (`type: "drop"`) is part of `AppSource`; responses omit its upload `archiveKey`.
+- The OpenAPI snapshot and generated types follow the final Cloud head: app create/update/preview request bodies and preview responses are documented; the snapshot adds `GET /spaces/{spaceId}/apps/{app}/env/export`, app metrics, database list/detail, docs search and workspace events, the `AppPlatformPricing`, `AppTemplate*` and `SnapshotTemplateList` schemas, and `Space.productMode`/`cube` and webhook event copy. `openapi-pending.json` lists the new ahead-of-deploy pointers.
+- The app-platform routes are in the committed OpenAPI snapshot ahead of the API deploy (listed in `openapi-pending.json`); the helpers keep typed response shapes and the same auth, error mapping and retry policy.
+
 ## 0.10.1
 
 Every merge to `main` publishes a patch, so this entry ships in the next patch of 0.10.

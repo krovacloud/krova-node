@@ -5,6 +5,7 @@ import {
   krovaErrorFrom,
   terminationProtectedFrom,
 } from "./error.js";
+import { AppPlatform } from "./app-platform.js";
 import type { components, paths } from "./generated/types.js";
 import { CubeGuest } from "./guest.js";
 import { idempotencyParams } from "./idempotency.js";
@@ -152,7 +153,10 @@ export type PreviewListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/previews"]
 export type SnapshotListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/snapshots"]["get"]["responses"][200]["content"]["application/json"];
 
 /** One page of templates. */
-export type TemplateListPage = paths["/spaces/{spaceId}/templates"]["get"]["responses"][200]["content"]["application/json"];
+export interface TemplateListPage {
+  templates: Snapshot[];
+  pagination?: Partial<Pagination>;
+}
 
 /** One page of TCP mappings. */
 export type TcpMappingListPage = paths["/spaces/{spaceId}/cubes/{cubeId}/tcp-mappings"]["get"]["responses"][200]["content"]["application/json"];
@@ -675,6 +679,21 @@ export class KrovaClient {
   /** The resolved base URL in use. */
   readonly baseUrl: string;
 
+  /**
+   * App-platform resources (apps, deployments, projects, env, domains,
+   * databases, backups, templates, previews, schedules, capacity, spend cap).
+   * The routes are `/api/v1/spaces/{spaceId}/...` and apply in a Space whose
+   * productMode is `"app_platform"`.
+   */
+  readonly appPlatform: AppPlatform;
+
+  /** Shortcut for `appPlatform.apps`. */
+  readonly apps: AppPlatform["apps"];
+  /** Shortcut for `appPlatform.deployments`. */
+  readonly deployments: AppPlatform["deployments"];
+  /** Shortcut for `appPlatform.projects`. */
+  readonly projects: AppPlatform["projects"];
+
   readonly #fetch: typeof fetch;
   readonly #allowInsecure: boolean;
 
@@ -706,6 +725,16 @@ export class KrovaClient {
     if (maxRetries > 0) {
       this.raw.use(retryMiddleware(maxRetries, doFetch));
     }
+    this.appPlatform = new AppPlatform({
+      baseUrl: this.baseUrl,
+      apiKey: options.apiKey,
+      authScheme: options.authScheme ?? "x-api-key",
+      fetch: doFetch,
+      maxRetries,
+    });
+    this.apps = this.appPlatform.apps;
+    this.deployments = this.appPlatform.deployments;
+    this.projects = this.appPlatform.projects;
   }
 
   /**
@@ -2161,7 +2190,14 @@ export class KrovaClient {
       if (error !== undefined || !response.ok) throw krovaErrorFrom(response, error);
       if (data === undefined)
         throw krovaErrorFrom(response, { error: "List templates response was empty." });
-      return { ...data, templates: data.templates ?? [] };
+      // The route answers either the legacy snapshot list ({ templates, pagination })
+      // or the app-platform catalogue ({ items, nextCursor }); this helper keeps the
+      // snapshot shape and returns an empty list for the catalogue response.
+      const body = data as { templates?: Snapshot[]; pagination?: Partial<Pagination> };
+      return {
+        templates: body.templates ?? [],
+        ...(body.pagination ? { pagination: body.pagination } : {}),
+      };
     },
 
     /**
