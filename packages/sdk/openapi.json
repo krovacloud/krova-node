@@ -18539,7 +18539,7 @@
     },
     "/spaces/{spaceId}/apps/{app}/quick-tunnel": {
       "delete": {
-        "description": "Stop the temporary public link and remove it from the Cube. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Stop the temporary public link and remove its route. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -18771,13 +18771,13 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Stop the temporary public link and remove it from the Cube.",
+        "summary": "Stop the temporary public link and remove its route.",
         "tags": [
           "Domains"
         ]
       },
       "get": {
-        "description": "Current temporary public link (Cloudflare Quick Tunnel): state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -18938,13 +18938,13 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Current temporary public link (Cloudflare Quick Tunnel): state, public URL, expiry, target container port, and the app's tcp port options.",
+        "summary": "Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options.",
         "tags": [
           "Domains"
         ]
       },
       "post": {
-        "description": "Start a temporary public link for testing (cloudflared quick tunnel; optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -19177,7 +19177,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Start a temporary public link for testing (cloudflared quick tunnel; optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port).",
+        "summary": "Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port).",
         "tags": [
           "Domains"
         ]
@@ -19185,7 +19185,7 @@
     },
     "/spaces/{spaceId}/apps/{app}/quick-tunnel/restart": {
       "post": {
-        "description": "Replace the temporary public link with a new one and URL (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
+        "description": "Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.",
         "parameters": [
           {
             "in": "path",
@@ -19418,7 +19418,7 @@
             "description": "Refusal: `{ error, code, details? }` (see `APP_PLATFORM_ERRORS`)."
           }
         },
-        "summary": "Replace the temporary public link with a new one and URL (same optional ttlSeconds/port/appPortId body).",
+        "summary": "Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body).",
         "tags": [
           "Domains"
         ]

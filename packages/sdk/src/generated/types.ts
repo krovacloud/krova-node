@@ -9724,8 +9724,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Current temporary public link (Cloudflare Quick Tunnel): state, public URL, expiry, target container port, and the app's tcp port options.
-         * @description Current temporary public link (Cloudflare Quick Tunnel): state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options.
+         * @description Current temporary public link on 2sc.dev: state, public URL, expiry, target container port, and the app's tcp port options. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
          */
         get: {
             parameters: {
@@ -9840,8 +9840,8 @@ export interface paths {
         };
         put?: never;
         /**
-         * Start a temporary public link for testing (cloudflared quick tunnel; optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port).
-         * @description Start a temporary public link for testing (cloudflared quick tunnel; optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port).
+         * @description Start a temporary public link on 2sc.dev for testing via the platform wildcard host (optional ttlSeconds default 1 h max 24 h; optional port or appPortId, default the primary tcp port). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
@@ -10002,8 +10002,8 @@ export interface paths {
             };
         };
         /**
-         * Stop the temporary public link and remove it from the Cube.
-         * @description Stop the temporary public link and remove it from the Cube. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * Stop the temporary public link and remove its route.
+         * @description Stop the temporary public link and remove its route. Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
          */
         delete: {
             parameters: {
@@ -10178,8 +10178,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replace the temporary public link with a new one and URL (same optional ttlSeconds/port/appPortId body).
-         * @description Replace the temporary public link with a new one and URL (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
+         * Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body).
+         * @description Replace the temporary public link with a new 2sc.dev URL and route (same optional ttlSeconds/port/appPortId body). Requires the `Domains` permissions and an API key scope per api-design/01 §2.4.
          */
         post: {
             parameters: {
