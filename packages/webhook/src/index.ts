@@ -6,6 +6,11 @@
  * header as `t=<timestamp>,v1=<hex>`. This library recomputes and compares that
  * signature in constant time, and rejects stale timestamps to block replays.
  *
+ * Only the timestamp and raw body are signed. The `X-Krova-Event` and
+ * `X-Krova-Delivery` headers are unsigned informational metadata and are never
+ * returned as verified; once the signature passes, parse the raw JSON body and
+ * use its signed `event` and `id` fields for routing and deduplication.
+ *
  * @packageDocumentation
  */
 

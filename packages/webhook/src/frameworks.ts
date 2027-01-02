@@ -6,9 +6,17 @@ import {
 
 /** Header carrying the signature: `t=<timestamp>,v1=<hex>`. */
 export const SIGNATURE_HEADER = "x-krova-signature";
-/** Header carrying the event name. */
+/**
+ * Header carrying the event name. Informational metadata only: it is NOT
+ * covered by the signature and is NOT returned as verified. Use the signed
+ * `event` field of the verified raw JSON body for routing instead.
+ */
 export const EVENT_HEADER = "x-krova-event";
-/** Header carrying the unique delivery id. */
+/**
+ * Header carrying the delivery id. Informational metadata only: it is NOT
+ * covered by the signature and is NOT returned as verified. Use the signed
+ * `id` field of the verified raw JSON body for deduplication instead.
+ */
 export const DELIVERY_HEADER = "x-krova-delivery";
 
 /** Common options for the framework helpers. */
@@ -24,15 +32,14 @@ export interface FrameworkOptions {
 
 /**
  * A verified Krova Cloud webhook, attached to the request by the framework
- * helpers once the signature checks pass.
+ * helpers once the signature checks pass. Contains only the signed timestamp:
+ * the `X-Krova-Event` and `X-Krova-Delivery` headers are not covered by the
+ * signature, so they are never returned as verified. Read the signed `event`
+ * and `id` fields of the verified raw JSON body instead.
  */
 export interface KrovaWebhookContext {
   /** The signed timestamp (UNIX seconds). */
   timestamp: number;
-  /** The `X-Krova-Event` header value, if present. */
-  event?: string;
-  /** The `X-Krova-Delivery` header value, if present. */
-  delivery?: string;
 }
 
 type HeaderValue = string | string[] | undefined;
@@ -67,15 +74,10 @@ export function verifyKrovaRequest(args: {
     return result;
   }
 
-  const context: { valid: true } & KrovaWebhookContext = {
+  return {
     valid: true,
     timestamp: result.timestamp,
   };
-  const event = getHeader(EVENT_HEADER);
-  const delivery = getHeader(DELIVERY_HEADER);
-  if (event !== undefined) context.event = event;
-  if (delivery !== undefined) context.delivery = delivery;
-  return context;
 }
 
 function makeHeaderGetter(
@@ -123,8 +125,10 @@ type ExpressNext = (err?: unknown) => void;
  * `express.json()` has been re-serialized and will NOT match the signature.
  *
  * On success it attaches a {@link KrovaWebhookContext} to `req.krovaWebhook`
- * and calls `next()`. On failure it responds `401` with
- * `{ error: <reason> }` and does not call `next()`.
+ * with only the signed timestamp and calls `next()`. The verified raw body is
+ * then safe to parse; use its signed `event` and `id` fields for routing and
+ * deduplication. On failure it responds `401` with `{ error: <reason> }` and
+ * does not call `next()`.
  *
  * @example
  * import express from "express";
@@ -136,8 +140,10 @@ type ExpressNext = (err?: unknown) => void;
  *   express.raw({ type: "application/json" }),
  *   krovaWebhook({ secret: process.env.KROVA_WEBHOOK_SECRET! }),
  *   (req, res) => {
- *     const event = JSON.parse(req.body.toString("utf8"));
- *     // req.krovaWebhook.event / .delivery / .timestamp are trustworthy here
+ *     const payload = JSON.parse(req.body.toString("utf8"));
+ *     // Only req.krovaWebhook.timestamp (and the signed body) are trustworthy.
+ *     // Use payload.event and payload.id, NOT the unsigned X-Krova-Event /
+ *     // X-Krova-Delivery headers, for routing and deduplication.
  *     res.status(200).json({ received: true });
  *   },
  * );
@@ -184,8 +190,6 @@ export function krovaWebhook(options: FrameworkOptions) {
 
     req.krovaWebhook = {
       timestamp: result.timestamp,
-      ...(result.event !== undefined ? { event: result.event } : {}),
-      ...(result.delivery !== undefined ? { delivery: result.delivery } : {}),
     };
     next();
   };

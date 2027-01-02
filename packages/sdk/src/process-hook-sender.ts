@@ -37,7 +37,9 @@ export function sh(strings: TemplateStringsArray, ...values: (string | number)[]
  * The signature is the one Krova's own webhooks carry and `@krovacloud/webhook` verifies:
  * `X-Krova-Signature: t=<unix seconds>,v1=<hex>`, with v1 = HMAC_SHA256(secret, "<t>." + body). The
  * HMAC is built by hand from `sha256sum`, reading the secret from its file, because every ready-made
- * HMAC tool wants the key on its command line, where `ps` would show it.
+ * HMAC tool wants the key on its command line, where `ps` would show it. Only the timestamp and raw
+ * body are signed: the `X-Krova-Event` and `X-Krova-Delivery` headers are informational and not
+ * covered by the signature, so receivers use the body's signed `type` and `processId` fields.
  */
 export const HOOK_SENDER = sh`
 hex_to_esc() {

@@ -27,11 +27,20 @@ Requires Node.js 22 or newer.
 
 On every delivery, Krova Cloud sends these headers alongside the raw JSON body:
 
-| Header              | Example                                   | Meaning                          |
-| ------------------- | ----------------------------------------- | -------------------------------- |
-| `X-Krova-Signature` | `t=1700000000,v1=3f8a…`                   | signed timestamp + HMAC-SHA256   |
-| `X-Krova-Event`     | `cube.created`                            | the event name                   |
-| `X-Krova-Delivery`  | `dlv_abc123`                              | unique id for this delivery      |
+| Header              | Example                                   | Meaning                                        |
+| ------------------- | ----------------------------------------- | ---------------------------------------------- |
+| `X-Krova-Signature` | `t=1700000000,v1=3f8a…`                   | signed timestamp + HMAC-SHA256                 |
+| `X-Krova-Event`     | `cube.created`                            | event name — **informational, NOT signed**     |
+| `X-Krova-Delivery`  | `dlv_abc123`                              | delivery id — **informational, NOT signed**    |
+
+> **Only the timestamp and raw body are signed.** `X-Krova-Event` and
+> `X-Krova-Delivery` are informational headers: the signature does not cover
+> them, and this library does **not** return them as verified. Do not use them
+> for event routing, authorization, or delivery-id deduplication — anyone who
+> captures a delivery can re-send the same body with a different delivery id or
+> event header and still pass signature verification. Parse the verified raw
+> JSON body instead: its signed `event` field is the authoritative event name
+> and its signed `id` field is the authoritative delivery/deduplication id.
 
 ### The signature scheme
 
@@ -45,20 +54,29 @@ X-Krova-Signature: t=<timestamp>,v1=<hex>
 
 - **Algorithm** — HMAC-SHA256, keyed with your webhook signing secret.
 - **Signed content** — the timestamp, a literal `.`, then the exact raw request
-  body bytes.
+  body bytes. No HTTP header other than `X-Krova-Signature`'s own timestamp is
+  part of the signed input, so the event and delivery headers are unsigned.
 - **Encoding** — the digest is lowercase hex in the `v1=` field.
 - **Header** — `X-Krova-Signature: t=..,v1=..`. Fields may appear in any order;
   unknown fields are ignored, so future `v2`/`v3` schemes stay backward
   compatible.
 - **Replay window** — the signed timestamp must be within **300 seconds**
   (5 minutes) of the receiver's clock, in either direction. Configurable via
-  `toleranceSeconds`.
+  `toleranceSeconds`. The window narrows when a captured delivery can be
+  replayed; it is **not** deduplication. A delivery can be replayed within the
+  window, so deduplicate on the signed body's `id` field (or another signed
+  unique field in the payload).
 - **Comparison** — the recomputed digest is compared to `v1` in **constant time**
   (`crypto.timingSafeEqual`), never with a short-circuiting `===`.
 
 To verify, you recompute `HMAC_SHA256(secret, "${t}.${rawBody}")`, compare it to
 `v1` in constant time, and reject the request if the timestamp is outside the
 tolerance window to stop replays. This library does all of that for you.
+
+For Krova Cloud outbound webhooks, the raw JSON body is signed as a whole and
+contains the authoritative `event` (event name) and `id` (unique payload /
+delivery id) fields. Parse the body only after verification, route on its
+`event`, and deduplicate on its `id`.
 
 > **The raw body matters.** The signature is over the exact bytes Krova Cloud
 > sent. If your framework parses the JSON and you re-serialize it, the bytes
@@ -84,9 +102,11 @@ app.post(
     // Signature already verified. Now it's safe to parse.
     const payload = JSON.parse(req.body.toString("utf8"));
 
-    // The middleware attaches verified metadata:
-    const { event, delivery, timestamp } = req.krovaWebhook!;
-    console.log(`Received ${event} (${delivery}) signed at ${timestamp}`);
+    // Only the signed timestamp is attached by the middleware:
+    const { timestamp } = req.krovaWebhook!;
+    // Route and deduplicate on the signed body fields, never on the
+    // X-Krova-Event / X-Krova-Delivery headers:
+    console.log(`Received ${payload.event} (${payload.id}) signed at ${timestamp}`);
 
     res.status(200).json({ received: true });
   },
@@ -124,7 +144,10 @@ if (!result.valid) {
   throw new Error(`Krova webhook rejected: ${result.reason}`);
 }
 
-// Safe to trust and process the payload now.
+// Safe to trust and process the payload now. Parse the raw body and use its
+// signed fields (for Krova Cloud: `event` for routing, `id` for dedupe).
+const payload = JSON.parse(typeof rawBody === "string" ? rawBody : rawBody.toString("utf8"));
+// Deduplicate on payload.id — the 300s timestamp window is not deduplication.
 ```
 
 Prefer exceptions? Use `verifyKrovaWebhookOrThrow`, which throws a
@@ -165,7 +188,8 @@ export async function POST(req: Request) {
   }
 
   const payload = JSON.parse(rawBody);
-  // result.event / result.delivery / result.timestamp are verified
+  // Only result.timestamp is verified metadata. Use the signed body fields
+  // `payload.event` (routing) and `payload.id` (dedupe), not the headers.
   return Response.json({ received: true });
 }
 ```
@@ -196,6 +220,9 @@ app.post("/webhooks/krova", (req, reply) => {
     reply.code(401).send({ error: result.reason });
     return;
   }
+  // Only result.timestamp is verified; at this point the raw body is safe to parse.
+  const payload = JSON.parse(req.body as string);
+  // Use payload.event for routing and payload.id for dedupe.
   reply.send({ received: true });
 });
 ```
@@ -215,7 +242,9 @@ Non-throwing verification.
 | `now`              | `number`           | current time | Current UNIX time in seconds, for tests.     |
 
 Returns `{ valid: true, timestamp }` or
-`{ valid: false, reason, timestamp? }`.
+`{ valid: false, reason, timestamp? }`. Only the timestamp and raw payload are
+authenticated; no request header other than the signature is exposed as
+verified.
 
 ### `verifyKrovaWebhookOrThrow(options): { timestamp }`
 
@@ -227,9 +256,10 @@ result.
 Framework-agnostic helper. `headers` may be a `Headers` instance, a plain header
 object, or anything with a `.get()` method (header names are matched
 case-insensitively), so it works with Next.js Route Handlers, Fastify, plain
-`node:http`, and most other frameworks. On success it also returns the `event`
-and `delivery` values pulled from the `X-Krova-Event` / `X-Krova-Delivery`
-headers.
+`node:http`, and most other frameworks. It reads only the `X-Krova-Signature`
+header; on success it returns `{ valid: true, timestamp }`. The unsigned
+`X-Krova-Event` and `X-Krova-Delivery` headers are **not** read or returned —
+parse the verified raw body and use its signed `event` and `id` fields.
 
 ```ts
 const result = verifyKrovaRequest({
@@ -238,7 +268,7 @@ const result = verifyKrovaRequest({
   secret: process.env.KROVA_WEBHOOK_SECRET!,
 });
 if (result.valid) {
-  // result.timestamp, result.event?, result.delivery?
+  // result.timestamp only
 }
 ```
 
@@ -246,8 +276,9 @@ if (result.valid) {
 
 Express middleware. Requires the raw body
 (`express.raw({ type: "application/json" })`). Attaches
-`req.krovaWebhook = { timestamp, event?, delivery? }` on success; responds `401`
-with `{ error: <reason> }` on failure. A body that a JSON parser already turned into an object is answered `401` with `error: "raw_body_required"` and a `message` that says to mount `express.raw`.
+`req.krovaWebhook = { timestamp }` on success; responds `401`
+with `{ error: <reason> }` on failure. It does not expose the unsigned
+`X-Krova-Event` / `X-Krova-Delivery` headers. A body that a JSON parser already turned into an object is answered `401` with `error: "raw_body_required"` and a `message` that says to mount `express.raw`.
 
 ### `parseSignatureHeader(header): { timestamp, signature }`
 
@@ -266,14 +297,20 @@ Thrown by the throwing helpers. Has a `.reason` of
 
 ### Constants and types
 
-`DEFAULT_TOLERANCE_SECONDS` (300), and the lowercase header names `SIGNATURE_HEADER`, `EVENT_HEADER` and `DELIVERY_HEADER`. The types `VerifyOptions`, `VerifyResult`, `VerifySuccess`, `VerifyFailure`, `WebhookPayload`, `ParsedSignature`, `FrameworkOptions`, `KrovaWebhookContext` and `KrovaWebhookErrorReason` are exported too.
+`DEFAULT_TOLERANCE_SECONDS` (300), and the lowercase header names `SIGNATURE_HEADER`, `EVENT_HEADER` and `DELIVERY_HEADER`. `EVENT_HEADER` and `DELIVERY_HEADER` are exported for convenience only: those header values are informational metadata **not covered by the signature** and are not returned as verified. The types `VerifyOptions`, `VerifyResult`, `VerifySuccess`, `VerifyFailure`, `WebhookPayload`, `ParsedSignature`, `FrameworkOptions`, `KrovaWebhookContext` (`{ timestamp }` only) and `KrovaWebhookErrorReason` are exported too.
 
 ## Security
 
 - Signatures are compared with `crypto.timingSafeEqual` — no early-exit string
   comparison that could leak timing information.
-- Stale requests are rejected via the timestamp tolerance window, mitigating
-  replay attacks.
+- The signature covers only the timestamp and raw body. `X-Krova-Event` and
+  `X-Krova-Delivery` are **not signed** and must not be trusted for event
+  routing, authorization, or delivery-id deduplication. Route on the verified
+  body's signed `event` and deduplicate on its signed `id`.
+- Stale requests are rejected via the timestamp tolerance window, limiting the
+  replay window. The tolerance window is **not** deduplication: a captured
+  delivery can be replayed within the window with fresh headers, so deduplicate
+  on a signed field from the body (`id`).
 - Always keep your webhook secret out of source control and rotate it if
   exposed. See [SECURITY.md](https://github.com/krovacloud/krova-node/blob/main/SECURITY.md).
 
